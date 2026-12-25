@@ -2337,10 +2337,11 @@ class MainWindow(
             # hint-bar take. Does not switch mode or touch sibling pages.
             self.chart_stack.ensure_analysis_page_ready(mode)
         if old_mode != mode and not opening:
-            if old_mode == "time":
+            syncing = uv is not None and uv._sync_navigating()
+            if old_mode == "time" and not syncing:
                 self._capture_focused_view()
                 self._remember_split_time_pictures()
-            elif old_mode in self.analysis_managers:
+            elif old_mode in self.analysis_managers and not syncing:
                 self._capture_active_analysis_view(old_mode)
             if uv is not None:
                 uv.capture_before_section_hidden(old_mode)
@@ -2433,7 +2434,8 @@ class MainWindow(
             self.navigator.set_projection_role(role)
             # Stage 1.1 item 3: fill empty target View from time focus before
             # the apply pipeline projects it. Do not hook view-switch.
-            self._maybe_fill_empty_analysis_on_mode_entry(mode)
+            if uv is None or not uv._sync_navigating():
+                self._maybe_fill_empty_analysis_on_mode_entry(mode)
             if mode == "fft":
                 # Always apply target View params/sources/range first so live
                 # Inspector never overwrites the destination state. Canvas

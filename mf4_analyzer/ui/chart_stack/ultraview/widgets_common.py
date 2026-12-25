@@ -26,10 +26,20 @@ from mf4_analyzer.ui.ultraview_state import (
 from ...data_color import display_data_color
 from ....ui_kit.themes.active import ULTRAVIEW_COLORS
 
+SYNC_FAILURES = {
+    "capture_failed": "预览截图失败",
+    "interrupted": "切换已中断更新",
+    "not_visible": "请先打开源 View",
+    "no_result": "暂无结果",
+    "timeout": "更新超时",
+}
+
 STATUS_LABELS_ZH = {
+    **SYNC_FAILURES,
     "fresh": "最新",
+    "updating": "正在更新",
     STATUS_STALE: "源已变化",
-    STATUS_MISSING: "尚无可用结果",
+    STATUS_MISSING: "暂无结果",
     STATUS_ORPHANED: "源已删除",
 }
 

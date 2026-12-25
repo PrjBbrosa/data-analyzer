@@ -18,7 +18,7 @@ from typing import Any
 
 from PyQt5.QtCore import QObject, QTimer, Qt
 from PyQt5.QtGui import QImage
-from PyQt5.QtWidgets import QApplication, QFileDialog
+from PyQt5.QtWidgets import QApplication, QFileDialog, QLineEdit, QPlainTextEdit, QTextEdit
 
 from ..ultraview_capture_facts import hide_transient_overlays
 from ..ultraview_state import (
@@ -104,6 +104,7 @@ class UltraViewCoordinator(QObject):
             workspace=self._workspace_for_capture,
             sheet_visible=self._sheet_visible,
             sync_is_current=self._sync_is_current,
+            request_missing=self._retry_departure,
             parent=self,
         )
         self.last_source_mode = "time"
@@ -129,6 +130,11 @@ class UltraViewCoordinator(QObject):
         self._sync_nav_busy = False
         self._sync_nav_needs_raise = False
         self._sync_visible_only = False
+        self._sync_origins: dict[str, _SourceNavigation] = {}
+        self._sync_generation = 0
+        self._auto_sync: set[UltraViewRef] = set()
+        self._sync_errors: dict[UltraViewRef, str] = {}
+        self._pump_waiting = False
         self.attach()
 
     def _forward_push_preview(self, ref, *, usable: bool = True) -> None:
@@ -315,7 +321,62 @@ class UltraViewCoordinator(QObject):
         if page is not None:
             page.arm_replacement(section, view_id)
 
-    def sync_preview(self, section: str, view_id: str) -> None:
+    def _sync_navigating(self):
+        return self._navigation is not None and not self._navigation.raise_window
+
+    def _retry_departure(self, ref):
+        # Never nest a switch inside the outgoing canvas callback, or
+        # recursively revisit a source while filling a different card.
+        if self._navigation is not None or self._sync_nav_busy:
+            return
+        target = self._source_target(ref)
+        if target is not None:
+            QTimer.singleShot(0, partial(self._fill_missing, ref, target, self._sync_generation))
+
+    def _fill_missing(self, ref, target, generation=None):
+        if generation is not None and generation != self._sync_generation:
+            return
+        if self._needs_automatic_sync(ref, target):
+            self.sync_preview(ref.section, ref.view_id, automatic=True)
+
+    def _has_bound_analysis(self, ref, target):
+        cache = self._window.analysis_caches[ref.section]
+        return any(cache.get(key) is not None for pane in target.panes
+                   if pane.result_binding for key in pane.result_binding.keys)
+
+    def _needs_automatic_sync(self, ref, target):
+        if (target is None or self._inactive() or ref not in placed_ref_set(self.board)
+                or target is not self._source_target(ref) or not self._sheet_visible()):
+            return False
+        digest = self.current_digest_for(ref)
+        if digest is not None and self._has_current_preview(ref, digest):
+            return False
+        if ref.section == "time":
+            return bool(target.checked)
+        return self._has_bound_analysis(ref, target)
+
+    def _sync_blocked(self):
+        win = self._window
+        focus = QApplication.focusWidget()
+        if (isinstance(focus, (QLineEdit, QPlainTextEdit, QTextEdit))
+                and focus.window() is win):
+            return True
+        jobs = win._analysis_jobs
+        return bool(QApplication.mouseButtons() or QApplication.activeModalWidget()
+                    or win._time_render.busy or win._time_render.pending_new_views
+                    or any(jobs.is_busy(section) for section in win.analysis_managers))
+
+    def _resume_sync(self):
+        self._pump_waiting = False
+        self._pump_sync_work()
+
+    def _sync_problem(self, ref, message, code="capture_failed"):
+        if ref not in self._auto_sync:
+            self._toast(message, "warning")
+        else:
+            self._sync_errors[ref] = code
+
+    def sync_preview(self, section: str, view_id: str, *, automatic=False) -> None:
         """Recapture one Board card from the live source View. Never recomputes.
 
         Hidden sources navigate then grab. Multiple syncs in one turn are
@@ -331,7 +392,16 @@ class UltraViewCoordinator(QObject):
             return
         if ref == self._sync_current_ref or any(ref == item[0] for item in self._sync_work_queue):
             return
-        self._sync_work_queue.append((ref, self._source_target(ref)))
+        target = self._source_target(ref)
+        if automatic:
+            self._auto_sync.add(ref)
+        elif (ref.section != "time" and target is not None
+              and not self._has_bound_analysis(ref, target)):
+            self._toast("原 View 尚无可用结果", "warning")
+            return
+        self._sync_errors.pop(ref, None)
+        self._sync_work_queue.append((ref, target))
+        self._push_preview(ref)
         self._pump_sync_work()
 
     def refresh_page(self) -> None:
@@ -814,11 +884,18 @@ class UltraViewCoordinator(QObject):
             self.cancel_navigation()
 
     def cancel_navigation(self):
+        self._sync_origins.clear()
+        self._sync_generation += 1
         self._navigation = None
+        cancelled = [r for r, _ in self._sync_work_queue if r in self._auto_sync]
+        self._sync_work_queue = [item for item in self._sync_work_queue if item[0] not in self._auto_sync]
+        for ref in cancelled:
+            self._auto_sync.discard(ref)
+            self._push_preview(ref)
         self._sync_nav_needs_raise = False
         if self._sync_current_ref is not None and self._sync_target is not None:
             self._sync_target = None
-            self._toast("已切换视图，当前预览未更新", "warning")
+            self._sync_problem(self._sync_current_ref, "已切换视图，当前预览未更新", "interrupted")
             self._finish_sync_item(self._sync_current_ref, wait_capture=False)
 
     def navigate_to_view(self, section, view_id, *, raise_window):
@@ -870,6 +947,8 @@ class UltraViewCoordinator(QObject):
             win.activateWindow()
         elif self._sync_current_ref == nav.ref:
             self._sync_preview_after_navigate(self._sync_current_ref)
+        else:
+            self._pump_sync_work()
 
     def _navigate_to_view(
         self, section: str, view_id: str, *, raise_window: bool = True
@@ -885,9 +964,34 @@ class UltraViewCoordinator(QObject):
             return bool(navigate(section, view_id))
 
     def _pump_sync_work(self) -> None:
-        if self._inactive() or self._sync_nav_busy:
+        if self._inactive() or self._sync_nav_busy or self._pump_waiting or self._sync_navigating():
             return
+        while self._sync_work_queue:
+            ref, target = self._sync_work_queue[0]
+            if ref not in self._auto_sync:
+                break
+            if not self._needs_automatic_sync(ref, target):
+                self._sync_work_queue.pop(0)
+                self._auto_sync.discard(ref)
+                self._push_preview(ref)
+                continue
+            if self._sync_blocked():
+                self._pump_waiting = True
+                QTimer.singleShot(80, self._resume_sync)
+                return
+            break
         if not self._sync_work_queue:
+            # Restore visited sections in reverse order, finishing on the
+            # original tab. Do not take ownership of a reused View id.
+            while self._sync_origins:
+                section, origin = self._sync_origins.popitem()
+                if self._source_target(origin.ref) is not origin.target:
+                    continue
+                mode = self._window.chart_stack.current_mode()
+                if self._active_ref(section) != origin.ref or (not self._sync_origins and mode != section):
+                    self._navigate_to_view(section, origin.ref.view_id, raise_window=False)
+                    if self._navigation is not None:
+                        return
             self._sync_visible_only = False
             if self._sync_nav_needs_raise:
                 self._sync_nav_needs_raise = False
@@ -897,7 +1001,7 @@ class UltraViewCoordinator(QObject):
         self._sync_nav_busy = True
         self._sync_current_ref = ref
         if not self._sync_is_current(ref):
-            self._toast("找不到原 View，无法同步", "warning")
+            self._sync_problem(ref, "找不到原 View，无法同步")
             self._finish_sync_item(ref, wait_capture=False)
             return
         widget = self._sync_capture_widget(ref)
@@ -905,6 +1009,15 @@ class UltraViewCoordinator(QObject):
             self._request_user_sync(ref, widget)
             self._finish_sync_item(ref)
             return
+        stack = self._window.chart_stack
+        if not self._sync_visible_only and stack is not None:
+            for section in (stack.current_mode(), ref.section):
+                if section not in self._sync_origins:
+                    origin = self._active_ref(section)
+                    if origin is not None:
+                        self._sync_origins[section] = _SourceNavigation(
+                            origin, self._source_target(origin), False,
+                        )
         if not self._sync_visible_only and self._navigate_to_view(
             ref.section, ref.view_id, raise_window=False,
         ):
@@ -913,7 +1026,7 @@ class UltraViewCoordinator(QObject):
             if self._navigation is None and self._sync_is_current(ref):
                 QTimer.singleShot(0, partial(self._sync_preview_after_navigate, ref))
             return
-        self._toast("请先打开原 View 再同步", "warning")
+        self._sync_problem(ref, "请先打开原 View 再同步", "not_visible")
         self._finish_sync_item(ref, wait_capture=False)
 
     def _sync_is_current(self, ref):
@@ -929,7 +1042,7 @@ class UltraViewCoordinator(QObject):
             self._sync_nav_needs_raise = True
             widget = self._sync_capture_widget(ref)
             if widget is None:
-                self._toast("请先打开原 View 再同步", "warning")
+                self._sync_problem(ref, "请先打开原 View 再同步", "not_visible")
                 return
             self._request_user_sync(ref, widget)
         finally:
@@ -948,10 +1061,16 @@ class UltraViewCoordinator(QObject):
                 if turn < 128:
                     QTimer.singleShot(0 if turn < 3 else 16, partial(_advance, turn + 1))
                     return
-                coord._toast("当前预览未更新，请稍后重试", "warning")
+                coord._sync_problem(ref, "当前预览未更新，请稍后重试", "timeout")
+            if ref in coord._auto_sync and ref not in coord._sync_errors and coord._sync_is_current(ref):
+                digest = coord.current_digest_for(ref)
+                if not digest or not coord._has_current_preview(ref, digest):
+                    coord._sync_problem(ref, "未能截取预览，请重试")
+            coord._auto_sync.discard(ref)
             coord._sync_current_ref = None
             coord._sync_target = None
             coord._sync_nav_busy = False
+            coord._push_preview(ref)
             coord._pump_sync_work()
 
         QTimer.singleShot(0, _advance)
@@ -960,6 +1079,11 @@ class UltraViewCoordinator(QObject):
         self._navigation = None
         self._sync_visible_only = False
         self._sync_work_queue.clear()
+        self._sync_origins.clear()
+        self._sync_generation += 1
+        self._auto_sync.clear()
+        self._sync_errors.clear()
+        self._pump_waiting = False
         self._sync_current_ref = None
         self._sync_target = None
         self._sync_nav_busy = False
@@ -993,21 +1117,21 @@ class UltraViewCoordinator(QObject):
 
     def _request_user_sync(self, ref, widget) -> None:
         if widget is None or not _alive(widget):
-            self._toast("找不到原 View，无法同步", "warning")
+            self._sync_problem(ref, "找不到原 View，无法同步")
             return
         try:
             if not widget.isVisible():
-                self._toast("请先打开原 View 再同步", "warning")
+                self._sync_problem(ref, "请先打开原 View 再同步", "not_visible")
                 return
         except RuntimeError:
-            self._toast("找不到原 View，无法同步", "warning")
+            self._sync_problem(ref, "找不到原 View，无法同步")
             return
         if not self._widget_has_any_real_result(widget):
-            self._toast("原 View 尚无可用结果", "warning")
+            self._sync_problem(ref, "原 View 尚无可用结果", "no_result")
             return
         digest = self.current_digest_for(ref)
         if digest is None:
-            self._toast("无法读取当前图面，稍后再试", "warning")
+            self._sync_problem(ref, "无法读取当前图面，稍后再试")
             return
         self.bind_canvas(widget, ref)
         if self._has_current_preview(ref, digest) and not self._needs_focus_recapture(ref):
@@ -1021,8 +1145,9 @@ class UltraViewCoordinator(QObject):
         if sheet is None or not _alive(sheet):
             return
         try:
-            sheet.raise_()
-            sheet.activateWindow()
+            if sheet.isVisible():
+                sheet.raise_()
+                sheet.activateWindow()
         except RuntimeError:
             return
 
@@ -1107,6 +1232,12 @@ class UltraViewCoordinator(QObject):
         )
         captured = getattr(record, "captured_digest", None) if record else None
         status = derive_preview_status(exists, image_valid, captured, digest)
+        if exists and (self._sync_current_ref == ref or any(item[0] == ref for item in self._sync_work_queue)):
+            status = "updating"
+        elif status == "fresh":
+            self._sync_errors.pop(ref, None)
+        elif exists and ref in self._sync_errors:
+            status = self._sync_errors[ref]
         page.apply_preview_and_status(ref, record, status, exists)
         if image_valid and any(ref in placed_ref_set(board) for board in self._workspace.boards):
             self.store.touch(ref)
@@ -1139,7 +1270,10 @@ class UltraViewCoordinator(QObject):
         return self._workspace_controller._apply_add_ref(ref, preferred_anchor=preferred_anchor)
 
     def _on_add_ref(self, section: str, view_id: str) -> None:
-        return self._workspace_controller._on_add_ref(section, view_id)
+        before = placed_ref_set(self.board)
+        self._workspace_controller._on_add_ref(section, view_id)
+        for ref in placed_ref_set(self.board) - before:
+            self._fill_missing(ref, self._source_target(ref))
 
     def _on_replace_slot(self, slot_id: str, section: str, view_id: str) -> None:
         return self._workspace_controller._on_replace_slot(slot_id, section, view_id)
@@ -1165,7 +1299,10 @@ class UltraViewCoordinator(QObject):
     def _on_free_grid_insert(
         self, section: str, view_id: str, anchor: GridAnchor
     ) -> None:
-        return self._workspace_controller._on_free_grid_insert(section, view_id, anchor)
+        before = placed_ref_set(self.board)
+        self._workspace_controller._on_free_grid_insert(section, view_id, anchor)
+        for ref in placed_ref_set(self.board) - before:
+            self._fill_missing(ref, self._source_target(ref))
 
     def _on_free_grid_replace(
         self,

@@ -465,6 +465,7 @@ class UltraViewCaptureCoordinator(QObject):
         workspace: Callable[[], UltraViewWorkspaceState],
         sheet_visible: Callable[[], bool],
         sync_is_current: Callable[[UltraViewRef], bool],
+        request_missing: Callable[[UltraViewRef], None],
         parent=None,
     ) -> None:
         super().__init__(parent)
@@ -475,6 +476,7 @@ class UltraViewCaptureCoordinator(QObject):
         self._workspace_impl = workspace
         self._sheet_visible_impl = sheet_visible
         self._sync_is_current = sync_is_current
+        self._request_missing = request_missing
         self._store = PreviewStore(parent=self)
         self._store.images_dropped.connect(self._on_store_images_dropped)
         self._bindings: dict[int, tuple[UltraViewRef, Any]] = {}
@@ -658,7 +660,16 @@ class UltraViewCaptureCoordinator(QObject):
             return
         if incoming_ref is not None and ref == incoming_ref:
             return
-        self._try_publish_now(ref, canvas, "leaving-bound-canvas")
+        if not self._try_publish_now(ref, canvas, "leaving-bound-canvas"):
+            self._defer_missed_frame(ref)
+
+    def _defer_missed_frame(self, ref):
+        if ref not in placed_ref_set(active_board(self._workspace)):
+            return
+        if self._sheet_visible():
+            self._request_missing(ref)
+        else:
+            self._deferred_preview_refs.add(ref)
 
     def _capture_digest(self, ref, widget):
         # A switch can capture the outgoing View before its cursor frame
@@ -1340,6 +1351,8 @@ class UltraViewCaptureCoordinator(QObject):
                 self._drop_queued_for_ref(ref)
                 self._idle_pending.pop(ref, None)
                 self._unstable.pop(id(widget), None)
+            else:
+                self._defer_missed_frame(ref)
 
     def _capture_visible_time_refs(self, reason: str) -> None:
         window = self._window
@@ -1435,7 +1448,8 @@ class UltraViewCaptureCoordinator(QObject):
             if ref not in self._deferred_preview_refs:
                 continue
             widget = self._bound_widget_for(ref)
-            if widget is None:
+            if widget is None or not widget.isVisible():
+                self._request_missing(ref)
                 continue
             self.schedule_idle_capture(ref, widget)
 

@@ -889,7 +889,8 @@ class ViewMixin:
             gate.clear_pending_switch()
         if idx == self.view_manager.active:
             return
-        self._capture_focused_view()
+        if not (from_ultraview and self._ultraview._sync_navigating()):
+            self._capture_focused_view()
         self.view_manager.set_active(idx)
 
     def _apply_active_view(self, idx):

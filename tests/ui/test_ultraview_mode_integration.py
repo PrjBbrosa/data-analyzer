@@ -385,6 +385,8 @@ def test_user_sync_after_interrupted_navigation_skips_only_stale_item(
     win.show()
     qtbot.waitExposed(win)
     coord = win._ultraview
+    # Only bound results enter the navigation queue.
+    monkeypatch.setattr(coord, "_has_bound_analysis", lambda ref, target: True)
     original, first, second = manager.views
     captured = []
     monkeypatch.setattr(coord, "_request_user_sync", lambda ref, widget: captured.append(
@@ -399,10 +401,12 @@ def test_user_sync_after_interrupted_navigation_skips_only_stale_item(
     assert not raised
 
 
-def test_open_source_outranks_queued_hidden_syncs(source_views, qtbot):
+def test_open_source_outranks_queued_hidden_syncs(source_views, qtbot, monkeypatch):
     win, section, manager, raised = source_views
     original, first, second = manager.views
     coord = win._ultraview
+    # Only bound results enter the navigation queue.
+    monkeypatch.setattr(coord, "_has_bound_analysis", lambda ref, target: True)
     coord.sync_preview(section, first.view_id)
     coord.sync_preview(section, second.view_id)
     coord.open_source(section, original.view_id)
@@ -1452,3 +1456,53 @@ def test_restore_page_logs_when_page_or_stack_is_already_dead(qapp, qtbot, caplo
         sheet2._restore_page()
     assert "could not restore" in caplog.text
     assert "page_dead=True" in caplog.text
+
+
+def test_library_queue_restores_source_and_never_computes(qtbot, loaded_csv, tmp_path):
+    from tests.ui.ultraview_fakes import ComputeProbe, snapshot_source_state
+
+    original = MainWindow()
+    qtbot.addWidget(original)
+    original.show()
+    original.load_file(loaded_csv)
+    wait_for_imports(original)
+    fid = next(iter(original.files))
+    for idx in range(4):
+        if idx:
+            original._on_view_new()
+            qtbot.waitUntil(lambda: original.view_manager.active == idx)
+        original._attach_files_to_focused_view([fid])
+        original.navigator.set_checked_channels([(fid, "speed")])
+        original.plot_time()
+        original._capture_current_view()
+    original._switch_view(0)
+    project = tmp_path / "queue.tlproj"
+    assert original.save_project(project)
+    original.close()
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.show()
+    win.open_project(project)
+    wait_for_imports(win)
+    win.open_ultraview()
+    uv = win._ultraview
+    refs = [UltraViewRef("time", state.view_id) for state in win.view_manager.views[1:]]
+    assert len(refs) == 3 and not any(uv.store.get(ref) for ref in refs)
+    before = snapshot_source_state(win)
+    probe = ComputeProbe().install(win)
+    try:
+        for ref in refs[:2]:
+            uv._on_add_ref(ref.section, ref.view_id)
+        uv._on_free_grid_insert("time", refs[-1].view_id, GridAnchor(7, 10))
+        fft = win.analysis_managers["fft"].get(0)
+        uv._on_add_ref("fft", fft.view_id)
+        qtbot.waitUntil(lambda: all(uv.store.get(ref) for ref in refs)
+                        and not uv._sync_nav_busy and win.view_manager.active == 0, timeout=5000)
+        assert all(uv._has_current_preview(ref, uv.current_digest_for(ref)) for ref in refs)
+        assert win.chart_stack.current_mode() == "time"
+        assert snapshot_source_state(win) == before
+        assert probe.compute_total == probe.job_total == 0
+        assert uv.page().card_widget("fft", fft.view_id).property("status") == STATUS_MISSING
+    finally:
+        probe.restore()

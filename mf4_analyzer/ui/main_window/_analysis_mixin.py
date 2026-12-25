@@ -198,7 +198,8 @@ class AnalysisMixin:
             pending.target = None
         if idx == mgr.active:
             return
-        self._capture_active_analysis_view(section)
+        if not (from_ultraview and self._ultraview._sync_navigating()):
+            self._capture_active_analysis_view(section)
         # A tab selects a page, even when that View is already a visible peer.
         # Capture while the old binding is alive; suspend preserves host→peer.
         self._suspend_comparison_display(section)

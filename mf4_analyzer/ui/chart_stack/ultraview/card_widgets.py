@@ -56,6 +56,7 @@ from .viewport import (
 )
 from .widgets_common import (
     STATUS_LABELS_ZH,
+    SYNC_FAILURES,
     _ColorDot,
     _ElideLabel,
     _accept_ultraview_drag,
@@ -565,8 +566,8 @@ class UltraViewCard(QFrame):
         title = model.title or model.view_id
         self._dot.set_color(model.tab_color)
         self._title.set_full_text(title)
-        if model.status == STATUS_MISSING:
-            self._status.setText(STATUS_LABELS_ZH[STATUS_MISSING])
+        if model.status in (STATUS_MISSING, "updating") or model.status in SYNC_FAILURES:
+            self._status.setText(STATUS_LABELS_ZH[model.status])
         elif model.status == STATUS_STALE:
             self._status.setText(STALE_CARD_COPY)
         elif model.status == STATUS_ORPHANED:
@@ -603,7 +604,7 @@ class UltraViewCard(QFrame):
             parts.append("等待替换")
         if model.status == STATUS_ORPHANED:
             parts.append("源已删除")
-        if model.status == STATUS_STALE:
+        if self._can_sync():
             parts.append("可同步")
         self.setAccessibleName(" ".join(part for part in parts if part))
         self.setToolTip(_full_tooltip(title, model.section, model.source_summary, model.status))
@@ -614,11 +615,14 @@ class UltraViewCard(QFrame):
             return
         self.apply_model(replace(self._model, selected=wanted))
 
+    def _can_sync(self) -> bool:
+        return self._model.status == STATUS_STALE or self._model.status in SYNC_FAILURES
+
     def make_context_menu(self) -> QMenu:
         menu = QMenu(self)
         menu.setObjectName("ultraViewCardMenu")
         apply_rounded_menu_chrome(menu)
-        if self._model.status == STATUS_STALE:
+        if self._can_sync():
             sync_act = menu.addAction("同步到最新")
             sync_act.triggered.connect(self._emit_sync)
         replace_act = menu.addAction("替换为…")
@@ -656,7 +660,7 @@ class UltraViewCard(QFrame):
         self._type_chip.setVisible(bool(vis.type_chip))
         has_status = bool(self._status.text())
         self._status.setVisible(bool(vis.trust and has_status))
-        self._sync_btn.setVisible(bool(vis.trust and self._model.status == STATUS_STALE))
+        self._sync_btn.setVisible(bool(vis.trust and self._can_sync()))
         self._sync_action_bar()
         self._squeeze_header_for_actions()
         footer = bool(vis.footer and self._lod_show_source)
@@ -866,7 +870,7 @@ class UltraViewCard(QFrame):
         self.open_source_requested.emit(self._model.section, self._model.view_id)
 
     def _emit_sync(self, _checked: bool = False) -> None:
-        if self._model.status != STATUS_STALE:
+        if not self._can_sync():
             return
         self.sync_requested.emit(self._model.section, self._model.view_id)
 
