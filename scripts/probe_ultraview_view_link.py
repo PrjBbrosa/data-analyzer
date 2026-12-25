@@ -181,6 +181,58 @@ def _links(app, win):
         app.removeEventFilter(trace)
 
 
+def _placements(win):
+    """Drive the remaining placement signals with a different unseen View each time."""
+    from mf4_analyzer.ui.ultraview_state import GridAnchor, UltraViewRef
+
+    uv, manager = win._ultraview, win.view_manager
+    page = uv.page()
+    origin = manager.get(manager.active)
+    old = UltraViewRef("time", origin.view_id)
+    fid, = win.files
+    results = {}
+    for entry in ("free_grid_insert", "free_grid_replace", "rebind_ref", "replace_slot",
+                  "place_from_unplaced", "place_free_grid_from_unplaced", "layout"):
+        page.create_board_requested.emit()
+        view = manager.get(manager.new_view(activate=False))
+        view.attached_file_ids = [fid]
+        view.checked = [(fid, "ch5")]
+        ref = UltraViewRef("time", view.view_id)
+        if entry in ("replace_slot", "place_from_unplaced"):
+            page.layout_changed.emit("grid_2x2")
+        if entry in ("free_grid_replace", "rebind_ref", "replace_slot", "place_from_unplaced"):
+            uv._apply_add_ref(old)
+        if entry in ("place_from_unplaced", "place_free_grid_from_unplaced", "layout"):
+            uv._apply_add_ref(ref)
+            page.move_to_unplaced_requested.emit(ref.section, ref.view_id)
+            if ref not in uv.board.unplaced:
+                raise RuntimeError(f"{entry}: expected View in tray")
+        if uv.store.get(ref) or manager.get(manager.active) is not origin:
+            raise RuntimeError(f"{entry}: expected unvisited View")
+        if entry == "free_grid_insert":
+            page.free_grid_insert_requested.emit("time", view.view_id, GridAnchor(7, 10))
+        elif entry == "free_grid_replace":
+            page.free_grid_replace_requested.emit("time", old.view_id, "time", view.view_id)
+        elif entry == "rebind_ref":
+            page.rebind_ref_requested.emit("time", old.view_id, "time", view.view_id)
+        elif entry == "replace_slot":
+            page.replace_slot_requested.emit(uv.board.placements[0].slot_id, "time", view.view_id)
+        elif entry == "place_from_unplaced":
+            page.place_from_unplaced_requested.emit(uv.board.placements[0].slot_id, "time", view.view_id)
+        elif entry == "place_free_grid_from_unplaced":
+            page.place_free_grid_from_unplaced_requested.emit("time", view.view_id)
+        else:
+            page.layout_changed.emit("grid_2x2")
+        deadline = perf_counter() + 5
+        while uv._sync_nav_busy or uv._sync_work_queue or uv._navigation or uv._pump_waiting:
+            if perf_counter() > deadline:
+                raise RuntimeError(f"{entry}: preview queue did not drain")
+            wait(25)
+        results[entry] = dict(_snapshot(uv, ref), active=_active(win),
+                              restored=manager.get(manager.active) is origin)
+    return results
+
+
 def _checks(report):
     from mf4_analyzer.ui.ultraview_state import STATUS_FRESH
 
@@ -202,6 +254,8 @@ def _checks(report):
                             if f["phase"] == "idle" and f["view"] == 1),
         latest_on_leave=fresh(report["left"]) and fresh(report["before_edit"])
                         and report["left"]["current"] != report["before_edit"]["current"],
+        **{entry: fresh(row) and row["restored"] and row["active"] == report["initial"]
+           for entry, row in report["placements"].items()},
     )
 
 
@@ -226,6 +280,7 @@ def main():
             report = dict(platform=app.platformName(), dpr=win.devicePixelRatioF(),
                           text=_text(win._ultraview))
             report.update(_links(app, win))
+            report["placements"] = _placements(win)
             report["checks"] = _checks(report)
         args.out.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
         print(report["platform"], report["checks"])

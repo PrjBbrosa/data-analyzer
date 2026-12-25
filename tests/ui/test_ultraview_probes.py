@@ -161,3 +161,18 @@ def test_t3_refined_probe_keeps_old_footer_and_requires_new_canvas():
     assert t3["footer"] == old["footer"] == 24
     assert set(check_metrics(t3, new)) == {"footer"}
     assert "canvas" in check_metrics(old, t3)
+
+
+def test_review_probe_rejects_clipped_or_unscaled_ink_and_obscured_badges():
+    from scripts.probe_ultraview_refined_ui import check_review_shots
+
+    ink = {100: dict(width=112, height=14, bottom=7, scale=1),
+           50: dict(width=56, height=7, bottom=3, scale=.5),
+           40: dict(width=48, height=6, bottom=2, scale=.4)}
+    badge = dict(size=[14, 14], visible=True, corner=True, overlap=.24, contrast=4.6)
+    assert not check_review_shots(ink, {"SyncAll": badge})
+    ink[40]["bottom"] = 0
+    ink[50]["width"] = 112
+    errors = check_review_shots(ink, {"SyncAll": dict(badge, contrast=1.22),
+                                      "Unplaced": dict(badge, overlap=.40)})
+    assert set(errors) == {"text-40", "text-50", "badge-SyncAll", "badge-Unplaced"}

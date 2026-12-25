@@ -263,6 +263,80 @@ def _panels(page):
         yield "author_" + tool, rail.tool_button(tool).click
 
 
+def _review_shots(page, output):
+    from PyQt5.QtWidgets import QLabel
+    from mf4_analyzer.ui.chart_stack.ultraview.author_geometry import board_box_to_pixels
+    from mf4_analyzer.ui.chart_stack.ultraview.author_style import contrast_ratio
+    from mf4_analyzer.ui.chart_stack.ultraview.tool_rail import PANEL_UNPLACED
+    from mf4_analyzer.ultraview_core.model import BoardBox, TextObject
+
+    box = (0, -1.2, 9, 1)
+    sample = TextObject("sample", "text", text="转向系统工况对比", font_size=14,
+                        box=BoardBox(*box))
+    board = page.board()
+    board.author_objects[:] = [sample]
+    page.set_board(board)
+    ink = {}
+    for zoom in (100, 50, 40):
+        page.set_board_zoom(zoom / 100)
+        wait(180)
+        layer = page._free_grid.author_paint_layer()
+        model = layer.model()
+        x, y, w, h = board_box_to_pixels(box, model.metrics, origin_offset=model.origin_offset)
+        crop = layer.grab(QRect(round(x), round(y), round(w), round(h)))
+        if not crop.save(str(output / f"text-{zoom}.png")):
+            raise RuntimeError("Cannot save text sample")
+        image = crop.toImage().convertToFormat(QImage.Format_RGBA8888)
+        pixels = np.frombuffer(image.constBits().asstring(image.sizeInBytes()), dtype=np.uint8)
+        mask = pixels.reshape(image.height(), image.width(), 4)[:, :, 3] > 64
+        ys, xs = np.where(mask)
+        dpr = crop.devicePixelRatioF()
+        ink[zoom] = dict(scale=model.metrics.scale,
+                         width=float(np.ptp(xs) + 1) / dpr if xs.size else 0,
+                         height=float(np.ptp(ys) + 1) / dpr if ys.size else 0,
+                         bottom=float(image.height() - 1 - ys.max()) / dpr if ys.size else 0)
+
+    rail = page.tool_rail()
+    rail.set_badge(PANEL_UNPLACED, 8)
+    rail.set_stale_count(2)
+    wait(120)
+    if not rail.grab().save(str(output / "badges.png")):
+        raise RuntimeError("Cannot save rail")
+    badges = {}
+    for name, button in (("SyncAll", rail.sync_all_button()),
+                         ("Unplaced", rail.panel_button(PANEL_UNPLACED))):
+        badge = rail.findChild(QLabel, f"ultraViewRail{name}Badge")
+        rect = QRect(button.mapTo(rail, QPoint()), button.size())
+        icon = QRect(QPoint(), button.iconSize())
+        icon.moveCenter(rect.center())
+        overlap = icon.intersected(badge.geometry())
+        palette = badge.palette()
+        badges[name] = dict(size=[badge.width(), badge.height()], visible=badge.isVisible(),
+                            corner=badge.geometry().topRight() == rect.topRight(),
+                            overlap=overlap.width()*overlap.height() / (icon.width()*icon.height()),
+                            contrast=contrast_ratio(palette.windowText().color().getRgb()[:3],
+                                                    palette.window().color().getRgb()[:3]))
+    return ink, badges
+
+
+def check_review_shots(ink, badges):
+    errors = {}
+    for zoom, sample in ink.items():
+        scale = zoom / 100
+        # Qt rounds the font to integer pixels before laying out the string.
+        ratio = round(14 * scale) / 14
+        if (abs(sample["scale"] - scale) > .001 or sample["bottom"] <= 0
+                or sample["width"] <= 0 or sample["height"] <= 0
+                or abs(sample["width"] - ink[100]["width"] * ratio) > 4
+                or abs(sample["height"] - ink[100]["height"] * ratio) > 2):
+            errors[f"text-{zoom}"] = sample
+    for name, badge in badges.items():
+        if (not badge["visible"] or not badge["corner"] or badge["size"] != [14, 14]
+                or badge["overlap"] > .25 or badge["contrast"] < 4.5):
+            errors[f"badge-{name}"] = badge
+    return errors
+
+
 def _run(app, args, theme):
     from mf4_analyzer.ui_kit.theme_runtime import switch_theme
     from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_PALETTE
@@ -313,6 +387,7 @@ def _run(app, args, theme):
             raise RuntimeError("Color and dimension negative controls failed")
         timings = _timings(app, page, args.frames)
         panels = {}
+        review = {}
         if not args.timing_only:
             for name, trigger in _panels(page):
                 trigger()
@@ -325,7 +400,11 @@ def _run(app, args, theme):
                 shot(name)
                 host.close_active_overlay(restore_focus=False)
                 wait(40)
-        return dict(metrics=metrics, timings=timings, errors=errors, panels=panels,
+            if not args.baseline and not args.pre_card:
+                ink, badges = _review_shots(page, output)
+                review = dict(ink=ink, badges=badges)
+                errors.update(check_review_shots(ink, badges))
+        return dict(metrics=metrics, timings=timings, errors=errors, panels=panels, review=review,
                     size=[page.width(), page.height()], dpr=page.devicePixelRatioF(),
                     negative_control=negative)
     finally:

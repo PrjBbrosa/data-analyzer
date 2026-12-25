@@ -810,6 +810,30 @@ def test_leaving_over_budget_defers_grab_but_idle_can_publish(qapp):
     coord.deleteLater()
 
 
+def test_over_budget_resolution_upgrade_never_marks_current_content_stale(qapp, monkeypatch):
+    window, coord = _make_coord()
+    window.view_manager.get(0).view_id = "view-a"
+    ref = _ref()
+    canvas = FakeCanvas()
+    coord.bind_canvas(canvas, ref)
+    coord.request_capture(ref, canvas, "seed")
+    _flush()
+    assert canvas.grab_calls == 1
+    canvas.can_capture_on_leave = lambda: False
+    monkeypatch.setattr(coord._capture, "_needs_resolution_recapture", lambda ref: True)
+    pushes = []
+    monkeypatch.setattr(coord, "_push_preview", lambda ref, *, usable=True: pushes.append(usable))
+    coord.offer_capture_bound_canvas(canvas, incoming_ref=_ref("other"))
+    assert False not in pushes
+    canvas.markup_revision += 1
+    coord.offer_capture_bound_canvas(canvas, incoming_ref=_ref("other"))
+    assert pushes[-1] is False
+    assert canvas.grab_calls == 1
+    canvas.deleteLater()
+    coord.clear()
+    coord.deleteLater()
+
+
 def test_section_leave_captures_before_idle_timeout(qapp):
     window, coord = _make_coord()
     sheet = _visible_sheet(window)

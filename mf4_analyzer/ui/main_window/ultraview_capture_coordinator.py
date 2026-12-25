@@ -2046,6 +2046,11 @@ class UltraViewCaptureCoordinator(QObject):
         if leaving and ref.section == "time":
             affordable = getattr(widget, "can_capture_on_leave", None)
             if callable(affordable) and not affordable():
+                # A large template cell can request a sharper image immediately
+                # after sync. Skipping that upgrade does not invalidate content.
+                if captured.content_ready and self._has_current_preview(ref, digest):
+                    self._deferred_preview_refs.discard(ref)
+                    return True
                 self._warn_capture(ref, widget, reason, "over-ink-budget")
                 self._push_preview(ref, usable=False)
                 return False
