@@ -10,9 +10,11 @@ from __future__ import annotations
 from collections import OrderedDict
 from collections.abc import Sequence
 
-from PyQt5.QtCore import QEvent, QPointF, QRect, Qt, pyqtSignal
+from PyQt5.QtCore import QEvent, QPointF, QPropertyAnimation, QRect, Qt, pyqtSignal
 from PyQt5.QtGui import QBrush, QPainter, QPixmap
-from PyQt5.QtWidgets import QFrame, QWidget
+from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QWidget
+
+from mf4_analyzer.ui_kit.motion import MotionPolicy, resolve_policy
 
 from .canvas_dots import DOT_PITCH_PX as _DOT_PITCH_PX, DotTileKey, build_dot_tile, dot_tile_key
 from .chrome_common import _set_flag
@@ -50,6 +52,14 @@ class CanvasHost(QFrame):
         self._overlay_triggers: dict[str, QWidget | None] = {}
         self._overlay_close_on_canvas: dict[str, bool] = {}
         self._active_overlay: str | None = None
+        self._fade = QPropertyAnimation(self)
+        self._fade.setPropertyName(b"opacity")
+        self._fade.setDuration(220)
+        self._fade.setStartValue(0.0)
+        self._fade.setEndValue(1.0)
+        self._fade.finished.connect(self._finish_fade)
+        self._fade_enabled = False
+        self._reduced_motion: bool | None = None
         self._dot_tile: QPixmap | None = None
         self._dot_tile_key: DotTileKey | None = None
         self._dot_tiles: OrderedDict[DotTileKey, QPixmap] = OrderedDict()
@@ -128,6 +138,32 @@ class CanvasHost(QFrame):
     def active_overlay(self) -> str | None:
         return self._active_overlay
 
+    def set_motion_policy(self, policy: MotionPolicy | None) -> None:
+        self._fade_enabled = resolve_policy(policy).interpolates()
+        if not self._fade_enabled:
+            self._finish_fade()
+
+    def _fade_in(self, widget: QWidget) -> None:
+        if not self._fade_enabled or widget.graphicsEffect() is not None:
+            return
+        if self._reduced_motion is None:
+            from ...startup_splash import detect_system_reduced_motion
+            self._reduced_motion = detect_system_reduced_motion()
+        if self._reduced_motion:
+            return
+        effect = QGraphicsOpacityEffect(widget)
+        effect.setOpacity(0.0)
+        widget.setGraphicsEffect(effect)
+        self._fade.setTargetObject(effect)
+        self._fade.start()
+
+    def _finish_fade(self) -> None:
+        effect = self._fade.targetObject()
+        if effect is not None:
+            self._fade.stop()
+            self._fade.setTargetObject(None)
+            effect.parent().setGraphicsEffect(None)
+
     def open_overlay(
         self,
         overlay_id: str,
@@ -147,6 +183,8 @@ class CanvasHost(QFrame):
         elif widget.width() <= 0 or widget.height() <= 0:
             hint = widget.sizeHint()
             self.set_overlay_geometry(key, QRect(12, 12, hint.width(), hint.height()))
+        if self._active_overlay != key:
+            self._fade_in(widget)
         self._active_overlay = key
         widget.show()
         _set_flag(widget, "active", True)
@@ -161,6 +199,7 @@ class CanvasHost(QFrame):
         widget = self._overlays.get(key)
         if widget is None or self._active_overlay != key:
             return False
+        self._finish_fade()
         widget.hide()
         _set_flag(widget, "active", False)
         self._active_overlay = None

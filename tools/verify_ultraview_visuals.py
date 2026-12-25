@@ -17,7 +17,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
-from PyQt5.QtCore import QPoint, QRect, Qt
+from PyQt5.QtCore import QEvent, QPoint, QRect, Qt
 from PyQt5.QtGui import QColor, QImage, QPainter, QPixmap
 from PyQt5.QtWidgets import QApplication, QWidget
 
@@ -752,8 +752,12 @@ def _setup_selected_bottom_right_scene(
     page.resize(1600, 900)
     _reset_board(page, "grid_2x2")
     ref = _add_preview(page, "time", "mini-br", color="#2d7ff9", digest="minibr")
+    # A second card outside the viewport activates the automatic minimap
+    # without forcing the user's visibility setting for later scenes.
+    far = _add_preview(page, "fft", "mini-tl", color="#77609f", digest="minitl")
     _to_free_grid(app, page)
     set_free_grid_rect(page.board(), ref, GridRect(16, 12, 8, 6))
+    set_free_grid_rect(page.board(), far, GridRect(0, 0, 8, 6))
     page.set_board(page.board())
     page.set_board_zoom(1.6)
     _pump(app, page)
@@ -1435,9 +1439,14 @@ def generate(output_dir: Path | None = None) -> dict[str, Any]:
         assert_geometry(manifest)
         return manifest
     finally:
+        page.shutdown()
         page.close()
         toolbar.close()
-        app.processEvents()
+        # Closing hides these top-level widgets. Dispose their Qt trees now,
+        # before the next visual scene can repolish an abandoned page.
+        for root in (page, toolbar):
+            root.deleteLater()
+            app.sendPostedEvents(root, QEvent.DeferredDelete)
 
 
 def _library_errors(manifest: dict[str, Any]) -> list[str]:

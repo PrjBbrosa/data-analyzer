@@ -102,7 +102,7 @@ def test_chart_stack_hint_bar_has_quickref_entry(qapp, qtbot):
     assert button.text() == "?"
 
 
-def test_ultraview_status_island_keeps_read_only_copy_inside_under_qss(qapp, qtbot):
+def test_ultraview_status_island_keeps_tool_hint_inside_under_qss(qapp, qtbot):
     from PyQt5.QtWidgets import QLabel
 
     from mf4_analyzer.ui.chart_stack.ultraview.page import UltraViewPage
@@ -123,8 +123,8 @@ def test_ultraview_status_island_keeps_read_only_copy_inside_under_qss(qapp, qtb
         assert status.width() >= 96
         message = status.findChild(QLabel, "ultraViewStatusMessage")
         assert message is not None
-        assert "只读预览" in message.toolTip()
-        assert "不计算" in message.toolTip()
+        assert "框选" in message.toolTip()
+        assert "拖动画布" in message.toolTip()
         message_rect = message.geometry()
         assert message_rect.top() >= status.rect().top()
         assert message_rect.bottom() <= status.rect().bottom()

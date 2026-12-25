@@ -4384,9 +4384,10 @@ def test_minimap_hides_when_free_grid_fits_and_on_template(qtbot):
     qtbot.wait(20)
     assert not harness.page.free_grid_minimap().isVisible()
     _prepare_free_grid(harness, qtbot, "fit-0")
-    harness.page.set_board_zoom(1.6)
+    harness.page.set_board_zoom(3.0)
     qtbot.wait(20)
     scroll = harness.page.board_scroll_area()
+    assert harness.page.card_widget("time", "fit-0").width() > scroll.viewport().width()
     assert (
         scroll.horizontalScrollBar().maximum() > 0
         or scroll.verticalScrollBar().maximum() > 0

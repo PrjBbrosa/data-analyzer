@@ -1628,6 +1628,7 @@ class ChartStack(QWidget):
         self, policy: MotionPolicy | None,
     ) -> None:
         self._page_transition.set_motion_policy(policy)
+        self.page_ultraview.canvas_host().set_motion_policy(policy)
 
     def set_page_transition_enabled_sections(self, sections) -> None:
         """Select product paths with completed capture/paint admission.

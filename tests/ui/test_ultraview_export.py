@@ -503,7 +503,7 @@ def test_free_grid_preset_collision_toasts_and_skips_history(qapp, qtbot, monkey
     before = first.rect
     uv._on_free_grid_preset(first.ref.section, first.ref.view_id, "banner")
     assert uv.board.free_grid[0].rect == before
-    assert ("目标位置与其他卡片重叠", "warning") in toasts
+    assert ("目标位置与其他卡片重叠 · 请移到空白处或缩小卡片", "warning") in toasts
     history = uv._grid_histories.get(uv.board.board_id)
     assert history is None or history.undo == []
 

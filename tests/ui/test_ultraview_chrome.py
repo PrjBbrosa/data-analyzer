@@ -451,7 +451,7 @@ def test_global_island_size_hint_ignores_unshown_ancestors(qtbot):
     assert island.presentation_button().isHidden() is False
 
 
-def test_island_actions_are_icon_only_and_forward_existing_typed_intents(qtbot):
+def test_island_actions_label_presentation_and_forward_existing_typed_intents(qtbot):
     global_island = GlobalIsland()
     navigation = NavigationIsland()
     board = BoardIsland()
@@ -463,7 +463,7 @@ def test_island_actions_are_icon_only_and_forward_existing_typed_intents(qtbot):
 
     for island in (global_island, navigation, board, status, context):
         for button in island.findChildren(QToolButton):
-            assert button.text() == ""
+            assert button.text() == ("演示" if button is global_island.presentation_button() else "")
             assert button.toolTip()
             assert button.accessibleName()
             assert button.focusPolicy() == Qt.TabFocus
@@ -816,16 +816,16 @@ def test_presentation_exit_qss_does_not_use_page_descendant_id():
     assert 'QToolButton[chrome="ultraview"][role="presentationExit"]' in qss
 
 
-def _accent_fill_hits(widget: QWidget) -> int:
+def _accent_fill_hits(widget: QWidget, fill: QColor = _EXIT_FILL) -> int:
     image = widget.grab().toImage()
     hits = 0
     for x in range(2, max(3, image.width() - 2), 3):
         for y in range(2, max(3, image.height() - 2), 3):
             pixel = QColor(image.pixel(x, y))
             if (
-                abs(pixel.red() - _EXIT_FILL.red()) < 18
-                and abs(pixel.green() - _EXIT_FILL.green()) < 18
-                and abs(pixel.blue() - _EXIT_FILL.blue()) < 18
+                abs(pixel.red() - fill.red()) < 18
+                and abs(pixel.green() - fill.green()) < 18
+                and abs(pixel.blue() - fill.blue()) < 18
             ):
                 hits += 1
     return hits
@@ -864,6 +864,7 @@ def _white_padding_hits(widget: QWidget) -> int:
 
 
 def test_idle_presentation_button_is_not_exit_fill(qapp, qtbot):
+    from mf4_analyzer.ui_kit.ultraview_style import titanium_color
     from mf4_analyzer.ui_kit import load_stylesheet
 
     previous = qapp.styleSheet()
@@ -884,7 +885,8 @@ def test_idle_presentation_button_is_not_exit_fill(qapp, qtbot):
 
         button = island.presentation_button()
         assert button.property("role") == "icon"
-        assert _accent_fill_hits(button) == 0
+        assert _accent_fill_hits(button, QColor(titanium_color("selected"))) >= 100
+        assert button.width() == 72
 
         island.set_presentation_checked(True)
         host.setProperty("presentation", "true")
@@ -913,7 +915,8 @@ def test_idle_presentation_button_is_not_exit_fill(qapp, qtbot):
         assert button.property("role") == "icon"
         assert button.property("active") == "false"
         assert island.property("presentation") == "false"
-        assert _accent_fill_hits(button) == 0
+        assert _accent_fill_hits(button, QColor(titanium_color("selected"))) >= 100
+        assert button.width() == 72
     finally:
         qapp.setStyleSheet(previous)
 

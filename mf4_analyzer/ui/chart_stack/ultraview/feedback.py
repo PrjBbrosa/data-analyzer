@@ -21,6 +21,18 @@ PLACED_CAP_TO_TRAY = "placed_cap_to_tray"
 PLACED_CAP_STILL_UNPLACED = "placed_cap_still_unplaced"
 MEMBERSHIP_CAP = "membership_cap"
 REMOVED_FROM_BOARD = "removed_from_board"
+TEMPLATE_CHANGED = "template_changed"
+FREE_GRID_ENABLED = "free_grid_enabled"
+ARRANGED = "arranged"
+LAYOUT_NEEDS_CARDS = "layout_needs_cards"
+LAYOUT_LOCKED = "layout_locked"
+LAYOUT_NO_SPACE = "layout_no_space"
+LAYOUT_FALLBACK = "layout_fallback"
+LAYOUT_BUDGET = "layout_budget"
+FIT_NEEDS_PREVIEW = "fit_needs_preview"
+FIT_NO_SPACE = "fit_no_space"
+TARGET_OVERLAP = "target_overlap"
+TARGET_OUTSIDE = "target_outside"
 EXPORT_TOO_LARGE = "export_too_large"
 SEARCH_CAP = "search_cap"
 DISPLACED_OFFSCREEN = "displaced_offscreen"
@@ -29,15 +41,29 @@ REMOVE_ACTION = "remove_action"
 AUTHOR_LOCKED = "author_locked"
 AUTHOR_SNAPPED_ENDPOINT = "author_snapped_endpoint"
 
+UNDO_HINT = " · Ctrl/Cmd+Z 撤销"
+
 COPY: dict[str, str] = {
     CONTINUE_EXPAND: "继续拖动可扩展画布",
     SAFETY_BOUNDS: "已到画布安全边界 · 整理卡片或新建 Board",
-    REARRANGED: "已重排 {n} 张 · Ctrl/Cmd+Z 撤销",
+    REARRANGED: "已重排 {n} 张" + UNDO_HINT,
     NO_LEGAL_LAYOUT: "附近没有可用空间 · 继续向空白处拖动或整理 Board",
     PLACED_CAP_TO_TRAY: "画布已放置 24 张，已移到未放置区 · 打开",
     PLACED_CAP_STILL_UNPLACED: "画布已放置 24 张，仍在未放置区 · 打开",
     MEMBERSHIP_CAP: "本 Board 已达 200 个 View · 新建 Board 或先移除",
-    REMOVED_FROM_BOARD: "已从当前 Board 移除 · 源 View 保留 · Ctrl/Cmd+Z 撤销",
+    TEMPLATE_CHANGED: "已切换布局模板",
+    FREE_GRID_ENABLED: "已切换到自由摆放",
+    ARRANGED: "已排版",
+    LAYOUT_NEEDS_CARDS: "卡片不足 · 请至少放置两张卡片",
+    LAYOUT_LOCKED: "锁定卡片占用空间，布局未改变 · 请先解锁",
+    LAYOUT_NO_SPACE: "无法排入安全区 · 请缩小卡片或移到未放置",
+    LAYOUT_FALLBACK: "已使用等大网格完成降级排版",
+    LAYOUT_BUDGET: "搜索预算耗尽，已用已完成候选完成排版",
+    FIT_NEEDS_PREVIEW: "没有可用预览 · 请先打开源 View 并更新",
+    FIT_NO_SPACE: "附近空间不足 · 请移到空白处重试",
+    TARGET_OVERLAP: "目标位置与其他卡片重叠 · 请移到空白处或缩小卡片",
+    TARGET_OUTSIDE: "目标超出安全区 · 请向画布内移动",
+    REMOVED_FROM_BOARD: "已从当前 Board 移除 · 源 View 保留" + UNDO_HINT,
     EXPORT_TOO_LARGE: "{width}×{height} 超出导出上限 · 改用 1× 或整理卡片",
     SEARCH_CAP: "布局搜索超出预算 · 可先整理 Board 再试",
     DISPLACED_OFFSCREEN: "被让位的卡片已移出可视区 · 四向平移查看",
@@ -48,23 +74,7 @@ COPY: dict[str, str] = {
 }
 
 # Accessible names match the toast unless a control needs a longer label.
-ACCESSIBLE: dict[str, str] = {
-    CONTINUE_EXPAND: COPY[CONTINUE_EXPAND],
-    SAFETY_BOUNDS: COPY[SAFETY_BOUNDS],
-    REARRANGED: COPY[REARRANGED],
-    NO_LEGAL_LAYOUT: COPY[NO_LEGAL_LAYOUT],
-    PLACED_CAP_TO_TRAY: COPY[PLACED_CAP_TO_TRAY],
-    PLACED_CAP_STILL_UNPLACED: COPY[PLACED_CAP_STILL_UNPLACED],
-    MEMBERSHIP_CAP: COPY[MEMBERSHIP_CAP],
-    REMOVED_FROM_BOARD: COPY[REMOVED_FROM_BOARD],
-    EXPORT_TOO_LARGE: COPY[EXPORT_TOO_LARGE],
-    SEARCH_CAP: COPY[SEARCH_CAP],
-    DISPLACED_OFFSCREEN: COPY[DISPLACED_OFFSCREEN],
-    DISPLACE_PREVIEW: COPY[DISPLACE_PREVIEW],
-    REMOVE_ACTION: COPY[REMOVE_ACTION],
-    AUTHOR_LOCKED: COPY[AUTHOR_LOCKED],
-    AUTHOR_SNAPPED_ENDPOINT: COPY[AUTHOR_SNAPPED_ENDPOINT],
-}
+ACCESSIBLE: dict[str, str] = COPY.copy()
 
 REASON_TO_KEY: dict[LayoutRejectReason, str] = {
     LayoutRejectReason.OUT_OF_BOUNDS: SAFETY_BOUNDS,
@@ -85,7 +95,10 @@ HARD_REJECT_KEYS = frozenset(
     }
 )
 SUCCESS_KEYS = frozenset(
-    {REARRANGED, REMOVED_FROM_BOARD, PLACED_CAP_TO_TRAY, PLACED_CAP_STILL_UNPLACED}
+    {
+        REARRANGED, REMOVED_FROM_BOARD, PLACED_CAP_TO_TRAY, PLACED_CAP_STILL_UNPLACED,
+        TEMPLATE_CHANGED, FREE_GRID_ENABLED, ARRANGED, LAYOUT_FALLBACK, LAYOUT_BUDGET,
+    }
 )
 
 HARD_REJECT_THROTTLE_S = 1.0
@@ -125,6 +138,17 @@ def key_for_reason(reason: LayoutRejectReason | None) -> str:
 def text_for_reason(reason: LayoutRejectReason | None) -> str:
     """Map a planner reject reason onto the single copy table."""
     return text_for_key(key_for_reason(reason))
+
+
+def layout_notice(warnings: list[str]) -> str:
+    notices = []
+    for item in warnings:
+        code, _, detail = item.partition(": ")
+        if code == "tray_refilled":
+            notices.append(f"已从托盘补位 {detail} 张")
+        elif code == "layout_overflow":
+            notices.append(f"{detail} 张已移入未放置")
+    return " · ".join(notices)
 
 
 def format_rearranged(n: int) -> str:

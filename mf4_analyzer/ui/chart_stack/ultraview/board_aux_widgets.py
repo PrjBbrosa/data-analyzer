@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Mapping, Sequence
 
-from PyQt5.QtCore import QPoint, QRect, QSize, Qt, pyqtSignal
+from PyQt5.QtCore import QPoint, QRect, QRectF, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QImage, QKeyEvent, QMouseEvent, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QFrame,
@@ -28,6 +28,8 @@ from mf4_analyzer.ui.ultraview_state import (
     UltraViewRef,
 )
 
+from .author_geometry import board_box_to_pixels
+from .author_selection import object_bounds
 from .compositor import compose_board, composed_slot_rects, draw_card, draw_export_canvas
 from .floating_layout import DEFAULT_MINIMAP_SIZE
 from .free_grid import (
@@ -42,7 +44,8 @@ from .layouts import (
     slot_rects,
 )
 from .card_widgets import CardViewModel
-from ....ui_kit.themes.active import SURFACE_COLORS, ULTRAVIEW_COLORS
+from ....ui_kit.themes.active import ULTRAVIEW_COLORS
+from ....ui_kit.ultraview_style import titanium_color
 
 
 class FreeGridMinimap(QFrame):
@@ -55,10 +58,26 @@ class FreeGridMinimap(QFrame):
         self.setObjectName("ultraViewFreeGridMinimap")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setFixedSize(*DEFAULT_MINIMAP_SIZE)
+        self.setAccessibleName("小地图")
+        self.setToolTip("单击定位或拖动视口框移动画布")
+        self._drag_start: tuple[QPoint, QRect] | None = None
+        self._drag_moved = False
+        self._marks: list[tuple[str, QRectF]] = []
+        self._projection_key: tuple | None = None
         self._metrics: GridMetrics | None = None
         self._placements: tuple[FreeGridPlacement, ...] = ()
         self._viewport = QRect()
         self._workspace_extent: GridBounds | None = None
+
+    def clear_projection(self) -> None:
+        self._projection_key = None
+        self._metrics = None
+        self._workspace_extent = None
+        self._placements = ()
+        self._marks.clear()
+        self._viewport = QRect()
+        self._drag_start = None
+        self._drag_moved = False
 
     def set_projection(
         self,
@@ -66,16 +85,42 @@ class FreeGridMinimap(QFrame):
         placements: Sequence[FreeGridPlacement],
         viewport: QRect,
         workspace_extent: GridBounds | None = None,
+        *,
+        author_objects: Sequence[object] = (),
     ) -> None:
-        self._metrics = metrics
-        self._placements = tuple(placements)
         self._viewport = QRect(viewport)
-        self._workspace_extent = (
-            workspace_extent
-            if workspace_extent is not None and not workspace_extent.empty()
-            else None
-        )
+        # Scroll changes only the viewport. Avoid rescanning ink points or
+        # retaining mutable placements as the geometry comparison key.
+        cards = tuple((item.ref, item.rect) for item in placements)
+        key = (metrics, workspace_extent, cards, tuple(author_objects))
+        if self._projection_key != key:
+            self._projection_key = key
+            self._metrics = metrics
+            self._placements = tuple(placements)
+            self._workspace_extent = (
+                workspace_extent if workspace_extent and not workspace_extent.empty() else None
+            )
+            origin = self._origin_offset()
+            self._marks = [
+                (ref.section, QRectF(*rect_to_pixels(rect, metrics, origin)))
+                for ref, rect in cards
+            ]
+            for item in author_objects:
+                bounds = object_bounds(item)
+                if bounds is None:
+                    continue
+                x, y, w, h = bounds
+                # A vertical/horizontal line still occupies a visible mark.
+                mapped = board_box_to_pixels(
+                    (x, y, max(.01, w), max(.01, h)), metrics, origin_offset=origin,
+                )
+                if mapped is not None:
+                    self._marks.append(("line_strong", QRectF(*mapped)))
         self.update()
+
+    def content_overflows(self) -> bool:
+        visible = QRectF(self._viewport)
+        return self._drag_start is not None or any(not visible.contains(r) for _, r in self._marks)
 
     def _origin_offset(self) -> tuple[int, int]:
         bounds = self._workspace_extent
@@ -108,50 +153,71 @@ class FreeGridMinimap(QFrame):
             max(1, self.height() - 12) / float(max(1, canvas_height)),
         )
 
+    def _map_rect(self, rect: QRectF) -> QRectF:
+        sx, sy = self._scale()
+        return QRectF(
+            6 + rect.x() * sx, 6 + rect.y() * sy,
+            max(2, rect.width() * sx), max(2, rect.height() * sy),
+        )
+
     def paintEvent(self, event) -> None:  # noqa: N802
         super().paintEvent(event)
         if self._metrics is None:
             return
-        sx, sy = self._scale()
         painter = QPainter(self)
         try:
             painter.setRenderHint(QPainter.Antialiasing, True)
-            painter.fillRect(self.rect(), QColor(SURFACE_COLORS["SURFACE_PANEL_BG"]))
-            painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_MINIMAP_EDGE"]))
-            painter.drawRect(5, 5, self.width() - 10, self.height() - 10)
-            painter.setBrush(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_MINIMAP_PLACEMENT_FILL"]))
-            painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_MINIMAP_PLACEMENT_EDGE"]))
-            for item in self._placements:
-                x, y, width, height = rect_to_pixels(
-                    item.rect, self._metrics, self._origin_offset()
-                )
-                painter.drawRect(
-                    int(6 + x * sx), int(6 + y * sy),
-                    max(1, int(width * sx)), max(1, int(height * sy)),
-                )
-            painter.setBrush(Qt.NoBrush)
+            painter.setClipRect(self.rect().adjusted(5, 5, -5, -5))
+            painter.fillRect(self.rect(), QColor(titanium_color("canvas")))
+            for role, rect in self._marks:
+                painter.fillRect(self._map_rect(rect), QColor(titanium_color(role)))
             painter.setPen(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_MINIMAP_VIEWPORT_EDGE"]))
-            painter.drawRect(
-                int(6 + self._viewport.x() * sx),
-                int(6 + self._viewport.y() * sy),
-                max(2, int(self._viewport.width() * sx)),
-                max(2, int(self._viewport.height() * sy)),
-            )
+            painter.drawRect(self._map_rect(QRectF(self._viewport)))
         finally:
             painter.end()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._metrics is None or event.button() != Qt.LeftButton:
+            return super().mousePressEvent(event)
+        self._drag_start = None
+        self._drag_moved = False
+        if self._map_rect(QRectF(self._viewport)).contains(event.localPos()):
+            self._drag_start = (event.pos(), QRect(self._viewport))
+        event.accept()
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:  # noqa: N802
+        if self._drag_start is None or not event.buttons() & Qt.LeftButton:
+            return super().mouseMoveEvent(event)
+        self._request_viewport(event.pos())
+        event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:  # noqa: N802
         if self._metrics is None or event.button() != Qt.LeftButton:
             return super().mouseReleaseEvent(event)
-        sx, sy = self._scale()
-        target = QRect(
-            max(0, int((event.pos().x() - 6) / sx - self._viewport.width() / 2)),
-            max(0, int((event.pos().y() - 6) / sy - self._viewport.height() / 2)),
-            self._viewport.width(),
-            self._viewport.height(),
-        )
-        self.viewport_requested.emit(target)
+        self._request_viewport(event.pos(), release=True)
         event.accept()
+
+    def hideEvent(self, event) -> None:  # noqa: N802
+        self._drag_start = None
+        self._drag_moved = False
+        super().hideEvent(event)
+
+    def _request_viewport(self, pos: QPoint, *, release: bool = False) -> None:
+        sx, sy = self._scale()
+        anchor = self._drag_start
+        if anchor is not None and (pos != anchor[0] or self._drag_moved):
+            self._drag_moved = True
+            delta = pos - anchor[0]
+            target = anchor[1].translated(round(delta.x() / sx), round(delta.y() / sy))
+        elif release:
+            target = QRect(self._viewport)
+            target.moveCenter(QPoint(round((pos.x() - 6) / sx), round((pos.y() - 6) / sy)))
+        else:
+            return
+        if release:
+            self._drag_start = None
+            self._drag_moved = False
+        self.viewport_requested.emit(target)
 
 
 class BoardScrollArea(QScrollArea):

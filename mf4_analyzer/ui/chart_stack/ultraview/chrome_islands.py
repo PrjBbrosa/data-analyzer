@@ -9,7 +9,7 @@ from __future__ import annotations
 from functools import partial
 
 from PyQt5.QtCore import QEvent, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QFont
+from PyQt5.QtGui import QColor, QFont, QIcon
 from PyQt5.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -20,6 +20,9 @@ from PyQt5.QtWidgets import (
 )
 
 from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.themes.active import ULTRAVIEW_COLORS
+from mf4_analyzer.ui_kit.ultraview_style import titanium_color
+from mf4_analyzer.ui_kit.theme_paint import set_themed_style
 from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 
@@ -36,6 +39,7 @@ from .chrome_common import (
 from .floating_layout import (
     BOARD_ISLAND_MAX_WIDTH,
     DEFAULT_NAVIGATION_ISLAND_SIZE,
+    NAVIGATION_PERCENT_WIDTH,
     GLOBAL_ISLAND_WIDTH,
     ISLAND_BUTTON_SIZE,
     ISLAND_HEIGHT,
@@ -195,6 +199,14 @@ class BoardIsland(QFrame):
         editor.hide()
         editor.deleteLater()
 
+def _on_accent():
+    return QColor(ULTRAVIEW_COLORS["ULTRAVIEW_BOARD_POPOVER_CREATE_TEXT"])
+
+
+def _warning_ink():
+    return QColor(titanium_color("warning"))
+
+
 class GlobalIsland(QFrame):
     """Right-top Board-wide display, export and presentation controls."""
 
@@ -239,6 +251,9 @@ class GlobalIsland(QFrame):
             accessible_name="进入演示",
         )
         self._presentation.setCheckable(True)
+        self._presentation.setText("演示")
+        self._presentation.setProperty("presentationPrimary", "true")
+        self._sync_presentation(False)
         self._presentation.toggled.connect(self._on_presentation_toggled)
         layout.addWidget(self._presentation, 0)
 
@@ -260,6 +275,7 @@ class GlobalIsland(QFrame):
     def set_edit_visible(self, visible: bool) -> None:
         self._display.setVisible(bool(visible))
         self._export.setVisible(bool(visible))
+        self._sync_presentation(self._presentation.isChecked())
         self.updateGeometry()
 
     def refresh_theme(self):
@@ -293,7 +309,7 @@ class GlobalIsland(QFrame):
         ]
         count = max(1, len(visible))
         return QSize(
-            min(GLOBAL_ISLAND_WIDTH, 2 * PANEL_PADDING + count * ISLAND_BUTTON_SIZE + max(0, count - 1) * BUTTON_GAP),
+            min(GLOBAL_ISLAND_WIDTH, 2 * PANEL_PADDING + sum(b.width() for b in visible) + (count - 1) * BUTTON_GAP),
             ISLAND_HEIGHT,
         )
 
@@ -311,8 +327,12 @@ class GlobalIsland(QFrame):
         if self._presentation.property("role") != role:
             self._presentation.setProperty("role", role)
             _repolish(self._presentation)
+        compact = checked or self._display.isHidden()
+        _set_flag(self._presentation, "presentationPrimary", not compact)
+        self._presentation.setToolButtonStyle(Qt.ToolButtonIconOnly if compact else Qt.ToolButtonTextBesideIcon)
+        self._presentation.setFixedWidth(ISLAND_BUTTON_SIZE if compact else 72)
         self._presentation.setIcon(themed_glyph(
-            Icons.ultraview_presentation, uv_presentation_icon if checked else uv_muted,
+            Icons.ultraview_presentation, uv_presentation_icon if checked else _on_accent,
         ))
         if not checked:
             self._presentation.setDown(False)
@@ -322,7 +342,7 @@ class GlobalIsland(QFrame):
 class NavigationIsland(QFrame):
     """Right-bottom navigation actions; zoom state remains page-owned."""
 
-    overview_requested = pyqtSignal()
+    minimap_toggled = pyqtSignal(bool)
     zoom_out_requested = pyqtSignal()
     zoom_in_requested = pyqtSignal()
     zoom_fit_requested = pyqtSignal()
@@ -337,15 +357,6 @@ class NavigationIsland(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(*PANEL_MARGINS)
         layout.setSpacing(BUTTON_GAP)
-        self._overview = _icon_button(
-            self,
-            object_name="ultraViewNavOverviewButton",
-            icon=themed_glyph(Icons.ultraview_overview, uv_muted),
-            tooltip="查看整板概览",
-            accessible_name="查看整板概览",
-        )
-        self._overview.clicked.connect(self.overview_requested)
-        layout.addWidget(self._overview, 0)
         self._zoom_out = _icon_button(
             self,
             object_name="ultraViewNavZoomOutButton",
@@ -355,16 +366,30 @@ class NavigationIsland(QFrame):
         )
         self._zoom_out.clicked.connect(self.zoom_out_requested)
         layout.addWidget(self._zoom_out, 0)
-        self._zoom_label = QLabel("100%", self)
+        self._reset = _icon_button(
+            self,
+            object_name="ultraViewNavResetButton",
+            icon=QIcon(),
+            tooltip="恢复 100% 缩放",
+            accessible_name="恢复 100% 缩放",
+        )
+        self._reset.clicked.connect(self.zoom_reset_requested)
+        self._reset.setFixedWidth(NAVIGATION_PERCENT_WIDTH)
+        inner = NAVIGATION_PERCENT_WIDTH - 2
+        set_themed_style(self._reset, f"QToolButton {{ min-width: {inner}px; max-width: {inner}px; }}")
+        reset_layout = QHBoxLayout(self._reset)
+        reset_layout.setContentsMargins(0, 0, 0, 0)
+        self._zoom_label = QLabel("100%", self._reset)
+        self._zoom_label.setAttribute(Qt.WA_TransparentForMouseEvents)
         self._zoom_label.setObjectName("ultraViewNavZoomLabel")
         self._zoom_label.setAlignment(Qt.AlignCenter)
-        self._zoom_label.setMinimumWidth(42)
         self._zoom_label.setAccessibleName("当前画布缩放：100%")
         zoom_font = QFont(self._zoom_label.font())
         zoom_font.setStyleHint(QFont.Monospace)
         zoom_font.setFixedPitch(True)
         self._zoom_label.setFont(zoom_font)
-        layout.addWidget(self._zoom_label, 0)
+        reset_layout.addWidget(self._zoom_label)
+        layout.addWidget(self._reset, 0)
         self._zoom_in = _icon_button(
             self,
             object_name="ultraViewNavZoomInButton",
@@ -383,23 +408,38 @@ class NavigationIsland(QFrame):
         )
         self._fit.clicked.connect(self.zoom_fit_requested)
         layout.addWidget(self._fit, 0)
-        self._reset = _icon_button(
+        self._minimap = _icon_button(
             self,
-            object_name="ultraViewNavResetButton",
-            icon=themed_glyph(Icons.ultraview_reset_zoom, uv_muted),
-            tooltip="恢复 100% 缩放",
-            accessible_name="恢复 100% 缩放",
+            object_name="ultraViewNavMinimapButton",
+            icon=themed_glyph(Icons.ultraview_overview, uv_muted),
+            tooltip="显示小地图",
+            accessible_name="显示小地图",
         )
-        self._reset.clicked.connect(self.zoom_reset_requested)
-        layout.addWidget(self._reset, 0)
+        self._minimap.setCheckable(True)
+        self._minimap.clicked.connect(self.minimap_toggled)
+        layout.addWidget(self._minimap, 0)
+
+    def set_minimap_state(self, *, enabled: bool, checked: bool) -> None:
+        if self._minimap.isEnabled() == enabled and self._minimap.isChecked() == checked and (
+            self._minimap.property("active") == ("true" if checked else "false")
+        ):
+            return
+        self._minimap.setEnabled(enabled)
+        self._minimap.setChecked(checked)
+        _set_flag(self._minimap, "active", checked)
+        text = "隐藏小地图" if checked else "显示小地图"
+        if not enabled:
+            text = "自由摆放时可使用小地图"
+        self._minimap.setToolTip(text)
+        self._minimap.setAccessibleName(text)
+        self._minimap.setIcon(Icons.ultraview_overview(_ultraview_icon_color(active=checked)))
 
     def refresh_theme(self):
         ink = uv_muted()
-        self._overview.setIcon(Icons.ultraview_overview(ink))
+        self._minimap.setIcon(Icons.ultraview_overview(_ultraview_icon_color(active=self._minimap.isChecked())))
         self._zoom_out.setIcon(Icons.ultraview_zoom_out(ink))
         self._zoom_in.setIcon(Icons.ultraview_zoom_in(ink))
         self._fit.setIcon(Icons.ultraview_fit(ink))
-        self._reset.setIcon(Icons.ultraview_reset_zoom(ink))
 
     def sizeHint(self) -> QSize:  # noqa: N802
         return QSize(*DEFAULT_NAVIGATION_ISLAND_SIZE)
@@ -412,7 +452,7 @@ class NavigationIsland(QFrame):
 
     def button(self, action: str) -> QToolButton | None:
         return {
-            "overview": self._overview,
+            "minimap": self._minimap,
             "zoom_out": self._zoom_out,
             "zoom_in": self._zoom_in,
             "fit": self._fit,
@@ -423,12 +463,13 @@ class NavigationIsland(QFrame):
         value = int(percent)
         self._zoom_label.setText(f"{value}%")
         self._zoom_label.setAccessibleName(f"当前画布缩放：{value}%")
-        self._zoom_label.setToolTip(f"当前画布缩放：{value}%")
+        self._reset.setAccessibleName(f"当前画布缩放 {value}%，单击恢复 100%")
 
 class StatusIsland(QFrame):
     """Compact read-only / help status without a permanent full-width bar."""
 
     quickref_requested = pyqtSignal()
+    filter_requested = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -448,15 +489,28 @@ class StatusIsland(QFrame):
         )
         self._quickref.clicked.connect(self.quickref_requested)
         layout.addWidget(self._quickref, 0)
-        self._message = _ElidedLabel("只读预览 · 不计算", self)
+        self._warning_button = _icon_button(
+            self, object_name="ultraViewStatusFilterButton",
+            icon=themed_glyph(Icons.ultraview_filter, _warning_ink),
+            tooltip="查看横轴警告", accessible_name="打开横轴筛选",
+        )
+        self._warning_button.clicked.connect(self.filter_requested)
+        self._warning_button.hide()
+        layout.addWidget(self._warning_button, 0)
+        self._message = _ElidedLabel("", self)
+        self._message.installEventFilter(self)
         self._message.setObjectName("ultraViewStatusMessage")
         self._message.setMinimumWidth(96)
         layout.addWidget(self._message, 1)
-        self.set_status("只读预览 · 不计算")
+        self._hint = "空白处框选 · 右键拖动画布"
+        self._warning = ""
+        self.set_status(self._hint)
 
     def sizeHint(self) -> QSize:  # noqa: N802
         metrics = self._message.fontMetrics()
-        text_width = min(280, max(96, metrics.horizontalAdvance(self._message.full_text()) + 12))
+        text_width = max(96, metrics.horizontalAdvance(self._message.full_text()) + 12)
+        if self._warning:
+            text_width += ISLAND_BUTTON_SIZE + 4
         return QSize(
             min(STATUS_ISLAND_WIDTH, 2 * PANEL_PADDING + ISLAND_BUTTON_SIZE + 4 + text_width),
             ISLAND_HEIGHT,
@@ -471,8 +525,28 @@ class StatusIsland(QFrame):
     def message_label(self) -> QLabel:
         return self._message
 
+    def set_hint(self, text: str) -> None:
+        self._hint = text
+        if not self._warning:
+            self.set_status(text)
+
+    def set_warning(self, text: str) -> None:
+        self._warning = text
+        self._warning_button.setVisible(bool(text))
+        self._message.setCursor(Qt.PointingHandCursor if text else Qt.ArrowCursor)
+        self.set_status(text or self._hint, level="warning" if text else "info")
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        if (watched is self._message and self._warning
+                and event.type() == QEvent.MouseButtonRelease and event.button() == Qt.LeftButton):
+            self.filter_requested.emit()
+            return True
+        return super().eventFilter(watched, event)
+
     def set_status(self, text: str, *, level: str = "info") -> None:
         value = str(text or "")
+        if self._message.full_text() == value and level == self.property("statusLevel"):
+            return
         self._message.set_full_text(value)
         self.setToolTip(value)
         self.setAccessibleName(value)

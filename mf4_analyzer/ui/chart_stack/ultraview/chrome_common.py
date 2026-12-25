@@ -7,7 +7,7 @@ canvas DPR/dot pitch stay with their owners.
 from __future__ import annotations
 
 from PyQt5.QtCore import QSize, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon
+from PyQt5.QtGui import QColor, QIcon, QPainter
 from PyQt5.QtWidgets import (
     QLabel,
     QLineEdit,
@@ -142,6 +142,27 @@ def _icon_button(
     button.setProperty("panelOpen", "false")
     button.setProperty("primaryFill", "false")
     return button
+
+class DisplayToggle(QToolButton):
+    """Keep the native checkable action and paint a trailing on/off switch."""
+
+    def __init__(self, parent: QWidget):
+        super().__init__(parent)
+        self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self.setCheckable(True)
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        painter.setPen(Qt.NoPen)
+        x, y = self.width() - 36, (self.height() - 16) // 2
+        painter.setBrush(uv_selected() if self.isChecked() else uv_muted())
+        painter.drawRoundedRect(x, y, 28, 16, 8, 8)
+        painter.setBrush(uv_paper())
+        painter.drawEllipse(x + (14 if self.isChecked() else 2), y + 2, 12, 12)
+        painter.end()
+
 
 class _ElidedLabel(QLabel):
     """A label which retains full text for accessible name and tooltip use."""

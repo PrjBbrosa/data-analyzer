@@ -3852,13 +3852,17 @@ def test_layout_and_resolution_toasts_stay_human_without_solver_internals():
         / "ultraview_workspace_controller.py"
     ).read_text(encoding="utf-8")
     capture = _CAPTURE_COORDINATOR_PATH.read_text(encoding="utf-8")
-    assert 'self._toast("锁定卡片占用空间，布局未改变"' in workspace
-    assert 'self._toast("已使用等大网格完成降级排版"' in workspace
+    from mf4_analyzer.ui.chart_stack.ultraview.feedback import LAYOUT_FALLBACK, LAYOUT_LOCKED, text_for_key
+
+    assert "text_for_key(LAYOUT_LOCKED)" in workspace
+    assert "锁定卡片占用空间" in text_for_key(LAYOUT_LOCKED)
+    assert "text_for_key(LAYOUT_FALLBACK)" in workspace
+    assert "已使用等大网格完成降级排版" == text_for_key(LAYOUT_FALLBACK)
     assert RESOLUTION_STALE_TOAST in capture
     assert "_toast(RESOLUTION_STALE_TOAST" in capture
     for source in (workspace, capture):
         for line in source.splitlines():
-            if "_toast(" not in line:
+            if "_toast(" not in line and "_toast_transition(" not in line:
                 continue
             for banned in ("search_visits", "used_fallback", "solver_reason"):
                 assert banned not in line, line

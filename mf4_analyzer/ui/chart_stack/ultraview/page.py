@@ -9,7 +9,7 @@ from __future__ import annotations
 from contextlib import contextmanager
 from dataclasses import replace
 from functools import partial
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 import math
 import time
 
@@ -83,6 +83,7 @@ from mf4_analyzer.ui.ultraview_state import (
     placement_for,
     slot_occupant,
 )
+from .board_toast import BoardToast
 from .card_widgets import CARD_SIZE_PRESETS
 from .viewport import (
     BoardViewport,
@@ -279,6 +280,7 @@ from .chrome import (
     ToolRail,
     board_popover_height,
 )
+from .chrome_common import DisplayToggle
 from .floating_layout import (
     BOARD_ISLAND_MAX_WIDTH,
     DEFAULT_MINIMAP_SIZE,
@@ -420,6 +422,7 @@ class UltraViewPage(QWidget):
         self._edge_hint_since: float | None = None
         self._edge_copy = ""
         self._feedback_gate = FeedbackThrottle()
+        self._board_toast = BoardToast(self)
         self._monotonic = time.monotonic
         self._diag_reproject_calls = 0
         self._feedback_transform_token = None
@@ -514,6 +517,9 @@ class UltraViewPage(QWidget):
         self._toolbar = BoardToolbar(self._canvas_host)
         self._rail = CompareRail(self._canvas_host)
         self._tray = UnplacedTray(self._canvas_host)
+        self._preview_lookup: Callable[[UltraViewRef], Any] | None = None
+        self._library.set_preview_lookup(self._lookup_preview)
+        self._tray.set_preview_lookup(self._lookup_preview)
         self._hint_bar = UltraViewHintBar(self._canvas_host)
         self._switcher.hide()
         self._toolbar.hide()
@@ -521,6 +527,7 @@ class UltraViewPage(QWidget):
 
         self._overview = BoardOverview(self._canvas_host)
         self._overview.hide()
+        self._minimap_override: bool | None = None
         self._minimap = FreeGridMinimap(self._board_scroll.viewport())
         self._minimap.hide()
         self._free_grid.bind_feedback_surface(self._board_scroll.viewport())
@@ -798,6 +805,7 @@ class UltraViewPage(QWidget):
             return
         self._hint_bar.quickref_requested.connect(self.quickref_requested.emit)
         self._status_island.quickref_requested.connect(self.quickref_requested.emit)
+        self._status_island.filter_requested.connect(partial(self._toggle_panel, PANEL_FILTER))
         self._tool_rail.panel_requested.connect(self._toggle_panel)
         self._layout_popover.free_grid_toggled.connect(self._on_free_grid_toggled)
         self._layout_popover.auto_arrange_requested.connect(self.auto_arrange_requested)
@@ -818,7 +826,7 @@ class UltraViewPage(QWidget):
         self._global_island.display_requested.connect(self._on_display_panel_requested)
         self._global_island.export_requested.connect(self._on_export_panel_requested)
         self._global_island.presentation_toggled.connect(self._on_presentation_button)
-        self._navigation_island.overview_requested.connect(self.show_overview)
+        self._navigation_island.minimap_toggled.connect(self._on_minimap_toggled)
         self._navigation_island.zoom_out_requested.connect(self.zoom_out)
         self._navigation_island.zoom_in_requested.connect(self.zoom_in)
         self._navigation_island.zoom_fit_requested.connect(self.zoom_fit)
@@ -1378,27 +1386,26 @@ class UltraViewPage(QWidget):
 
     def _build_display_popover(self, parent: QWidget) -> QFrame:
         frame, layout = self._build_popover(parent, "ultraViewDisplayPopover", "显示")
-        self._display_titles = QToolButton(frame)
+        self._display_titles = DisplayToggle(frame)
         self._display_titles.setObjectName("ultraViewDisplayTitlesButton")
         self._display_titles.setText("显示卡片标题")
-        self._display_titles.setCheckable(True)
         self._display_titles.setToolTip("切换卡片标题")
         self._display_titles.toggled.connect(self.show_titles_toggled)
-        self._display_sources = QToolButton(frame)
+        self._display_sources = DisplayToggle(frame)
         self._display_sources.setObjectName("ultraViewDisplaySourcesButton")
         self._display_sources.setText("显示来源文件")
-        self._display_sources.setCheckable(True)
         self._display_sources.setToolTip("切换来源文件")
         self._display_sources.toggled.connect(self.show_sources_toggled)
-        self._display_card_actions = QToolButton(frame)
+        self._display_card_actions = DisplayToggle(frame)
         self._display_card_actions.setObjectName("ultraViewDisplayCardActionsButton")
         self._display_card_actions.setText("常驻显示卡片操作")
-        self._display_card_actions.setCheckable(True)
         self._display_card_actions.setToolTip("取消后，悬停或键盘聚焦卡片时显示操作")
         self._display_card_actions.toggled.connect(self.show_card_actions_toggled)
-        layout.addWidget(self._display_titles, 0)
-        layout.addWidget(self._display_sources, 0)
-        layout.addWidget(self._display_card_actions, 0)
+        for toggle in (self._display_titles, self._display_sources, self._display_card_actions):
+            toggle.setAccessibleName(toggle.text())
+            toggle.setFixedHeight(32)
+            toggle.setFocusPolicy(Qt.StrongFocus)
+            layout.addWidget(toggle, 0)
         preference_note = QLabel("适用于当前工程的所有 Board；保存项目后保留。", frame)
         preference_note.setObjectName("ultraViewDisplayPreferenceNote")
         preference_note.setWordWrap(True)
@@ -1420,9 +1427,11 @@ class UltraViewPage(QWidget):
         png_2x = QPushButton("导出 PNG 2×", frame)
         png_2x.setObjectName("ultraViewExportPng2xButton")
         png_2x.clicked.connect(self._on_export_2x)
-        layout.addWidget(copy, 0)
-        layout.addWidget(png_1x, 0)
-        layout.addWidget(png_2x, 0)
+        for action in (copy, png_1x, png_2x):
+            action.setToolTip(action.text())
+            action.setAccessibleName(action.text())
+            action.setFixedHeight(32)
+            layout.addWidget(action, 0)
         return frame
 
     def _on_export_1x(self) -> None:
@@ -1444,7 +1453,7 @@ class UltraViewPage(QWidget):
             PANEL_FILTER: (216, 160),
             PANEL_UNPLACED: (360, 160),
             PANEL_BOARDS: (BOARD_POPOVER_WIDTH, board_popover_height(1)),
-            "display": (200, 80),
+            "display": (224, 80),
             "export": (200, 80),
         }
         min_width, min_height = minima.get(panel_id, (200, 80))
@@ -2523,6 +2532,15 @@ class UltraViewPage(QWidget):
         self._apply_lod_chrome()
         self._apply_floating_layout()
 
+    def set_preview_lookup(self, lookup: Callable[[UltraViewRef], Any] | None) -> None:
+        self._preview_lookup = lookup
+
+    def _lookup_preview(self, ref: UltraViewRef):
+        # The page projection only retains refs on the active board.
+        if self._preview_lookup is not None:
+            return self._preview_lookup(ref)
+        return self._previews.get(ref)
+
     def set_library_rows(self, rows: Sequence[LibraryRow | Mapping[str, Any]]) -> None:
         coerced = [coerce_library_row(row) for row in rows]
         if self._drag_kind is not None or self._projection_batch_depth:
@@ -2642,6 +2660,8 @@ class UltraViewPage(QWidget):
         self._ref_exists = {ref: value for ref, value in self._ref_exists.items() if ref in keep}
 
     def set_board(self, board: UltraViewBoardState) -> None:
+        if board is not self._board:
+            self._board_toast.dismiss()
         keep_overview = (
             self._overview.isVisible()
             and self._board.board_id == board.board_id
@@ -2754,6 +2774,7 @@ class UltraViewPage(QWidget):
         self._overview.setGeometry(self._board_scroll.geometry())
         self._overview.raise_()
         self._overview.show()
+        self._sync_minimap_placement()
         self._overview.setFocus(Qt.OtherFocusReason)
         self._sync_authoring_availability()
         self._sync_empty_board_cue()
@@ -2761,6 +2782,7 @@ class UltraViewPage(QWidget):
     def hide_overview(self) -> None:
         if self._overview.isVisible():
             self._overview.hide()
+            self._sync_minimap_placement()
             self._sync_authoring_availability()
             self._sync_empty_board_cue()
 
@@ -2840,6 +2862,8 @@ class UltraViewPage(QWidget):
             self._author_ui.shutdown()
         if self._board_context is not None:
             self._board_context.shutdown()
+        self._minimap_override = None
+        self._minimap.clear_projection()
         if self._floating_chrome is not None:
             self._floating_chrome.shutdown()
 
@@ -3199,6 +3223,7 @@ class UltraViewPage(QWidget):
         self._viewport_router.install()
 
     def hideEvent(self, event) -> None:  # noqa: N802
+        self._board_toast.dismiss()
         self._viewport_router.uninstall()
         self._viewport_ctrl.hide()
         self._cancel_board_gestures()
@@ -3248,6 +3273,13 @@ class UltraViewPage(QWidget):
                 self._refresh_projection()
         if pending_viewport is not None:
             self._restore_viewport_from_board(self._board)
+
+    def show_board_feedback(self, message: str, level: str = "info", *, undo=None) -> None:
+        self._board_toast.present(message, level, undo=undo)
+
+    def invalidate_feedback_undo(self) -> None:
+        if self._board_toast.action_labels():
+            self._board_toast.dismiss()
 
     def _emit_feedback(self, message: str) -> None:
         if message == text_for_key(SAFETY_BOUNDS):
@@ -3434,7 +3466,7 @@ class UltraViewPage(QWidget):
         self._library.set_selected(ref.section, ref.view_id)
         if ref in self._board.unplaced:
             self._open_panel(PANEL_UNPLACED)
-            self._tray.focus_first_item()
+            self._tray.focus_ref(ref)
         if self._board.layout_mode == LAYOUT_MODE_FREE_GRID:
             self._free_grid.sync_selection_projection()
         self._refresh_projection()
@@ -4109,7 +4141,7 @@ class UltraViewPage(QWidget):
         if self._free_grid.card_widgets():
             self._free_grid.set_free_grid([], {})
         self._free_grid.set_author_objects(())
-        self._minimap.hide()
+        self._refresh_minimap()
         self._board_stack.setCurrentWidget(self._grid)
         chrome_by_key = self._library_chrome_map()
         slot_refs = {
@@ -4166,11 +4198,7 @@ class UltraViewPage(QWidget):
         self._tool_rail.set_stale_count(self._stale_ref_count())
         self._tool_rail.set_filter_active(self._compare_filter != COMPARE_FILTER_ALL)
         self._tool_rail.set_filter_warning(bool(warnings))
-        warning_text = " · ".join(warnings)
-        if warning_text:
-            self._status_island.set_status(f"只读预览 · 不计算 · {warning_text}", level="warning")
-        else:
-            self._status_island.set_status("只读预览 · 不计算")
+        self._status_island.set_warning(" · ".join(warnings))
         self._refresh_card_context()
 
     def _sync_authoring_availability(self) -> None:
@@ -4326,6 +4354,7 @@ class UltraViewPage(QWidget):
         if self._workspace_extent is None:
             self._refresh_workspace_extent()
         self._sync_board_stack_geometry(self._free_grid)
+        self._refresh_minimap()
         self._apply_lod_chrome()
         titles, colors, statuses = tray_chrome_maps(
             self._board.unplaced,
@@ -4366,23 +4395,25 @@ class UltraViewPage(QWidget):
         self._viewport_ctrl.sync_board_stack_geometry(canvas)
         self._sync_dot_camera()
 
-    def _minimap_should_show(self) -> bool:
+    def _on_minimap_toggled(self, enabled: bool) -> None:
+        self._minimap_override = enabled
+        self._refresh_minimap()
+
+    def _minimap_enabled(self) -> bool:
         if self._board.layout_mode != LAYOUT_MODE_FREE_GRID:
             return False
-        # Runtime halo intentionally creates pan slack even on an empty
-        # Board.  It is not user content and must not by itself summon a
-        # minimap/navigation affordance.
-        if not self._board.free_grid:
-            return False
-        if self._presentation or self._overview.isVisible():
-            return False
-        if self._active_panel is not None:
-            return False
-        horizontal = self._board_scroll.horizontalScrollBar()
-        vertical = self._board_scroll.verticalScrollBar()
-        return int(horizontal.maximum()) > int(horizontal.minimum()) or int(
-            vertical.maximum()
-        ) > int(vertical.minimum())
+        if self._minimap_override is not None:
+            return self._minimap_override
+        # The elastic workspace can scroll even when every item fits.
+        return self._minimap.content_overflows()
+
+    def _minimap_should_show(self) -> bool:
+        return (
+            self._minimap_enabled()
+            and not self._presentation
+            and not self._overview.isVisible()
+            and self._active_panel is None
+        )
 
     def _minimap_geometry_gesture_active(self) -> bool:
         if self._floating_chrome is None:
@@ -4400,26 +4431,24 @@ class UltraViewPage(QWidget):
     def _refresh_minimap(self, *_args) -> None:
         if self._floating_chrome is None:
             return
-        if not self._minimap_should_show():
-            self._floating_chrome.hide_minimap()
-            return
-        viewport = self._board_scroll.viewport()
-        origin = self._board_content_origin()
-        self._minimap.set_projection(
-            self._free_grid.metrics(),
-            self._board.free_grid,
-            QRect(
-                int(round(self._board_scroll.horizontalScrollBar().value() - origin[0])),
-                int(round(self._board_scroll.verticalScrollBar().value() - origin[1])),
-                viewport.width(),
-                viewport.height(),
-            ),
-            workspace_extent=self._workspace_extent,
-        )
+        free_grid = self._board.layout_mode == LAYOUT_MODE_FREE_GRID
+        if free_grid:
+            viewport = self._board_scroll.viewport()
+            self._minimap.set_projection(
+                self._free_grid.metrics(),
+                self._board.free_grid,
+                QRect(self._free_grid.mapFrom(viewport, QPoint()), viewport.size()),
+                workspace_extent=self._workspace_extent,
+                author_objects=self._board.author_objects,
+            )
+        else:
+            self._minimap.clear_projection()
+        self._navigation_island.set_minimap_state(enabled=free_grid, checked=self._minimap_enabled())
         self._floating_chrome.sync_minimap_placement()
 
     def _on_minimap_viewport(self, rect: QRect) -> None:
         self._viewport_ctrl.apply_minimap_viewport(rect)
+        self._refresh_minimap()
 
 
 def _replace_text_style(item: TextObject, changes: dict[str, object]) -> TextObject:

@@ -31,8 +31,11 @@ from PyQt5.QtWidgets import (
 
 from mf4_analyzer.ui_kit.icons import Icons, icon_device_pixel_ratio
 from mf4_analyzer.ui_kit.themed_icon import themed_glyph, themed_icon
-from mf4_analyzer.ui.ultraview_state import LAYOUT_SLOTS
+from mf4_analyzer.ui.ultraview_state import LAYOUT_MODE_FREE_GRID, LAYOUT_SLOTS
+from mf4_analyzer.ui_kit.ultraview_style import ULTRAVIEW_PALETTE
 
+from .elastic_workspace import content_bounds
+from .layouts import slot_rects
 from .floating_layout import GRID_CELL_HEIGHT, MENU_ROW_HEIGHT, SEGMENT_HEIGHT
 from .smart_layout_settings import (
     DENSITIES,
@@ -58,6 +61,7 @@ from ....ui_kit.themes.active import ULTRAVIEW_COLORS
 BOARD_POPOVER_WIDTH = 260
 BOARD_ROW_HEIGHT = MENU_ROW_HEIGHT
 _BOARD_CURRENT_ROLE = Qt.UserRole + 1
+_BOARD_THUMB_ROLE = Qt.UserRole + 2
 _BOARD_ACTION_WIDTH = 24
 _BOARD_POPOVER_MARGIN = 8
 _BOARD_POPOVER_GAP = 6
@@ -142,8 +146,32 @@ def _layout_thumbnail(layout_id: str) -> QIcon:
     return icon
 
 
+def _board_thumbnail(board) -> tuple:
+    """Normalize placed cards only, without requesting any Board rendering."""
+    if getattr(board, "layout_mode", None) == LAYOUT_MODE_FREE_GRID:
+        cards = board.free_grid
+        if not cards:
+            return ()
+        bounds = content_bounds(cards)
+        x, y = bounds.column, bounds.row
+        w, h = bounds.column_span, bounds.row_span
+        return tuple(
+            (card.ref.section, (card.rect.column - x) / w, (card.rect.row - y) / h,
+             card.rect.column_span / w, card.rect.row_span / h)
+            for card in cards
+        )
+    if not getattr(board, "placements", ()):
+        return ()
+    slots = slot_rects(board.layout_id, (0, 0, 320, 200), board.primary_ratio)
+    return tuple(
+        (card.ref.section, x / 320, y / 200, w / 320, h / 200)
+        for card in board.placements
+        for x, y, w, h in (slots[card.slot_id],)
+    )
+
+
 class _BoardListDelegate(QStyledItemDelegate):
-    """Draw check + name + copy/delete without stealing InternalMove."""
+    """Draw Board thumbnail, name, card count and actions without stealing InternalMove."""
 
     duplicate_requested = pyqtSignal(str)
     delete_requested = pyqtSignal(str)
@@ -175,9 +203,21 @@ class _BoardListDelegate(QStyledItemDelegate):
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(ULTRAVIEW_COLORS["ULTRAVIEW_LAYOUT_THUMB_HOVER_BG"]))
             painter.drawRoundedRect(QRectF(rect), 6, 6)
-        check_rect = QRect(rect.left() + 4, rect.top(), 16, rect.height())
-        painter.setPen(uv_brand() if current else Qt.transparent)
-        painter.drawText(check_rect, Qt.AlignCenter, "✓" if current else "")
+        thumb = self.thumbnail_rect(option.rect)
+        painter.setPen(uv_brand() if current else uv_line())
+        painter.setBrush(Qt.NoBrush)
+        painter.drawRoundedRect(QRectF(thumb), 3, 3)
+        painter.setPen(Qt.NoPen)
+        inner = thumb.adjusted(2, 2, -2, -2)
+        for section, x, y, w, h in index.data(_BOARD_THUMB_ROLE) or ():
+            painter.setBrush(QColor(ULTRAVIEW_PALETTE[section]))
+            painter.drawRoundedRect(QRectF(
+                inner.left() + x * inner.width(), inner.top() + y * inner.height(),
+                max(1., w * inner.width() - .6), max(1., h * inner.height() - .6),
+            ), .7, .7)
+        painter.setPen(uv_muted())
+        painter.drawText(self.count_rect(option.rect), Qt.AlignCenter,
+                         index.data(Qt.AccessibleDescriptionRole))
         copy_rect, delete_rect = self.action_rects(option.rect)
         name_rect = self.name_rect(option.rect)
         metrics = option.fontMetrics
@@ -231,16 +271,20 @@ class _BoardListDelegate(QStyledItemDelegate):
         return copy_rect, delete_rect
 
     @staticmethod
+    def thumbnail_rect(item_rect: QRect) -> QRect:
+        return QRect(item_rect.left() + 10, item_rect.top() + (item_rect.height() - 20) // 2, 32, 20)
+
+    @staticmethod
+    def count_rect(item_rect: QRect) -> QRect:
+        copy_rect, _delete_rect = _BoardListDelegate.action_rects(item_rect)
+        return QRect(copy_rect.left() - 42, item_rect.top(), 42, item_rect.height())
+
+    @staticmethod
     def name_rect(item_rect: QRect) -> QRect:
         rect = item_rect.adjusted(4, 2, -4, -2)
-        check_right = rect.left() + 4 + 16
-        copy_rect, _delete_rect = _BoardListDelegate.action_rects(item_rect)
-        return QRect(
-            check_right + 4,
-            rect.top(),
-            max(0, copy_rect.left() - 4 - check_right - 4),
-            rect.height(),
-        )
+        rect.setLeft(_BoardListDelegate.thumbnail_rect(item_rect).right() + 7)
+        rect.setRight(_BoardListDelegate.count_rect(item_rect).left() - 1)
+        return rect
 
 
 class _BoardList(QListWidget):
@@ -651,21 +695,23 @@ class BoardPopover(QFrame):
 
     def _apply_boards(self, boards, active_board_id: str | None) -> None:
         self._close_inline_rename()
-        parsed: list[tuple[str, str]] = []
+        parsed: list[tuple[str, str, tuple]] = []
         for index, board in enumerate(boards or ()):
             board_id = str(getattr(board, "board_id", "") or "")
             if not board_id:
                 continue
             name = str(getattr(board, "name", "") or f"Board {index + 1}")
-            parsed.append((board_id, name))
+            parsed.append((board_id, name, _board_thumbnail(board)))
         blocked = self._list.blockSignals(True)
         self._list.clear()
         active = str(active_board_id or "")
         current_item: QListWidgetItem | None = None
-        for board_id, name in parsed:
+        for board_id, name, thumbnail in parsed:
             item = QListWidgetItem(name)
             item.setData(Qt.UserRole, board_id)
             item.setData(_BOARD_CURRENT_ROLE, board_id == active)
+            item.setData(_BOARD_THUMB_ROLE, thumbnail)
+            item.setData(Qt.AccessibleDescriptionRole, f"{len(thumbnail)} 图")
             item.setFlags(
                 Qt.ItemIsEnabled
                 | Qt.ItemIsSelectable

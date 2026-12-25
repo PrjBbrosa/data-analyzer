@@ -49,6 +49,7 @@ from ..chart_stack.ultraview.author_tools import (
     SelectionNudgeIntent,
 )
 from ..chart_stack.ultraview.page_projection import LibraryChromeFacts, card_view_model
+from ..chart_stack.ultraview.board_toast import show_on_board
 from ..chart_stack.ultraview.preview_store import PreviewStore
 from ..chart_stack.ultraview.card_fit import CardFitFacts
 from ..chart_stack.ultraview.widgets import LibraryRow
@@ -260,6 +261,8 @@ class UltraViewCoordinator(QObject):
         if not self._page_hooks:
             page = self.page()
             if page is not None:
+                if hasattr(page, "set_preview_lookup"):
+                    page.set_preview_lookup(self.store.get)
                 page.set_workspace(self._workspace)
                 self._connect_page(page)
         if not self._stack_hooks:
@@ -1802,6 +1805,8 @@ class UltraViewCoordinator(QObject):
 
     def _toast(self, message: str, level: str) -> None:
         host = self._feedback_host()
+        if host is self._window and show_on_board(self.page(), message, level):
+            return
         toast = getattr(host, "toast", None) if host is not None else None
         if callable(toast):
             toast(message, level)

@@ -31,6 +31,7 @@ from .author_tools import (
     is_draw_ink_subtool,
 )
 from .canvas_host import CanvasHost
+from .chrome_islands import StatusIsland
 from .floating_layout import OVERLAY_GAP, SAFE_MARGIN
 from .tool_rail import (
     OVERLAY_AUTHOR_CONNECTOR,
@@ -123,7 +124,7 @@ class AuthorUiController:
         format_picker: QWidget,
         selection_toolbar: QWidget,
         navigation_island: QWidget,
-        status_island: QWidget,
+        status_island: StatusIsland,
         sync_tool_cursor: Callable[[], None],
         sync_free_grid_cursor: Callable[[], None],
         refresh_author_toolbar: Callable[[], None],
@@ -245,9 +246,22 @@ class AuthorUiController:
         return False
 
     def sync_tool_rail_from_controller(self) -> None:
+        tool = self._interaction.active_tool()
+        hint = {
+            TOOL_SELECT: ("移动激光笔 · 单击选择" if self._interaction.pointer_mode() == "laser"
+                          else "空白处框选 · 右键拖动画布"),
+            TOOL_STICKY: "单击放置便签 · Esc 退出",
+            TOOL_TEXT: "单击输入文字 · 单击空白处完成",
+            TOOL_SHAPES: "拖动绘制形状 · Esc 退出",
+            TOOL_CONNECTOR: "拖动连接两点 · Esc 退出",
+            TOOL_DRAW: {
+                "eraser": "拖动擦除笔画 · Esc 退出",
+                "lasso": "拖动圈选笔画 · Esc 退出",
+            }.get(self._interaction.last_draw_subtool(), "拖动绘制笔画 · Esc 退出"),
+        }.get(tool, "单击选择 · 右键拖动画布")
+        self._status_island.set_hint(hint)
         if not self._tool_rail.visible_author_tools():
             return
-        tool = self._interaction.active_tool()
         rail_tool = TOOL_SHAPES if tool == TOOL_CONNECTOR else tool
         pinned = self._interaction.pinned_tool() == tool and tool != TOOL_SELECT
         try:

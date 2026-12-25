@@ -6,10 +6,10 @@ typed intents and do not import the page host, FreeGridBoard, or MainWindow.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any, Mapping, Sequence
+from typing import Any, Callable, Mapping, Sequence
 
-from PyQt5.QtCore import QPoint, QSize, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QMouseEvent
+from PyQt5.QtCore import QPoint, QRect, QRectF, QSize, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QFont, QImage, QMouseEvent, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QApplication,
     QFrame,
@@ -37,11 +37,12 @@ from mf4_analyzer.ui_kit.icons import Icons
 from mf4_analyzer.ui_kit.themed_icon import themed_glyph
 from mf4_analyzer.ui_kit.widgets import SearchField
 
-from .chrome import ultraview_muted
+from ...data_color import display_data_color
+from .card_widgets import _SECTION_TYPE_ICONS
+from .chrome import ultraview_muted, uv_line
 from .floating_layout import LIBRARY_DEFAULT_WIDTH, LIBRARY_ROW_ACTION_SIZE
 from .widgets_common import (
     STATUS_LABELS_ZH,
-    _ColorDot,
     _ElideLabel,
     _accept_ultraview_drag,
     _full_tooltip,
@@ -85,9 +86,9 @@ LIBRARY_ROW_HEIGHT = 46
 # corner (the recurrent View 1/View 2 line regression).
 LIBRARY_SELECTED_ROW_GUTTER = 8
 LIBRARY_SECTION_ROW_GAP = LIBRARY_SELECTED_ROW_GUTTER
-LIBRARY_ROW_DOT_INSET = 14
+LIBRARY_ROW_DOT_INSET = 10
 TRAY_BODY_MAX_HEIGHT = 220
-TRAY_ITEM_MIN_HEIGHT = 40
+TRAY_ITEM_MIN_HEIGHT = 46
 UNPLACED_OVERLAY_VISIBLE_ROWS = 3
 UNPLACED_OVERLAY_WIDTH = 400
 UNPLACED_OVERLAY_MIN_HEIGHT = 160
@@ -132,6 +133,63 @@ def coerce_library_row(row: LibraryRow | Mapping[str, Any]) -> LibraryRow:
         source_summary=str(row.get("source_summary", "")),
     )
 
+_PreviewLookup = Callable[[UltraViewRef], Any]
+
+
+class _ViewThumbnail(QWidget):
+    """Read the resident image on paint. Never retain its full-size pixels."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("ultraViewThumbnail")
+        self.setFixedSize(52, 32)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
+        self._lookup: _PreviewLookup | None = None
+        self._scaled: QImage | QPixmap | None = None
+        self._cache_key = None
+
+    def bind(self, section: str, view_id: str, tab_color: str) -> None:
+        self._ref = UltraViewRef(section, view_id)
+        self._tab_color = tab_color
+        self.update()
+
+    def set_preview_lookup(self, lookup: _PreviewLookup | None) -> None:
+        self._lookup = lookup
+        self.update()
+
+    def paintEvent(self, event) -> None:  # noqa: N802
+        record = self._lookup(self._ref) if self._lookup else None
+        image = getattr(record, "image", None)
+        area = self.rect().adjusted(2, 2, -2, -2)
+        if isinstance(image, (QImage, QPixmap)) and not image.isNull():
+            dpr = self.devicePixelRatioF()
+            key = self._ref, image.cacheKey(), area.size(), dpr
+            if self._cache_key != key:
+                self._scaled = image.scaled(area.size() * dpr, Qt.KeepAspectRatio, Qt.SmoothTransformation)
+                self._scaled.setDevicePixelRatio(dpr)
+                self._cache_key = key
+        else:
+            self._scaled = self._cache_key = None
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.Antialiasing)
+        if self._scaled is not None:
+            box = QRect(QPoint(), self._scaled.size() / self._scaled.devicePixelRatioF())
+            box.moveCenter(area.center())
+            if isinstance(self._scaled, QImage):
+                painter.drawImage(box, self._scaled)
+            else:
+                painter.drawPixmap(box, self._scaled)
+        else:
+            factory = _SECTION_TYPE_ICONS.get(self._ref.section, Icons.mode_ultraview)
+            factory().paint(painter, area, Qt.AlignCenter)
+        edge = QColor(display_data_color(self._tab_color)) if self._tab_color else uv_line()
+        if self._tab_color:
+            edge.setAlpha(110)
+        painter.setPen(edge)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 5, 5)
+        painter.end()
+
+
 class LibraryRowWidget(QFrame):
     add_requested = pyqtSignal(str, str)
     remove_requested = pyqtSignal(str, str)
@@ -152,16 +210,13 @@ class LibraryRowWidget(QFrame):
         layout = QHBoxLayout(self)
         layout.setContentsMargins(LIBRARY_ROW_DOT_INSET, 5, 8, 5)
         layout.setSpacing(8)
-        self._dot = _ColorDot(self)
-        self._dot.set_color(row.tab_color)
-        layout.addWidget(self._dot, 0, Qt.AlignVCenter)
+        self._thumbnail = _ViewThumbnail(self)
+        layout.addWidget(self._thumbnail, 0, Qt.AlignVCenter)
         copy = QVBoxLayout()
         copy.setContentsMargins(0, 0, 0, 0)
         copy.setSpacing(0)
         self._name = _ElideLabel(row.name, self)
-        self._name.set_full_text(row.name)
         self._meta = _ElideLabel(row.source_summary, self)
-        self._meta.set_full_text(row.source_summary)
         self._meta.setObjectName("ultraViewLibraryMeta")
         # Channel names read as a list, not as prose: fixed pitch keeps the
         # second line from wobbling row to row. Same recipe as the navigation
@@ -187,9 +242,9 @@ class LibraryRowWidget(QFrame):
 
     def set_row(self, row: LibraryRow) -> None:
         self._row = row
-        self._dot.set_color(row.tab_color)
+        self._thumbnail.bind(row.section, row.view_id, row.tab_color)
         self._name.set_full_text(row.name or row.view_id)
-        self._meta.set_full_text(row.source_summary)
+        self._meta.set_full_text(row.source_summary or STATUS_LABELS_ZH.get(row.status, ""))
         self._add.setText("−" if row.on_board else "+")
         self._add.setToolTip("从 Board 移除" if row.on_board else "添加到 Board")
         self._add.setProperty("action", "remove" if row.on_board else "add")
@@ -351,6 +406,7 @@ class ViewLibraryPanel(QFrame):
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setMinimumWidth(280)
         self.setMaximumWidth(LIBRARY_MAX_WIDTH)
+        self._preview_lookup: _PreviewLookup | None = None
         self._rows: list[LibraryRow] = []
         self._selected: tuple[str, str] | None = None
         self._row_widgets: list[LibraryRowWidget] = []
@@ -446,6 +502,11 @@ class ViewLibraryPanel(QFrame):
         self._body_min_height_timer.setSingleShot(True)
         self._body_min_height_timer.timeout.connect(self._sync_body_min_height)
         self._rebuild()
+
+    def set_preview_lookup(self, lookup: _PreviewLookup | None) -> None:
+        self._preview_lookup = lookup
+        for widget in self._row_widgets:
+            widget._thumbnail.set_preview_lookup(lookup)
 
     def search_field(self) -> QLineEdit:
         return self._search
@@ -598,6 +659,7 @@ class ViewLibraryPanel(QFrame):
             self._section_rules[section] = rule
             for row in by_section[section]:
                 row_widget = LibraryRowWidget(row, frame)
+                row_widget._thumbnail.set_preview_lookup(self._preview_lookup)
                 row_widget.add_requested.connect(self.add_requested)
                 row_widget.remove_requested.connect(self.remove_requested)
                 row_widget.locate_requested.connect(self.locate_requested)
@@ -693,40 +755,51 @@ class TrayItem(QFrame):
         self.setObjectName("ultraViewTrayItem")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        self.setMinimumHeight(TRAY_ITEM_MIN_HEIGHT)
+        self.setFixedHeight(TRAY_ITEM_MIN_HEIGHT)
         self._section = section
         self._view_id = view_id
         self._press_pos: QPoint | None = None
         layout = QHBoxLayout(self)
         layout.setContentsMargins(8, 4, 6, 4)
         layout.setSpacing(6)
-        self._dot = _ColorDot(self)
-        self._dot.set_color(tab_color)
-        layout.addWidget(self._dot, 0)
+        self._thumbnail = _ViewThumbnail(self)
+        self._thumbnail.bind(section, view_id, tab_color)
+        layout.addWidget(self._thumbnail, 0)
+        copy = QVBoxLayout()
+        copy.setSpacing(0)
         self._title = _ElideLabel(title, self)
         self._title.set_full_text(title)
-        layout.addWidget(self._title, 1)
+        copy.addWidget(self._title)
         self._status = QLabel(STATUS_LABELS_ZH.get(status, status), self)
-        layout.addWidget(self._status, 0)
+        self._status.setObjectName("ultraViewLibraryMeta")
+        copy.addWidget(self._status)
+        layout.addLayout(copy, 1)
         place = QToolButton(self)
         place.setObjectName("ultraViewTrayPlace")
-        place.setText("放置")
         place.clicked.connect(self._emit_place)
+        locate = QToolButton(self)
+        locate.setObjectName("ultraViewTrayLocate")
+        locate.clicked.connect(self._emit_locate)
         self._rebind = QToolButton(self)
         self._rebind.setObjectName("ultraViewTrayRebind")
-        self._rebind.setText("重新绑定")
         self._rebind.clicked.connect(self._emit_rebind)
         self._rebind.setVisible(status == STATUS_ORPHANED)
         remove = QToolButton(self)
         remove.setObjectName("ultraViewTrayRemove")
-        remove.setText("移除")
         remove.clicked.connect(self._emit_remove)
-        for button in (place, self._rebind, remove):
-            button.setAutoRaise(False)
+        for button, label, factory in (
+            (place, "放回 Board", Icons.ultraview_add),
+            (locate, "定位", Icons.ultraview_focus),
+            (self._rebind, "重新绑定", Icons.ultraview_link),
+            (remove, "移除", Icons.ultraview_remove_from_board),
+        ):
+            button.setIcon(factory())
+            button.setIconSize(QSize(16, 16))
+            button.setAccessibleName(label)
+            button.setToolTip(label)
+            button.setFixedSize(28, 28)
             button.setCursor(Qt.PointingHandCursor)
-        layout.addWidget(place, 0)
-        layout.addWidget(self._rebind, 0)
-        layout.addWidget(remove, 0)
+            layout.addWidget(button, 0)
         self.setAccessibleName(f"未放置 {title}")
         self.setProperty("status", status)
         _set_flag(self, "orphaned", status == STATUS_ORPHANED)
@@ -737,6 +810,9 @@ class TrayItem(QFrame):
 
     def _emit_place(self) -> None:
         self.place_requested.emit(self._section, self._view_id)
+
+    def _emit_locate(self) -> None:
+        self.locate_requested.emit(self._section, self._view_id)
 
     def _emit_rebind(self) -> None:
         self.rebind_arm_requested.emit(self._section, self._view_id)
@@ -785,10 +861,12 @@ class UnplacedTray(QFrame):
         self.setAcceptDrops(True)
         self._expanded = False
         self._overlay_mode = False
+        self._preview_lookup: _PreviewLookup | None = None
         self._items: list[TrayItem] = []
         self._content_signature: tuple | None = None
         root = QVBoxLayout(self)
-        root.setContentsMargins(0, 0, 0, 0)
+        # Keep the scroll viewport above the frame's rounded bottom corners.
+        root.setContentsMargins(0, 0, 0, 10)
         root.setSpacing(0)
         self._title = QPushButton("未放置", self)
         self._title.setObjectName("ultraViewTrayTitle")
@@ -805,7 +883,7 @@ class UnplacedTray(QFrame):
         self._inner = QWidget(self._body)
         self._inner.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Minimum)
         self._inner_layout = QVBoxLayout(self._inner)
-        self._inner_layout.setContentsMargins(10, 8, 10, 10)
+        self._inner_layout.setContentsMargins(10, 8, 10, 0)
         self._inner_layout.setSpacing(6)
         self._body.setWidget(self._inner)
         self._empty = QLabel("缩小布局或移入的卡片会出现在这里", self._inner)
@@ -817,6 +895,11 @@ class UnplacedTray(QFrame):
         self._body.setVisible(False)
         self._body.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Preferred)
         root.addWidget(self._body, 1)
+
+    def set_preview_lookup(self, lookup: _PreviewLookup | None) -> None:
+        self._preview_lookup = lookup
+        for item in self._items:
+            item._thumbnail.set_preview_lookup(lookup)
 
     def title_bar(self) -> QPushButton:
         return self._title
@@ -860,6 +943,8 @@ class UnplacedTray(QFrame):
             for ref in refs
         )
         if signature == self._content_signature:
+            for item in self._items:
+                item._thumbnail.update()
             return
         self._content_signature = signature
         empty = self._empty
@@ -884,6 +969,7 @@ class UnplacedTray(QFrame):
                 self._inner,
                 replacement_armed=armed == ref,
             )
+            widget._thumbnail.set_preview_lookup(self._preview_lookup)
             widget.setFocusPolicy(Qt.TabFocus)
             widget.place_requested.connect(self.place_requested)
             widget.remove_requested.connect(self.remove_requested)
@@ -909,7 +995,8 @@ class UnplacedTray(QFrame):
             + visible * TRAY_ITEM_MIN_HEIGHT
             + max(0, visible - 1) * self._inner_layout.spacing()
         )
-        return QSize(UNPLACED_OVERLAY_WIDTH, max(UNPLACED_OVERLAY_MIN_HEIGHT, title_h + body_h))
+        height = title_h + body_h + self.frameWidth() * 2 + self.layout().contentsMargins().bottom()
+        return QSize(UNPLACED_OVERLAY_WIDTH, max(UNPLACED_OVERLAY_MIN_HEIGHT, height))
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return QSize(320, UNPLACED_OVERLAY_MIN_HEIGHT)
@@ -946,6 +1033,14 @@ class UnplacedTray(QFrame):
             self._body.setMaximumHeight(16777215)
         else:
             self._body.setMaximumHeight(TRAY_BODY_MAX_HEIGHT)
+
+    def focus_ref(self, ref: UltraViewRef) -> bool:
+        for item in self._items:
+            if item.ref() == (ref.section, ref.view_id):
+                item.setFocus(Qt.OtherFocusReason)
+                self._body.ensureWidgetVisible(item, 0, 4)
+                return True
+        return False
 
     def focus_first_item(self) -> bool:
         if not self._items:

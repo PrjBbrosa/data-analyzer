@@ -11,6 +11,7 @@ import logging
 import math
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import Any
 
 from PyQt5 import sip
@@ -108,11 +109,26 @@ from ..chart_stack.ultraview.author_tools import (
     TextCreateIntent,
     TextUpdateIntent,
 )
+from ..chart_stack.ultraview.board_toast import show_on_board
 from ..chart_stack.ultraview.feedback import (
+    ARRANGED,
+    FIT_NEEDS_PREVIEW,
+    FIT_NO_SPACE,
+    FREE_GRID_ENABLED,
+    LAYOUT_BUDGET,
+    LAYOUT_FALLBACK,
+    LAYOUT_LOCKED,
+    LAYOUT_NEEDS_CARDS,
+    LAYOUT_NO_SPACE,
     MEMBERSHIP_CAP,
     PLACED_CAP_STILL_UNPLACED,
     PLACED_CAP_TO_TRAY,
     REMOVED_FROM_BOARD,
+    TARGET_OUTSIDE,
+    TARGET_OVERLAP,
+    TEMPLATE_CHANGED,
+    UNDO_HINT,
+    layout_notice,
     text_for_key,
 )
 from ..chart_stack.ultraview.card_fit import (
@@ -243,6 +259,7 @@ class UltraViewWorkspaceController:
 
     def replace_workspace(self, workspace: UltraViewWorkspaceState) -> None:
         """Swap the live workspace object. Does not copy history or Board state."""
+        self._invalidate_feedback_undo()
         self._workspace = workspace
 
     def _inactive(self) -> bool:
@@ -254,6 +271,38 @@ class UltraViewWorkspaceController:
 
     def _toast(self, message: str, level: str) -> None:
         self._toast_impl(message, level)
+
+    def _invalidate_feedback_undo(self) -> None:
+        page = self.page()
+        if _alive(page):
+            invalidate = getattr(page, "invalidate_feedback_undo", None)
+            if callable(invalidate):
+                invalidate()
+
+    def _toast_transition(self, board, before, message: str) -> None:
+        """Only offer undo for the entry created from this exact snapshot.
+
+        Placement changes that retarget connectors are recorded as a single
+        BoardEditEntry. A rejected or no-op command must not borrow an older undo.
+        """
+        history = self._grid_histories.get(board.board_id)
+        if history and history.undo and self.board is board:
+            entry = history.undo[-1]
+            origin = entry.before if isinstance(entry, _GridHistoryEntry) else entry.placement_before
+            if origin is before:
+                undo = partial(self._undo_feedback_entry, board, entry)
+                # The button replaces the keyboard hint on the active Board.
+                text = message.removesuffix(UNDO_HINT)
+                if show_on_board(self.page(), text, "info", undo=undo):
+                    return
+        self._toast(message, "info")
+
+    def _undo_feedback_entry(self, board, entry) -> None:
+        if self._inactive() or self.board is not board:
+            return
+        history = self._grid_histories.get(board.board_id)
+        if history and history.undo and history.undo[-1] is entry:
+            self._on_free_grid_undo()
 
     def page(self):
         return self._page_impl()
@@ -267,6 +316,7 @@ class UltraViewWorkspaceController:
     def _after_board_mutation(self, *, history_reconciled: bool = False) -> None:
         if self._inactive():
             return
+        self._invalidate_feedback_undo()
         mark_workspace_mutated(self._workspace)
         notify = self._on_semantic_mutation
         if callable(notify):
@@ -438,7 +488,7 @@ class UltraViewWorkspaceController:
         warnings = remove_ref(board, ref)
         self._commit_grid_change(board, before, warnings, lost_cards=(ref,))
         if not warnings:
-            self._toast(text_for_key(REMOVED_FROM_BOARD), "info")
+            self._toast_transition(board, before, text_for_key(REMOVED_FROM_BOARD))
 
     def _on_layout(self, layout_id: str) -> None:
         board = active_board(self._workspace)
@@ -446,8 +496,11 @@ class UltraViewWorkspaceController:
         warnings = set_layout(board, str(layout_id))
         self._cancel_pending_for_board(board.board_id)
         self._bump_layout_revision(board.board_id)
-        self._toast_layout_warnings(warnings)
-        if not self._record_grid_transition(board, before):
+        if self._record_grid_transition(board, before):
+            message = layout_notice(warnings) or text_for_key(TEMPLATE_CHANGED)
+            self._toast_transition(board, before, message)
+        else:
+            self._toast_layout_warnings(warnings)
             self._after_board_mutation()
 
     def _on_ratio_nudge(self, steps: int) -> None:
@@ -467,7 +520,10 @@ class UltraViewWorkspaceController:
             return
         self._cancel_pending_for_board(board.board_id)
         self._bump_layout_revision(board.board_id)
-        if not self._record_grid_transition(board, before):
+        if self._record_grid_transition(board, before):
+            key = FREE_GRID_ENABLED if enabled else TEMPLATE_CHANGED
+            self._toast_transition(board, before, text_for_key(key))
+        else:
             self._after_board_mutation()
 
     def _on_free_grid_geometry(
@@ -605,10 +661,10 @@ class UltraViewWorkspaceController:
         facts = self._card_fit_facts_for(board, item, image_size)
         result = solve_card_fit(facts)
         if result.reason == REASON_NO_PREVIEW:
-            self._toast("没有可用预览，无法按原图比例调整", "warning")
+            self._toast(text_for_key(FIT_NEEDS_PREVIEW), "warning")
             return
         if result.reason == REASON_NO_SPACE:
-            self._toast("附近空间不足", "warning")
+            self._toast(text_for_key(FIT_NO_SPACE), "warning")
             return
         if not result.improved or result.candidate == item.rect:
             return
@@ -695,7 +751,7 @@ class UltraViewWorkspaceController:
         if board.layout_mode != LAYOUT_MODE_FREE_GRID:
             return
         if len(board.free_grid) < 2:
-            self._toast("卡片不足", "info")
+            self._toast(text_for_key(LAYOUT_NEEDS_CARDS), "info")
             return
         before = self._placement_snapshot(board)
         policy = self.freeze_smart_layout_policy()
@@ -720,9 +776,9 @@ class UltraViewWorkspaceController:
         if not plan.accepted:
             detail = f"{plan.solver_reason or ''} {plan.reason.value if plan.reason is not None else ''}"
             if detail.startswith("locked:"):
-                self._toast("锁定卡片占用空间，布局未改变", "warning")
+                self._toast(text_for_key(LAYOUT_LOCKED), "warning")
             else:
-                self._toast("无法排入安全区", "warning")
+                self._toast(text_for_key(LAYOUT_NO_SPACE), "warning")
             return
         updates = plan.committed_updates()
         if not updates:
@@ -737,11 +793,12 @@ class UltraViewWorkspaceController:
         self._commit_grid_change(board, before, [], kind=LAYOUT_ARRANGE)
         self._zoom_fit_after_smart_layout_settle()
         if "equal_grid_fallback" in plan.diagnostics:
-            self._toast("已使用等大网格完成降级排版", "info")
+            message = text_for_key(LAYOUT_FALLBACK)
         elif "search_budget_exhausted" in plan.diagnostics:
-            self._toast("搜索预算耗尽，已用已完成候选完成排版", "info")
+            message = text_for_key(LAYOUT_BUDGET)
         else:
-            self._toast("已排版", "info")
+            message = text_for_key(ARRANGED)
+        self._toast_transition(board, before, message)
 
     def _on_compact_arrange_free_grid(self) -> None:
         if self._inactive():
@@ -750,7 +807,7 @@ class UltraViewWorkspaceController:
         if board.layout_mode != LAYOUT_MODE_FREE_GRID:
             return
         if len(board.free_grid) < 2:
-            self._toast("卡片不足", "info")
+            self._toast(text_for_key(LAYOUT_NEEDS_CARDS), "info")
             return
         before = self._placement_snapshot(board)
         plan = plan_auto_arrange(
@@ -758,7 +815,7 @@ class UltraViewWorkspaceController:
             layout_revision=self._current_layout_revision(board.board_id),
         )
         if not plan.accepted:
-            self._toast("无法排入安全区", "warning")
+            self._toast(text_for_key(LAYOUT_NO_SPACE), "warning")
             return
         updates = plan.committed_updates()
         if not updates:
@@ -772,7 +829,7 @@ class UltraViewWorkspaceController:
         self._bump_layout_revision(board.board_id)
         self._commit_grid_change(board, before, [], kind=LAYOUT_ARRANGE)
         self._zoom_fit_after_smart_layout_settle()
-        self._toast("已排版", "info")
+        self._toast_transition(board, before, text_for_key(ARRANGED))
 
     def _preview_aspect_lookup(self, ref: UltraViewRef) -> float | None:
         size = self._preview_fit_image_size(ref)
@@ -1046,10 +1103,10 @@ class UltraViewWorkspaceController:
     def _toast_grid_warnings(self, warnings: list[str]) -> None:
         codes = {item.split(":", 1)[0] for item in warnings}
         if "grid_collision" in codes:
-            self._toast("目标位置与其他卡片重叠", "warning")
+            self._toast(text_for_key(TARGET_OVERLAP), "warning")
             return
         if "invalid_grid_rect" in codes:
-            self._toast("目标超出安全区", "warning")
+            self._toast(text_for_key(TARGET_OUTSIDE), "warning")
             return
         if "grid_full" in codes or "placed_limit" in codes:
             self._toast(text_for_key(PLACED_CAP_STILL_UNPLACED), "info")
@@ -1068,12 +1125,8 @@ class UltraViewWorkspaceController:
             self._toast(str(leftover[0]), "warning")
 
     def _toast_layout_warnings(self, warnings: list[str]) -> None:
-        for item in warnings:
-            code, _, detail = item.partition(": ")
-            if code == "tray_refilled":
-                self._toast(f"已从托盘补位 {detail} 张", "info")
-            elif code == "layout_overflow":
-                self._toast(f"{detail} 张已移入未放置", "info")
+        if message := layout_notice(warnings):
+            self._toast(message, "info")
 
     def _discard_stale_grid_history(self, history: _GridHistory) -> None:
         history.undo.clear()
@@ -1407,6 +1460,7 @@ class UltraViewWorkspaceController:
         self._after_board_mutation()
 
     def _on_reorder_board(self, board_id: str, index: int) -> None:
+        self._invalidate_feedback_undo()
         warnings = reorder_board(self._workspace, board_id, index)
         # Success is ``[]``. Do not refresh on success: QTabBar already moved
         # the tab, and rebuilding inside ``tabMoved`` crashes. Failure resyncs
@@ -1428,6 +1482,7 @@ class UltraViewWorkspaceController:
         self._after_board_mutation()
 
     def _on_show_card_actions(self, checked: bool) -> None:
+        self._invalidate_feedback_undo()
         set_workspace_show_card_actions(self._workspace, checked)
         # This preference only changes UltraView chrome.  Do not route it
         # through board mutation/capture/viewport paths.

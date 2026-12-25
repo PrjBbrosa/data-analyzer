@@ -657,3 +657,46 @@ QToolButton#ultraViewZoomFitButton:focus,
 QToolButton#ultraViewZoomResetButton:focus {
     border-color: {{ULTRAVIEW_ZOOM_BUTTON_EDGE_FOCUS}};
 }
+
+QFrame#ultraViewGlobalIsland QToolButton[presentationPrimary="true"][role="icon"][chrome="ultraview"] {
+    min-width: 70px;
+    max-width: 70px;
+    background-color: {{UV_SELECTED}};
+    color: {{ULTRAVIEW_BOARD_POPOVER_CREATE_TEXT}};
+    font-weight: 600;
+}
+QFrame#ultraViewGlobalIsland QToolButton[presentationPrimary="true"][role="icon"][chrome="ultraview"]:hover {
+    background-color: {{UV_BRAND_DEEP}};
+}
+QFrame#ultraViewDisplayPopover QToolButton,
+QFrame#ultraViewExportPopover QPushButton {
+    min-height: 28px;
+    max-height: 28px;
+    background-color: transparent;
+    color: {{UV_INK}};
+    border: 2px solid transparent;
+    border-radius: 7px;
+    padding: 0px 8px;
+    margin: 0;
+    text-align: left;
+}
+QFrame#ultraViewDisplayPopover QToolButton:hover,
+QFrame#ultraViewExportPopover QPushButton:hover {
+    background-color: {{UV_SURFACE_TINT}};
+}
+QFrame#ultraViewDisplayPopover QToolButton:checked {
+    color: {{UV_SELECTED_INK}};
+    background-color: {{UV_SELECTED_WASH}};
+    font-weight: 600;
+}
+QFrame#ultraViewDisplayPopover QToolButton:focus,
+QFrame#ultraViewExportPopover QPushButton:focus,
+QFrame#ultraViewStatusIsland QToolButton[chrome="ultraview"]:focus {
+    border-color: {{UV_SELECTED}};
+    border-width: 2px;
+    border-style: solid;
+}
+QFrame#ultraViewDisplayPopover QLabel {
+    color: {{UV_MUTED}};
+    font-size: 12px;
+}

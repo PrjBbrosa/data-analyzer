@@ -57,6 +57,7 @@ from ..ultraview_capture_facts import (
     iter_overlay_hosts as _iter_overlay_hosts,
     widget_visible_and_sized,
 )
+from ..chart_stack.ultraview.board_toast import show_on_board
 from ..chart_stack.ultraview.preview_store import (
     MAX_PREVIEW_RAW_EDGE,
     PreviewStore,
@@ -2416,6 +2417,8 @@ class UltraViewCaptureCoordinator(QObject):
             if sheet is not None and _alive(sheet):
                 host = sheet
         if host is None:
+            if show_on_board(self.page(), message, level):
+                return
             host = window
         toast = getattr(host, "toast", None) if host is not None else None
         if callable(toast):

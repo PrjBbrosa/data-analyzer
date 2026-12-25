@@ -349,7 +349,7 @@ QWidget#ultraViewEmptySlot[dropActive="true"] {
 QPushButton#ultraViewTrayTitle {
     border: none;
     border-radius: 0;
-    background-color: {{UV_SURFACE_SOLID}};
+    background-color: transparent;
     color: {{SURFACE_BODY_TEXT}};
     font-weight: 700;
     text-align: left;
@@ -361,11 +361,16 @@ QFrame#ultraViewTrayItem {
     border-radius: 7px;
     background-color: {{UV_SURFACE_SOLID}};
 }
+QFrame#ultraViewTrayItem:focus {
+    border-color: {{UV_SELECTED_LINE}};
+    background-color: {{UV_SELECTED_WASH}};
+}
 QFrame#ultraViewTrayItem QToolButton {
-    min-width: 0;
-    min-height: 22px;
-    max-height: 24px;
-    padding: 2px 8px;
+    min-width: 26px;
+    max-width: 26px;
+    min-height: 26px;
+    max-height: 26px;
+    padding: 0;
     margin: 0;
     border: 1px solid {{ULTRAVIEW_TRAY_ITEM_TOOL_BUTTON_EDGE}};
     border-radius: 7px;
@@ -413,4 +418,29 @@ QLabel#ultraViewFocusSyncing {
     border-radius: 7px;
     padding: 2px 8px;
     font-size: 12px;
+}
+QFrame#ultraViewBoardToast {
+    background-color: {{UV_INK}};
+    border-radius: 8px;
+}
+QFrame#ultraViewBoardToast QLabel#toastText {
+    color: {{UV_SURFACE_SOLID}};
+    background-color: transparent;
+    font-size: 13px;
+}
+QFrame#ultraViewBoardToast QPushButton#toastAction {
+    color: {{UV_SURFACE_SOLID}};
+    background-color: transparent;
+    font-size: 13px;
+    border: 2px solid transparent;
+    border-radius: 5px;
+    padding: 2px 8px;
+    font-weight: 600;
+}
+QFrame#ultraViewBoardToast QPushButton#toastAction:hover {
+    background-color: {{UV_SURFACE_SOLID}};
+    color: {{UV_INK}};
+}
+QFrame#ultraViewBoardToast QPushButton#toastAction:focus {
+    border-color: {{UV_SELECTED}};
 }

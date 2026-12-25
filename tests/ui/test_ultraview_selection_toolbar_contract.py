@@ -520,7 +520,7 @@ def test_minimap_avoids_bottom_right_card_selection_or_folds(qtbot):
 def test_minimap_hides_during_card_move_and_restores_after_release(qtbot):
     harness = _Harness(qtbot)
     harness.page.resize(1600, 900)
-    _free, (card,) = _prepare_free_grid(harness, qtbot, "mini-g")
+    _free, (card, _second) = _prepare_free_grid(harness, qtbot, "mini-g", "mini-next")
     harness.page.set_board_zoom(1.6)
     QApplication.processEvents()
     _select_card(card)

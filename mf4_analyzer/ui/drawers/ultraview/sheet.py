@@ -11,6 +11,7 @@ import logging
 from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtWidgets import QDialog, QPushButton, QVBoxLayout, QWidget
 
+from ...chart_stack.ultraview.board_toast import show_on_board
 from ...widgets.toast import Toast
 from ..batch._geometry import (
     arm_post_show_geometry_check,
@@ -78,6 +79,8 @@ class UltraViewSheet(QDialog):
         self._last_toast_text = text
         self._last_toast_kind = kind
         if not text:
+            return
+        if show_on_board(self._page, text, kind):
             return
         if self.isVisible():
             if self._own_toast is None:
