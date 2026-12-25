@@ -514,7 +514,7 @@ def test_more_menu_does_not_duplicate_header_open_focus_or_remove(qtbot, qapp):
     menu = card.make_context_menu()
     texts = [action.text() for action in menu.actions() if action.text()]
     assert "打开原 View" not in texts
-    assert "临时放大" not in texts
+    assert "放大查看" not in texts
     assert not any("移除" in text for text in texts)
     assert remove.isVisible()
     assert "ultraViewCardRemoveButton" in _tab_object_names(card)
@@ -842,3 +842,26 @@ def test_small_thumbnail_keeps_update_click_target_on_hover(qtbot, qapp, width, 
     with qtbot.waitSignal(card.sync_requested) as synced:
         qtbot.mouseClick(card._sync_btn, Qt.LeftButton)
     assert synced.args == ["time", "view-1"]
+
+
+def test_thumbnail_gives_the_title_priority_over_status_but_keeps_update(qtbot, qapp):
+    _prepare_app(qapp)
+    host = QWidget()
+    qtbot.addWidget(host)
+    title = "转向力矩对比"
+    card = FreeGridCard(_model(title=title, status=STATUS_STALE, show_card_actions=False), host)
+    card.resize(164, 96)
+    card.apply_lod(LOD_TITLE_ONLY, show_title=True, show_source=True)
+    host.resize(340, 120)
+    host.show()
+    qtbot.waitExposed(host)
+    host.setFocus()
+    QApplication.sendEvent(card, QEvent(QEvent.Leave))
+    qapp.processEvents()
+    assert card._title.isVisible() and card._title.text() == title
+    assert not card._status.isVisible()
+    assert card._sync_btn.isVisible()
+    assert "源已变化" in card.toolTip()
+    card.resize(320, 96)
+    qapp.processEvents()
+    assert card._status.isVisible() and card._title.text() == title

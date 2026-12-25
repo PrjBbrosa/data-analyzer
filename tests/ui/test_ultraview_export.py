@@ -788,3 +788,18 @@ def test_export_tracks_live_header_without_overwriting_captured_metadata(qtbot, 
     assert record.locked
     assert uv.store.get(ref).title == "Old"
     assert uv.store.get(ref).image.cacheKey() == record.image.cacheKey()
+
+
+def test_export_narrow_header_sacrifices_status_before_title(qapp):
+    from PyQt5.QtGui import QPainter
+    from mf4_analyzer.ui.chart_stack.ultraview.compositor import _draw_header
+
+    def header(width, status):
+        image = QImage(width, 34, QImage.Format_ARGB32)
+        image.fill(0)
+        with QPainter(image) as painter:
+            _draw_header(painter, "time", width, "转向力矩对比", "", status, False)
+        return image
+
+    assert header(128, STATUS_STALE) == header(128, "fresh")
+    assert header(320, STATUS_STALE) != header(320, "fresh")

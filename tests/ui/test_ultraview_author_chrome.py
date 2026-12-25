@@ -740,7 +740,8 @@ def test_open_swatch_repaints_with_board_theme(qtbot, monkeypatch):
             assert rgb == resolve_swatch(role, token, theme).rgb
 
 
-def test_pointer_popover_has_two_32px_rows_and_blue_selected_mode(qtbot):
+def test_pointer_popover_has_two_32px_rows_and_blue_selected_mode(qapp, qtbot):
+    load_stylesheet(qapp)
     popover = PointerPopover()
     qtbot.addWidget(popover)
     popover.show()
@@ -750,14 +751,16 @@ def test_pointer_popover_has_two_32px_rows_and_blue_selected_mode(qtbot):
     assert mouse is not None and laser is not None
     for row, title in ((mouse, "鼠标"), (laser, "激光笔")):
         assert row.accessibleName() == title
-        assert row.findChild(QLabel, "ultraViewPointerModeHint").text() in row.toolTip()
+        hint = row.findChild(QLabel, "ultraViewPointerModeHint")
+        assert hint.text() in row.toolTip()
+        assert hint.fontMetrics().horizontalAdvance(hint.text()) <= hint.contentsRect().width()
     assert mouse.height() == 32
     assert laser.height() == 32
     assert mouse.property("selected") == "true"
     assert laser.property("selected") == "false"
     laser_hint = laser.findChild(QLabel, "ultraViewPointerModeHint")
     assert laser_hint is not None
-    assert laser_hint.text() == "选择、移动、缩放；仅换成发光圆点光标"
+    assert laser_hint.text() == "操作相同，光标为发光圆点"
     chosen: list[str] = []
     popover.mode_selected.connect(chosen.append)
     QTest.mouseClick(laser, Qt.LeftButton)

@@ -237,27 +237,26 @@ def _draw_connector(
     points = _pixel_points(board_points, metrics, origin, factor)
     if len(points) < 2:
         return
-    path = QPainterPath(points[0])
-    for point in points[1:]:
-        path.lineTo(point)
     color = QColor(*ink_color(item.stroke_palette, theme))
     pen = _pen(color, item.stroke_width * factor, item.line_style)
-    pen.setCapStyle(Qt.RoundCap)
-    pen.setJoinStyle(Qt.RoundJoin)
-    painter.setPen(pen)
-    painter.setBrush(Qt.NoBrush)
-    painter.drawPath(path)
+    head_size = max(_ARROW_HEAD_PX * factor, pen.widthF() * 3.5)
+    shaft, heads = _connector_parts(points, item, head_size)
+    if len(shaft) >= 2:
+        path = QPainterPath(shaft[0])
+        for point in shaft[1:]:
+            path.lineTo(point)
+        # A normal head covers the round cap at its base. A tiny terminal
+        # segment may be shorter than the cap itself.
+        short_head = shaft[0] == shaft[1] or shaft[-1] == shaft[-2]
+        pen.setCapStyle(Qt.FlatCap if short_head else Qt.RoundCap)
+        pen.setJoinStyle(Qt.RoundJoin)
+        painter.setPen(pen)
+        painter.setBrush(Qt.NoBrush)
+        painter.drawPath(path)
     painter.setPen(Qt.NoPen)
     painter.setBrush(color)
-    head_size = max(_ARROW_HEAD_PX * factor, pen.widthF() * 3.5)
-    if item.start_head == "arrow":
-        head = _arrow_head(points[0], points[1], head_size)
-        if not head.isEmpty():
-            painter.drawPolygon(head)
-    if item.end_head == "arrow":
-        head = _arrow_head(points[-1], points[-2], head_size)
-        if not head.isEmpty():
-            painter.drawPolygon(head)
+    for head in heads:
+        painter.drawPolygon(head)
     if draw_text and item.text:
         text_scale = metrics.scale * factor
         style = item.text_style
@@ -443,21 +442,34 @@ def _connector_board_points(item: ConnectorObject) -> tuple[object, ...]:
     return tuple(cls(point[0], point[1]) for point in points)
 
 
-def _arrow_head(tip: QPointF, prior: QPointF, size: float) -> QPolygonF:
-    dx = tip.x() - prior.x()
-    dy = tip.y() - prior.y()
-    length = math.hypot(dx, dy)
-    if length <= 1e-6:
-        return QPolygonF()
-    ux, uy = dx / length, dy / length
-    spread = size * 0.48
-    base_x = tip.x() - ux * size
-    base_y = tip.y() - uy * size
-    return QPolygonF([
-        tip,
-        QPointF(base_x - uy * spread, base_y + ux * spread),
-        QPointF(base_x + uy * spread, base_y - ux * spread),
-    ])
+def _connector_parts(
+    points: list[QPointF], item: ConnectorObject, size: float,
+) -> tuple[list[QPointF], list[QPolygonF]]:
+    """Trim the shaft to each arrow base without moving the label or tips."""
+    # An elbow at either extreme can have a zero-length terminal segment.
+    shaft = [points[0]]
+    for point in points[1:]:
+        if point != shaft[-1]:
+            shaft.append(point)
+    heads = []
+    if len(shaft) < 2:
+        return shaft, heads
+    if len(shaft) == 2 and item.start_head == item.end_head == "arrow":
+        delta = shaft[1] - shaft[0]
+        size = min(size, math.hypot(delta.x(), delta.y()) / 2)
+    for index, near, kind in ((0, 1, item.start_head), (-1, -2, item.end_head)):
+        if kind != "arrow":
+            continue
+        tip = shaft[index]
+        delta = shaft[near] - tip
+        length = math.hypot(delta.x(), delta.y())
+        if length > size:
+            delta *= size / length
+        base = tip + delta
+        wing = QPointF(-delta.y(), delta.x()) * 0.48
+        heads.append(QPolygonF([tip, base + wing, base - wing]))
+        shaft[index] = base
+    return shaft, heads
 
 
 def _pen(color: object, width: float, line_style: object = "solid") -> QPen:

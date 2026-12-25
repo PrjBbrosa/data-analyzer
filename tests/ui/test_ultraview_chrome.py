@@ -538,6 +538,8 @@ def test_island_actions_label_presentation_and_forward_existing_typed_intents(qt
     sync_button = context.button("sync")
     assert sync_button is not None
     assert sync_button.isVisible()
+    assert sync_button.toolTip() == sync_button.accessibleName() == "更新"
+    assert context.button("focus").toolTip() == context.button("focus").accessibleName() == "放大查看"
     QTest.mouseClick(sync_button, Qt.LeftButton)
     assert synced == [("time", "view-1")]
     context.show_for("time", "view-1", orphaned=True, stale=True)
@@ -863,6 +865,38 @@ def _white_padding_hits(widget: QWidget) -> int:
     return hits
 
 
+def _visible_margins(widget, *colors):
+    image = widget.grab().toImage()
+    columns = []
+    for x in range(image.width()):
+        for y in range(image.height() // 4, 3 * image.height() // 4):
+            pixel = image.pixelColor(x, y)
+            # At 1× the thin + arms are antialiased over the white surface.
+            if any(max(abs(a - b) for a, b in zip(pixel.getRgb(), color.getRgb())) < 80 for color in colors):
+                columns.append(x)
+                break
+    assert columns
+    dpr = image.devicePixelRatio()
+    return columns[0] / dpr, (image.width() - 1 - columns[-1]) / dpr
+
+
+def test_board_name_and_add_icon_have_matching_outer_margins(qapp, qtbot):
+    from mf4_analyzer.ui_kit import load_stylesheet
+    from mf4_analyzer.ui_kit.ultraview_style import titanium_color
+
+    load_stylesheet(qapp)
+    board = BoardIsland()
+    qtbot.addWidget(board)
+    board.set_current_board("board", "转向试验")
+    board.ensurePolished()
+    board.resize(board.sizeHint())
+    board.show()
+    qtbot.waitExposed(board)
+    assert board.board_name_label().text() == "转向试验"
+    left, right = _visible_margins(board, QColor(titanium_color("ink")), QColor(titanium_color("muted")))
+    assert abs(left - right) <= 1, (left, right)
+
+
 def test_idle_presentation_button_is_not_exit_fill(qapp, qtbot):
     from mf4_analyzer.ui_kit.ultraview_style import titanium_color
     from mf4_analyzer.ui_kit import load_stylesheet
@@ -886,7 +920,9 @@ def test_idle_presentation_button_is_not_exit_fill(qapp, qtbot):
         button = island.presentation_button()
         assert button.property("role") == "icon"
         assert _accent_fill_hits(button, QColor(titanium_color("selected"))) >= 100
-        assert button.width() == 72
+        idle_width = button.width()
+        left, right = _visible_margins(button, button.palette().buttonText().color())
+        assert abs(left - right) <= 1, (left, right)
 
         island.set_presentation_checked(True)
         host.setProperty("presentation", "true")
@@ -916,7 +952,7 @@ def test_idle_presentation_button_is_not_exit_fill(qapp, qtbot):
         assert button.property("active") == "false"
         assert island.property("presentation") == "false"
         assert _accent_fill_hits(button, QColor(titanium_color("selected"))) >= 100
-        assert button.width() == 72
+        assert button.width() == idle_width
     finally:
         qapp.setStyleSheet(previous)
 

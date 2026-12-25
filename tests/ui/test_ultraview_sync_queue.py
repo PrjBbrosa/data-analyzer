@@ -109,7 +109,7 @@ def test_auto_capture_failure_is_quiet_and_card_retry_recovers(hidden_source, qt
     card = uv.page().card_widget(ref.section, ref.view_id)
     assert card.property("status") == "capture_failed"
     retry = card.findChild(QToolButton, "ultraViewCardSyncButton")
-    assert "同步到最新" in [a.text() for a in card.make_context_menu().actions()]
+    assert "更新" in [a.text() for a in card.make_context_menu().actions()]
     assert retry.isVisible() and retry.isEnabled()
     qtbot.mouseClick(retry, Qt.LeftButton)
     qtbot.waitUntil(lambda: _drained(uv) and uv.store.get(ref) is not None)

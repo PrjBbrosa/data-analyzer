@@ -442,20 +442,24 @@ def _draw_header(painter, section, width, title, summary, status, locked) -> Non
 
     label = STATUS_TEXT.get(status, "")
     available = right - left - (icon + gap if locked else 0)
+    title_font = _card_font(13, QFont.DemiBold)
     if label and available > 0:
+        painter.setFont(title_font)
+        title_width = painter.fontMetrics().horizontalAdvance(title) + 1 if title else 0
         painter.setFont(_card_font(12))
         painter.setPen(QColor(titanium_color("warning")) if status == STATUS_STALE else muted_color())
         metrics = painter.fontMetrics()
-        text = metrics.elidedText(label, Qt.ElideRight, available)
-        painter.drawText(QRect(right - available, 0, available, h), Qt.AlignRight | Qt.AlignVCenter, text)
-        right -= metrics.horizontalAdvance(text) + gap
+        status_width = metrics.horizontalAdvance(label) + gap
+        if available >= title_width + status_width:
+            painter.drawText(QRect(right - available, 0, available, h), Qt.AlignRight | Qt.AlignVCenter, label)
+            right -= status_width
     if locked:
         right -= icon
         lock_icon = Icons.ultraview_lock()
         lock_icon.paint(painter, QRect(right, icon_y, icon, icon))
         right -= gap
     for text, font, color in (
-        (title, _card_font(13, QFont.DemiBold), title_color()),
+        (title, title_font, title_color()),
         (summary, _card_font(12), muted_color()),
     ):
         if not text or right <= left:

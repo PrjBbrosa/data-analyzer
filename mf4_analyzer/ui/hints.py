@@ -1557,7 +1557,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.card_menu",
-        text="右上打开聚焦，更多可锁定",
+        text="卡片右上可打开或放大查看，更多可锁定",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=80,

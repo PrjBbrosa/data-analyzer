@@ -236,7 +236,7 @@ class _CardActionBar(QFrame):
                 "focus",
                 "ultraViewCardFocusButton",
                 themed_glyph(Icons.ultraview_focus, _card_icon),
-                "临时放大预览",
+                "放大查看",
             ),
             (
                 "fit",
@@ -562,14 +562,15 @@ class UltraViewCard(QFrame):
         self._sync_btn.setVisible(sync and available >= sync_width)
         if not self._sync_btn.isHidden():
             available -= sync_width
-        self._status.setVisible(status and available >= status_width)
+        title = self._title.full_text() if vis.title and self._lod_show_title else ""
+        title_width = self._title.fontMetrics().horizontalAdvance(title) + 1 if title else 0
+        self._status.setVisible(status and available >= status_width + title_width)
         if not self._status.isHidden():
             available -= status_width
-        title = self._title.full_text()
-        visible = bool(vis.title and self._lod_show_title and title and available >= 16)
+        visible = bool(title and available >= 16)
         self._title.setVisible(visible)
         if visible:
-            title_width = min(available, self._title.fontMetrics().horizontalAdvance(title) + 1)
+            title_width = min(available, title_width)
             self._title.setFixedWidth(title_width)
             available -= title_width + gap
         self._summary.setVisible(available > 0)
@@ -684,14 +685,14 @@ class UltraViewCard(QFrame):
         menu.setObjectName("ultraViewCardMenu")
         apply_rounded_menu_chrome(menu)
         if self._can_sync():
-            sync_act = menu.addAction("同步到最新")
+            sync_act = menu.addAction("更新")
             sync_act.triggered.connect(self._emit_sync)
         if not self._action_bar.isHidden():
             if self._fit_is_enabled() and self._action_bar.button("fit").isHidden():
                 menu.addAction("按原图比例").triggered.connect(self._emit_autofit)
             for key, label, slot in (
                 ("open", "打开源 View", self._emit_open_source),
-                ("focus", "临时放大", self._emit_focus),
+                ("focus", "放大查看", self._emit_focus),
                 ("remove", "从 Board 移除", self._emit_remove),
             ):
                 if self._action_bar.button(key).isHidden():

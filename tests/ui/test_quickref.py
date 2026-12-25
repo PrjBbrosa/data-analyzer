@@ -331,7 +331,7 @@ def test_quickref_context_menu_covers_add_to_overview():
     card_row = next(r for r in group.rows if r.desc == "总览卡片右键")
     assert "替换为" in card_row.sub
     assert "右上角" in card_row.sub
-    assert "同步" in card_row.sub
+    assert "更新" in card_row.sub and "放大查看" in card_row.sub
 
 
 def test_coaxis_row_released_no_soon_badge():

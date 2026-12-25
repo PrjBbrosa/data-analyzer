@@ -353,7 +353,7 @@ class PointerPopover(ToolFlyoutSurface):
 
     _ROWS: tuple[tuple[str, str, str], ...] = (
         (POINTER_MODE_MOUSE, "鼠标", "选择、移动、缩放"),
-        (POINTER_MODE_LASER, "激光笔", "选择、移动、缩放；仅换成发光圆点光标"),
+        (POINTER_MODE_LASER, "激光笔", "操作相同，光标为发光圆点"),
     )
 
     def __init__(self, parent: QWidget | None = None) -> None:

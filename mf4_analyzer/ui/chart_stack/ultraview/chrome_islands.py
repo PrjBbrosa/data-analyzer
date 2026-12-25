@@ -72,7 +72,8 @@ class BoardIsland(QFrame):
         self._board_id = ""
         self._rename_editor: _InlineNameEditor | None = None
         layout = QHBoxLayout(self)
-        layout.setContentsMargins(*PANEL_MARGINS)
+        # Align the name with the visible + glyph, inset 9 px in its 32 px button.
+        layout.setContentsMargins(PANEL_PADDING + 9, PANEL_PADDING, PANEL_PADDING, PANEL_PADDING)
         layout.setSpacing(BUTTON_GAP)
         self._name = _ElidedLabel("", self)
         self._name.setObjectName("ultraViewBoardIslandName")
@@ -123,14 +124,17 @@ class BoardIsland(QFrame):
 
     def sizeHint(self) -> QSize:  # noqa: N802
         metrics = self._name.fontMetrics()
-        name_width = min(max(48, metrics.horizontalAdvance(self._name.full_text() or "Board") + 8), 148)
+        minimum = self._name.minimumWidth()
+        name_width = min(max(minimum, metrics.horizontalAdvance(self._name.full_text() or "Board") + 8), 148)
         return QSize(
-            min(BOARD_ISLAND_MAX_WIDTH, 2 * (PANEL_PADDING + BUTTON_GAP + ISLAND_BUTTON_SIZE) + name_width),
+            min(BOARD_ISLAND_MAX_WIDTH, self.minimumSizeHint().width() + name_width - minimum),
             ISLAND_HEIGHT,
         )
 
     def minimumSizeHint(self) -> QSize:  # noqa: N802
-        return QSize(120, ISLAND_HEIGHT)
+        margins = self.layout().contentsMargins()
+        width = margins.left() + margins.right() + 2 * (BUTTON_GAP + ISLAND_BUTTON_SIZE)
+        return QSize(width + self._name.minimumWidth(), ISLAND_HEIGHT)
 
     def set_create_enabled(self, enabled: bool, reason: str = "") -> None:
         self._add.setEnabled(bool(enabled))
@@ -329,7 +333,14 @@ class GlobalIsland(QFrame):
         compact = checked or self._display.isHidden()
         _set_flag(self._presentation, "presentationPrimary", not compact)
         self._presentation.setToolButtonStyle(Qt.ToolButtonIconOnly if compact else Qt.ToolButtonTextBesideIcon)
-        self._presentation.setFixedWidth(ISLAND_BUTTON_SIZE if compact else 72)
+        width = ISLAND_BUTTON_SIZE
+        if not compact:
+            # Qt draws the icon beside the text from the leading edge.
+            # Allow 4 px between them and balance the styled button's insets.
+            button = self._presentation
+            button.ensurePolished()
+            width = button.iconSize().width() + button.fontMetrics().horizontalAdvance(button.text()) + 15
+        self._presentation.setFixedWidth(width)
         self._presentation.setIcon(themed_glyph(
             Icons.ultraview_presentation, uv_presentation_icon if checked else _on_accent,
         ))
@@ -586,8 +597,8 @@ class CardContextIsland(QFrame):
         self._fit_enabled = False
         for action, object_name, icon, tooltip in (
             ("open", "ultraViewContextOpenButton", themed_glyph(Icons.ultraview_open_source, uv_muted), "打开原 View"),
-            ("sync", "ultraViewContextSyncButton", themed_glyph(Icons.ultraview_sync, uv_muted), "同步到最新预览"),
-            ("focus", "ultraViewContextFocusButton", themed_glyph(Icons.ultraview_focus, uv_muted), "临时放大预览"),
+            ("sync", "ultraViewContextSyncButton", themed_glyph(Icons.ultraview_sync, uv_muted), "更新"),
+            ("focus", "ultraViewContextFocusButton", themed_glyph(Icons.ultraview_focus, uv_muted), "放大查看"),
             ("fit", "ultraViewContextFitButton", themed_glyph(Icons.ultraview_fit_to_image, uv_muted), self._FIT_TOOLTIP),
             ("more", "ultraViewContextMoreButton", themed_glyph(Icons.ultraview_more, uv_muted), "更多卡片操作"),
         ):

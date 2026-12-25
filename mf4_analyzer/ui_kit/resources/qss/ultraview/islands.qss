@@ -655,8 +655,8 @@ QToolButton#ultraViewZoomResetButton:focus {
 }
 
 QFrame#ultraViewGlobalIsland QToolButton[presentationPrimary="true"][role="icon"][chrome="ultraview"] {
-    min-width: 70px;
-    max-width: 70px;
+    max-width: 72px;
+    padding: 0 3px;
     background-color: {{UV_SELECTED}};
     color: {{ULTRAVIEW_BOARD_POPOVER_CREATE_TEXT}};
     font-weight: 600;

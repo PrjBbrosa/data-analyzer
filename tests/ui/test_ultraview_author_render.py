@@ -254,3 +254,45 @@ def test_live_editor_ink_matches_committed_label_after_zoom(qtbot, item):
         assert actual[:2] == pytest.approx(expected[:2], abs=1), (zoom, actual, expected)
         assert abs(actual[3] - expected[3]) <= 1
         assert abs(actual[2] - expected[2]) <= 2
+
+
+@pytest.mark.parametrize("route, style, width, start, end", [
+    ("straight", "solid", 136, "arrow", "none"),
+    ("straight", "solid", 136, "none", "arrow"),
+    ("straight", "solid", 136, "arrow", "arrow"),
+    ("straight", "dashed", 136, "arrow", "arrow"),
+    ("elbow", "solid", 136, "arrow", "arrow"),
+    ("elbow", "dashed", 136, "arrow", "arrow"),
+    ("straight", "solid", 8, "arrow", "arrow"),
+])
+def test_connector_stroke_stops_at_arrow_bases(qapp, route, style, width, start, end):
+    pitch_x, _ = _metrics().exact_pitch()
+    item = ConnectorObject(
+        "arrows", "connector", start=ConnectorEndpoint(BoardPoint(0, 0)),
+        end=ConnectorEndpoint(BoardPoint(width / pitch_x, 1 if route == "elbow" else 0)),
+        route=route, line_style=style, stroke_width=4, start_head=start, end_head=end,
+    )
+    image, metrics = _render([item], origin=(0, 0))
+    x0, y0 = board_point_to_pixels((0, 0), metrics)
+    x1, y1 = board_point_to_pixels((item.end.point.x, item.end.point.y), metrics)
+    alpha = image.convertToFormat(QImage.Format_RGBA8888)
+    pixels = np.frombuffer(alpha.constBits().asstring(alpha.sizeInBytes()), np.uint8)
+    mask = pixels.reshape(image.height(), image.width(), 4)[:, :, 3] > 0
+    # The tips narrow to a point, even if both heads share a very short shaft.
+    if start == "arrow":
+        assert not mask[:, :int(x0)].any()
+        assert mask[:, int(x0) + 1].sum() < item.stroke_width
+        assert mask[int(y0), int(x0) + 2]
+    else:
+        assert mask[int(y0), int(x0) - 1]  # Keep the open end round.
+    if end == "arrow":
+        assert not mask[:, int(x1):].any()
+        assert mask[:, int(x1) - 2].sum() < item.stroke_width
+        assert mask[int(y1), int(x1) - 3]
+    else:
+        assert mask[int(y1), int(x1)]
+    if route == "elbow":
+        body = mask[int(y0):int(y1), int((x0 + x1) / 2)]
+    else:
+        body = mask[int(y0), int(x0) + 2:int(x1) - 2]
+    assert body.any() and body.all() == (style == "solid")

@@ -1039,7 +1039,7 @@ def test_menu_double_click_and_keyboard_share_intents(qtbot):
     menu = card.make_context_menu()
     by_text = {action.text(): action for action in menu.actions()}
     assert "打开原 View" not in by_text
-    assert "临时放大" not in by_text
+    assert "放大查看" not in by_text
     assert not any("移除" in text for text in by_text)
     card.action_button("open").click()
     card.action_button("focus").click()
@@ -1163,8 +1163,8 @@ def test_stale_card_sync_button_emits_page_intent(qtbot):
     assert isinstance(card, UltraViewCard)
     menu = card.make_context_menu()
     by_text = {action.text(): action for action in menu.actions()}
-    assert "同步到最新" in by_text
-    by_text["同步到最新"].trigger()
+    assert "更新" in by_text
+    by_text["更新"].trigger()
     assert harness.synced == [("time", "time-1")]
     sync_btn = card.findChild(QToolButton, "ultraViewCardSyncButton")
     assert sync_btn is not None and sync_btn.isVisible()
@@ -1173,7 +1173,7 @@ def test_stale_card_sync_button_emits_page_intent(qtbot):
     harness.page.set_ref_status(ref, STATUS_MISSING, True)
     card = harness.page.card_widget("time", "time-1")
     menu = card.make_context_menu()
-    assert "同步到最新" not in {action.text(): action for action in menu.actions()}
+    assert "更新" not in {action.text(): action for action in menu.actions()}
     sync_btn = card.findChild(QToolButton, "ultraViewCardSyncButton")
     assert sync_btn is not None
     assert not sync_btn.isVisible()
