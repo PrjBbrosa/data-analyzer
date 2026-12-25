@@ -99,7 +99,7 @@ RAIL_DIVIDER_CLEAR_COMPACT = RAIL_DIVIDER_CLEAR
 RAIL_DIVIDER_INSET = (RAIL_BUTTON_SIZE - RAIL_DIVIDER_WIDTH) // 2
 RAIL_MARGINS = RAIL_MARGINS_COMPACT = PANEL_MARGINS
 RAIL_RADIUS = PANEL_RADIUS
-RAIL_BADGE_MAX_HEIGHT = 18
+RAIL_BADGE_MAX_HEIGHT = 14
 RAIL_BADGE_INSET = 2
 # Compatibility aliases: author buttons share the same rail box as panels.
 RAIL_BUTTON_SIZE_AUTHOR = RAIL_BUTTON_SIZE
@@ -349,8 +349,6 @@ class ToolRail(QFrame):
             badge.setObjectName(f"ultraViewRail{short_name}Badge")
             badge.setAttribute(Qt.WA_TransparentForMouseEvents, True)
             badge.setAlignment(Qt.AlignCenter)
-            badge.setMinimumSize(14, 14)
-            badge.setMaximumHeight(RAIL_BADGE_MAX_HEIGHT)
             badge.setProperty("role", "badge")
             badge.hide()
             self._badges[panel_id] = badge
@@ -376,8 +374,6 @@ class ToolRail(QFrame):
         self._sync_all_badge.setObjectName("ultraViewRailSyncAllBadge")
         self._sync_all_badge.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self._sync_all_badge.setAlignment(Qt.AlignCenter)
-        self._sync_all_badge.setMinimumSize(14, 14)
-        self._sync_all_badge.setMaximumHeight(RAIL_BADGE_MAX_HEIGHT)
         self._sync_all_badge.setProperty("role", "badge")
         self._sync_all_badge.hide()
         self.set_stale_count(0)
@@ -507,19 +503,10 @@ class ToolRail(QFrame):
         self._sync_all.setEnabled(value > 0)
         _set_flag(self._sync_all, "attention", value > 0)
         badge = self._sync_all_badge
-        badge.setText(str(value) if value else "")
+        badge.setText("99+" if value > 99 else str(value or ""))
         badge.setToolTip(f"{value} 个预览源已变化" if value else "")
         badge.setAccessibleName(f"已变化预览：{value}" if value else "")
-        if value > 0:
-            badge.adjustSize()
-            hint = badge.sizeHint()
-            badge.resize(
-                max(14, min(hint.width(), 22)),
-                min(RAIL_BADGE_MAX_HEIGHT, max(14, hint.height())),
-            )
-            badge.show()
-        else:
-            badge.hide()
+        badge.setVisible(value > 0)
         self._sync_all.setToolTip(
             "一键更新源" if value else "没有需要更新的预览"
         )
@@ -732,7 +719,7 @@ class ToolRail(QFrame):
             layout.addWidget(button, 0, Qt.AlignHCenter)
 
     def set_badge(self, panel_id: str, count: int | None) -> None:
-        """Set an exact count badge; zero/None intentionally shows no badge."""
+        """Set a count badge capped at 99+; zero/None intentionally shows no badge."""
         key = str(panel_id)
         badge = self._badges.get(key)
         if badge is None:
@@ -741,16 +728,10 @@ class ToolRail(QFrame):
             value = max(0, int(count or 0))
         except (TypeError, ValueError):
             value = 0
-        badge.setText(str(value))
+        badge.setText("99+" if value > 99 else str(value))
         badge.setToolTip(f"{value} 个未放置 View" if value else "")
         badge.setAccessibleName(f"未放置 View：{value}" if value else "")
-        if value > 0:
-            badge.adjustSize()
-            hint = badge.sizeHint()
-            badge.resize(max(14, min(hint.width(), 22)), min(RAIL_BADGE_MAX_HEIGHT, max(14, hint.height())))
-            badge.show()
-        else:
-            badge.hide()
+        badge.setVisible(value > 0)
         self._position_badges()
 
     def badge_text(self, panel_id: str) -> str:
@@ -826,14 +807,9 @@ class ToolRail(QFrame):
 
     def _position_badge_on_button(self, badge: QLabel, button: QToolButton) -> None:
         origin = self._button_origin(button)
-        width = min(max(14, badge.width()), 22)
-        height = min(RAIL_BADGE_MAX_HEIGHT, max(14, badge.height()))
-        badge.resize(width, height)
-        x = origin.x() + button.width() - width - RAIL_BADGE_INSET
-        y = origin.y() + RAIL_BADGE_INSET
-        x = min(max(0, x), max(0, self.width() - width))
-        y = min(max(0, y), max(0, origin.y() + button.height() - height - RAIL_BADGE_INSET))
-        badge.move(x, y)
+        # On a 32 px button an 18 × 14 badge covers 12 × 8 of the 20 px icon.
+        width = 14 if len(badge.text()) == 1 else 18
+        badge.setGeometry(origin.x() + button.width() - width, origin.y(), width, RAIL_BADGE_MAX_HEIGHT)
         badge.raise_()
 
     def _position_badges(self) -> None:

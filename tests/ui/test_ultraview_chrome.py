@@ -1203,6 +1203,34 @@ def _prepare_styled_rail(qapp, qtbot, *, compact: bool = False) -> ToolRail:
     return rail
 
 
+@pytest.mark.parametrize("compact", [False, True])
+def test_tool_rail_count_badges_leave_three_quarters_of_icon_visible(qapp, qtbot, compact):
+    rail = _prepare_styled_rail(qapp, qtbot, compact=compact)
+    pairs = (
+        (rail.panel_button(PANEL_UNPLACED), rail.findChild(QLabel, "ultraViewRailUnplacedBadge")),
+        (rail.sync_all_button(), rail.findChild(QLabel, "ultraViewRailSyncAllBadge")),
+    )
+    for count, expected in ((1, "1"), (10, "10"), (99, "99"), (100, "99+"), (9, "9")):
+        rail.set_badge(PANEL_UNPLACED, count)
+        rail.set_stale_count(count)
+        qapp.processEvents()
+        assert rail.stale_count() == count
+        for button, badge in pairs:
+            assert badge.isVisible() and badge.text() == expected
+            assert str(count) in badge.toolTip() and str(count) in badge.accessibleName()
+            assert badge.height() == 14
+            if count < 10:
+                assert badge.width() == 14
+            else:
+                assert badge.width() <= 20
+            bounds = QRect(button.mapTo(rail, QPoint()), button.size())
+            assert badge.geometry().topRight() == bounds.topRight()
+            icon = QRect(QPoint(), button.iconSize())
+            icon.moveCenter(bounds.center())
+            overlap = icon.intersected(badge.geometry())
+            assert overlap.width() * overlap.height() * 4 <= icon.width() * icon.height()
+
+
 def test_tool_rail_groups_are_pass_through_not_solid_islands(qapp, qtbot):
     rail = _prepare_styled_rail(qapp, qtbot)
     assert rail.testAttribute(Qt.WA_TranslucentBackground)

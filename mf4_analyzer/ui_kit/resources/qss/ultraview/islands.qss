@@ -487,9 +487,7 @@ QToolButton#ultraViewRailUnplacedButton[attention="true"] {
     color: {{UV_WARNING}};
 }
 QLabel#ultraViewRailUnplacedBadge {
-    min-width: 14px;
-    min-height: 14px;
-    padding: 0 3px;
+    padding: 0;
     border: 1px solid {{ULTRAVIEW_RAIL_UNPLACED_BADGE_EDGE}};
     border-radius: 7px;
     background-color: {{UV_SUCCESS}};
@@ -507,9 +505,7 @@ QToolButton#ultraViewRailSyncAllButton[attention="true"] {
     color: {{UV_WARNING}};
 }
 QLabel#ultraViewRailSyncAllBadge {
-    min-width: 14px;
-    min-height: 14px;
-    padding: 0 3px;
+    padding: 0;
     border: 1px solid {{ULTRAVIEW_RAIL_SYNC_ALL_BADGE_EDGE}};
     border-radius: 7px;
     background-color: {{UV_WARNING}};
