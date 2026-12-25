@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TraceLab v8.7.1 · 使用说明</title>
+<title>TraceLab v8.7.2 · 使用说明</title>
 <!-- ===== FONTS ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -263,11 +263,11 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 {
   "meta": {
     "title": "TraceLab",
-    "version": "v8.7.1",
-    "versionLabel": "使用说明 · V8.7.1",
+    "version": "v8.7.2",
+    "versionLabel": "使用说明 · V8.7.2",
     "subtitle": "从导入数据到分析与导出，一份可直接照做的操作指南",
     "docVersion": "3.2",
-    "updated": "2026-12-24",
+    "updated": "2026-12-25",
     "credit": "GC02689"
   },
   "slides": [
@@ -887,7 +887,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "照着做",
       "kicker": "PLAYBOOK",
       "title": "三个常见场景，<c>照着做就行</c>",
-      "foot": "TraceLab v8.7.1 · 使用说明",
+      "foot": "TraceLab v8.7.2 · 使用说明",
       "density": "compact",
       "blocks": [
         {
@@ -933,7 +933,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         {
           "type": "lead",
           "center": true,
-          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.7.1"
+          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.7.2"
         }
       ]
     },
@@ -942,6 +942,15 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
   ],
 
   "changelog": [
+    { "v": "v8.7.2", "date": "2026-12-25", "items": [
+      "UltraView（总览）的「布局」面板可切换「自由摆放」和「模板」。拖动或调整卡片大小时会显示对齐线。",
+      "添加、替换、重新绑定或放回 View 时，自动补齐缺失的预览。补图时主窗口可能短暂切换 View，完成后回到原处。没有结果的分析页仍显示「暂无结果」，不会自动计算。",
+      "修复输入文字或便签后单击画布可能丢失内容的问题。缩小画布时，文字跟随缩放，减少裁切。",
+      "卡片标题与来源合并为一行。空间不足时优先显示标题，悬停可查看状态。预览过期时点「更新」即可重新抓图。",
+      "便签和线条颜色更柔和，导出图片使用相同配色。钢笔和荧光笔各保留一组粗细和颜色，首次打开沿用原来的第一组预设。",
+      "阶次分析和批处理阶次按信号与转速都有记录的时段计算。两端的时间略有差异时，可计算重叠部分，不会向两端延长转速数据。",
+      "幅值和色阶范围支持输入 6 位小数。改善高分屏图标显示，修复切换主题后部分禁用按钮图标消失的问题。"
+    ] },
     { "v": "v8.7.1", "date": "2026-12-24", "items": [
       "时间范围下方新增全程缩略条，时域、频谱、时频、阶次和频响共用。框就是当前的起止时间，拖框平移，拖两边改长短，拖动途中按 Esc 撤销。频谱、时频和阶次在「全时段」下只移动图面，在「指定范围」下选定参与计算的数据，点计算才执行。没有曲线时位置保留并说明原因。",
       "Excel、CSV 等表格自动识别失败时，可在预览里指定工作表、表头、单位和时间列。没有时间列时须填写采样率。已打开的表格可右键文件卡片，选「重新指定读取方式…」。",

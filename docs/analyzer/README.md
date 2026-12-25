@@ -25,10 +25,16 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.7.1. An overview strip under the time range,
-shared by all five analysis sections, moves or resizes the selected range by
-dragging. Tables that automatic detection cannot read can be opened by choosing
-the sheet, header, unit and time column; projects that use such a layout are
+The current baseline is TraceLab 8.7.2. UltraView fills missing previews when
+Views are placed, replaced or rebound. Board text scales with the canvas, and
+the Layout panel switches between free placement and templates. Interactive
+and batch order analysis use the time span shared by the signal and speed
+channel without extrapolating speed.
+
+8.7.1 added an overview strip under the time range in all five analysis
+sections. Drag the selection to move it or drag either edge to resize it.
+Tables that automatic detection cannot read can be opened by choosing the
+sheet, header, unit and time column. Projects that use such a layout are
 written as format v10. Compute and plot buttons stay fixed at the bottom of the
 Inspector, and curves break across long invalid stretches instead of drawing a
 slope.

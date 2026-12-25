@@ -27,10 +27,10 @@ def _deck_data() -> dict:
 def test_deck_data_valid_and_version_bumped():
     d = _deck_data()
     assert d["meta"]["version"] == APP_VERSION
-    assert d["meta"]["updated"] == "2026-12-24"
+    assert d["meta"]["updated"] == "2026-12-25"
     assert d["meta"]["docVersion"] == "3.2"
-    assert [c["v"] for c in d["changelog"]][:24] == [
-        APP_VERSION, "v8.7.0", "v8.6.8", "v8.6.5", "v8.6.1", "v8.6.0", "v8.5.2", "v8.5.1", "v8.5.0", "v8.4.8", "v8.4.7", "v8.4.6",
+    assert [c["v"] for c in d["changelog"]][:25] == [
+        APP_VERSION, "v8.7.1", "v8.7.0", "v8.6.8", "v8.6.5", "v8.6.1", "v8.6.0", "v8.5.2", "v8.5.1", "v8.5.0", "v8.4.8", "v8.4.7", "v8.4.6",
         "v8.4.5", "v8.4.4", "v8.4.2", "v8.4.1", "v8.4", "v8.3.2", "v8.3.1",
         "v8.3.0", "v8.2.5", "v8.2.4", "v8.2.3", "v8.2.2",
     ]
