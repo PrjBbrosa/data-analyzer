@@ -24,6 +24,42 @@ def setup(qtbot, monkeypatch, tmp_path):
     return w, c, c.creation, c.store.get(template.id)
 
 
+def test_partial_file_selection_matches_after_save_and_update_without_limiting_multi_apply(
+    qtbot, qapp, monkeypatch, tmp_path,
+):
+    from mf4_analyzer.ui.widgets.view_template_dialogs import ViewTemplateSaveDialog
+
+    w, errors = _main_window(qtbot, monkeypatch, lambda *args, **kwargs: _csv_result())
+    w._start_import_paths([_csv_file(tmp_path / f"run-{i}.csv") for i in range(7)])
+    qtbot.waitUntil(lambda: not w._imports.busy)
+    state = w.view_manager.get(0)
+    assert not errors and len(state.attached_file_ids) == 7
+    selection = [(state.attached_file_ids[2], "sig")]
+    w.navigator.set_checked_channels(selection)
+    w.navigator.channels_changed.emit()
+    qapp.processEvents()
+    w._capture_focused_view()
+    c = w._view_templates
+
+    def accept(dialog):
+        dialog.name_edit.setText("单通道")
+        return True
+
+    monkeypatch.setattr(ViewTemplateSaveDialog, "exec_", accept)
+    assert c.save()
+    c.refresh()
+    assert c.bar.status_button.text() == "✓ 一致"
+    assert c.update()
+    c.refresh()
+    assert c.bar.status_button.text() == "✓ 一致" and state.checked == selection
+    template = c.store.get(state.template_link["id"])
+    assert len(c.creation.plan(template).targets) == 7
+    plan = c.creation.plan(template, overlay=True)
+    assert not c.creation.submit(plan)
+    assert set(w.view_manager.get(w.view_manager.active).checked) == {(fid, "sig") for fid in w.files}
+    assert state.checked == selection
+
+
 def test_atomic_lazy_create_duplicate_skip_and_partial_undo(setup, monkeypatch):
     w, c, creation, template = setup
     vm = w.view_manager
@@ -215,3 +251,87 @@ def test_visit_without_edit_does_not_break_batch_undo(setup):
     w._switch_view(0)
     assert c.undo()
     assert len(w.view_manager.views) == 1
+
+
+def test_multi_apply_fills_focused_preview_and_preserves_undo(setup, qtbot):
+    from mf4_analyzer.ui.view_template import KeepFlags, TemplateXAxis
+
+    w, c, creation, template = setup
+    assert c.commit([replace(template, keep=KeepFlags(True, False, False), x=TemplateXAxis())], None)
+    template = c.store.get("t")
+    assert not creation.submit(creation.plan(template))
+    qtbot.waitUntil(lambda: c.previews.get("t") is not None)
+    assert [curve.name for curve in c.previews.get("t").curves] == ["sig"]
+    assert c.store.get("t") == template
+    assert c.undo()
+    assert len(w.view_manager.views) == 1
+
+
+@pytest.mark.parametrize("count", [1, 20])
+def test_multi_window_keeps_focus_and_expands_missing_per_checked_file(setup, qtbot, qapp, count):
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QLabel
+    from mf4_analyzer.ui.widgets.view_template_multi import ViewTemplateMultiDialog
+    from mf4_analyzer.ui.widgets.view_template_popups import ReplacementCombo
+
+    w, c, creation, template = setup
+    template = replace(template, channels=tuple(TemplateChannel(name) for name in ("sig", "A", "B", "C")))
+    assert c.commit([template], None)
+    base = creation.plan(c.store.get("t"))
+    row = base.rows[0]
+    files = {str(i): w.files[row.fids[0]] for i in range(count)}
+    rows = tuple(replace(row, key=k, fids=(k,), name=f"{k}.csv",
+                         existing=count > 1 and k == "0", matched=k != "1",
+                         missing=tuple(replace(m, group=k) for m in row.missing)) for k in files)
+
+    def plan(template, selected=None, **kwargs):
+        return replace(base, rows=rows, selected=tuple(files) if selected is None else tuple(selected))
+
+    dialog = ViewTemplateMultiDialog(w, c.store.list, template.id, files, plan, creation.submit)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qtbot.waitExposed(dialog)
+    qapp.processEvents()
+    assert dialog.width() == 640
+    if count > 1:
+        labels = {label.text() for label in dialog.scroll.widget().findChildren(QLabel)}
+        assert {"已有这个 View", "没有匹配，跳过"} <= labels
+    key = str(count // 2)
+    check = dialog._checks[key]
+    check.setFocus()
+    dialog.scroll.ensureWidgetVisible(check)
+    qapp.processEvents()
+    position = dialog.scroll.verticalScrollBar().value()
+    combos = len(dialog.scroll.widget().findChildren(ReplacementCombo))
+    qtbot.keyClick(check, Qt.Key_Space)
+    qapp.processEvents()
+    assert not dialog._checks[key].isChecked()
+    assert dialog._checks[key].hasFocus()
+    assert dialog.scroll.verticalScrollBar().value() == position
+    assert len(dialog.scroll.widget().findChildren(ReplacementCombo)) == combos - 3
+
+
+def test_multi_footer_skips_zero_counts_and_emphasizes_missing_files(setup, qtbot, qapp):
+    from PyQt5.QtGui import QColor
+    from PyQt5.QtWidgets import QLabel, QPushButton
+    from mf4_analyzer.ui.widgets.view_template_multi import ViewTemplateMultiDialog
+    from mf4_analyzer.ui_kit import load_stylesheet
+    from mf4_analyzer.ui_kit.themes.active import SURFACE_COLORS
+
+    w, c, creation, template = setup
+    previous = qapp.styleSheet()
+    load_stylesheet(qapp)
+    try:
+        dialog = ViewTemplateMultiDialog(w, c.store.list, template.id, w.files, creation.plan, creation.submit)
+        qtbot.addWidget(dialog)
+        dialog.show()
+        qtbot.waitExposed(dialog)
+        qapp.processEvents()
+        assert "跳过" not in dialog.note.text()
+        assert {b.height() for b in dialog.findChildren(QPushButton) if b.text() in ("取消", dialog.create.text())} == {32}
+        labels = [label for label in dialog.scroll.widget().findChildren(QLabel) if label.text() == "缺 1 个"]
+        assert len(labels) == 2
+        assert all(label.palette().color(label.foregroundRole()) == QColor(SURFACE_COLORS["SURFACE_WARNING_TEXT"])
+                   for label in labels)
+    finally:
+        qapp.setStyleSheet(previous)

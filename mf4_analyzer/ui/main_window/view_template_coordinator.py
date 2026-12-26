@@ -5,6 +5,7 @@ from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import replace
 from functools import partial
+import logging
 from weakref import ref
 
 from PyQt5.QtCore import QObject, QTimer
@@ -15,7 +16,11 @@ from ..view_template import (
     add_alias, apply_projection, apply_replacement, capture_template, compare, physical_groups,
     project_template, update_from_view, x_source_changed,
 )
+from ..pg_canvas.template_preview import capture_preview, capture_save_previews
+from ..view_template_preview import MAX_CURVES, usable_curves
+from ..view_template_preview_store import ViewTemplatePreviewStore
 from ..view_template_store import ViewTemplateStore
+from .plot_prompt import filter_state
 from .view_template_creation import ViewTemplateCreation
 
 
@@ -36,7 +41,9 @@ class ViewTemplateCoordinator(QObject):
     def __init__(self, window):
         super().__init__(window)
         self.window = window
-        self.store = ViewTemplateStore(window._channel_scope_settings())
+        settings = window._channel_scope_settings()
+        self.store = ViewTemplateStore(settings)
+        self.previews = ViewTemplatePreviewStore(settings)
         self.creation = ViewTemplateCreation(window, self)
         self._undo = None
         self._approved = None
@@ -49,6 +56,9 @@ class ViewTemplateCoordinator(QObject):
         window.view_manager.active_changed.connect(self.schedule_refresh)
         window.chart_stack.focus_changed.connect(self.schedule_refresh)
         window.toolbar.mode_changed.connect(self.schedule_refresh)
+        # After the inspector forwards the click to plot_time, the drawn
+        # filter may finally match a pending preview.
+        window.inspector.time_ctx.plot_time_requested.connect(self.schedule_refresh)
         self.schedule_refresh()
 
     def clear(self):
@@ -85,6 +95,61 @@ class ViewTemplateCoordinator(QObject):
             template, status, can_save=bool(state.checked),
             missing_name="" if template else (state.template_link or {}).get("name", ""),
         )
+
+        if template:
+            self._fill_preview(state, template, status)
+
+    def _preview_canvas(self, owner):
+        w = self.window
+        focus = w._editable_time_focus()
+        if not focus or focus[1] is not owner or w.chart_stack.current_mode() != "time":
+            return None
+        canvas = w.chart_stack.focused_canvas()
+        if canvas is not None and w._view_index_for_canvas(canvas) == focus[0]:
+            return canvas
+        return None
+
+    def _capture(self, owner, state, template, *, minimum=0, save=False):
+        canvas = self._preview_canvas(owner)
+        if canvas is not None and template.keep.x:
+            try:
+                if save:
+                    return capture_save_previews(canvas, state, template, self.window.files)
+                return capture_preview(canvas, state, template, self.window.files, minimum=minimum)
+            except (ValueError, OSError, FloatingPointError):
+                logging.getLogger(__name__).warning("无法读取模板预览 %s", template.id, exc_info=True)
+        return (None, None, {}) if save else (None, {})
+
+    def _write_preview(self, template_id, preview):
+        if self.store.read_only_reason:
+            return
+        try:
+            if preview is None:
+                self.previews.remove(template_id)
+            else:
+                self.previews.put(template_id, preview)
+        except OSError:
+            logging.getLogger(__name__).warning("无法保存模板预览 %s", template_id, exc_info=True)
+
+    def _fill_preview(self, state, template, status):
+        if self.store.read_only_reason or not template.keep.x:
+            return
+        if status.differences and (
+            not status.missing or any(d.field not in ("channels", "layout") for d in status.differences)
+        ):
+            return
+        count = len(usable_curves(template, self.previews.get(template.id)))
+        if count >= min(MAX_CURVES, len(template.channels)):
+            return
+        if template.keep.filter:
+            # The controls can match again before 绘图 replaces the old curves.
+            canvas = self.window.chart_stack.focused_canvas()
+            drawn = self.window._last_time_render_context_by_canvas.get(id(canvas))
+            if drawn is None or drawn[3] != filter_state(state.time_filter):
+                return
+        preview, _ = self._capture(state, state, template, minimum=count)
+        if len(usable_curves(template, preview)) > count:
+            self._write_preview(template.id, preview)
 
     def _reject(self, reason):
         self.window.toast(reason, "warning")
@@ -270,19 +335,24 @@ class ViewTemplateCoordinator(QObject):
             return False
         library = self._library()
         try:
-            updated = update_from_view(
-                template, self.window._snapshot_focused_view_readonly(), self.window.files,
-            )
+            state = self.window._snapshot_focused_view_readonly()
+            updated = update_from_view(template, state, self.window.files)
         except ValueError as exc:
             return self._reject(str(exc))
+        previous = self.previews.get(template.id)
+        preview, _ = self._capture(owner, state, updated)
         if not self._put(updated):
             return False
+        self._write_preview(template.id, preview)
         committed = self._library()
 
         def revert():
             if self._library() != committed:
                 return self._reject("模板库已变化，无法撤销")
-            return self.commit(*library)
+            if not self.commit(*library):
+                return False
+            self._write_preview(template.id, previous)
+            return True
 
         self.offer_undo(f"已更新“{template.name}”", revert)
         return True
@@ -301,10 +371,11 @@ class ViewTemplateCoordinator(QObject):
         w = self.window
         if self.store.read_only_reason:
             self._reject(self.store.read_only_reason)
-        menu = ViewTemplateMenu(*self._library(), w._snapshot_focused_view_readonly(), w.files, w)
+        menu = ViewTemplateMenu(
+            *self._library(), w._snapshot_focused_view_readonly(), w.files, w, previews=self.previews.get,
+        )
         guarded = partial(self._when_current, self._guard(owner))
         menu.apply_requested.connect(partial(guarded, self.apply))
-        menu.save_requested.connect(partial(guarded, self.save))
         menu.multi_requested.connect(partial(guarded, self.show_multi))
         menu.manage_requested.connect(partial(guarded, self.manage))
         menu.popup(self.bar.menu_button)
@@ -315,6 +386,7 @@ class ViewTemplateCoordinator(QObject):
             self.creation.show_dialog((owner.template_link or {}).get("id"))
 
     def show_status(self):
+        from ..widgets.view_template_dialogs import preview_template
         from ..widgets.view_template_popups import ViewTemplateStatusPopup
 
         owner = self._target()
@@ -325,8 +397,12 @@ class ViewTemplateCoordinator(QObject):
             return self.save()
         w = self.window
         state = w._snapshot_focused_view_readonly()
+        status = compare(state, self._projection(template, state))
+        current = preview_template(state, w.files)[0] if state.checked else None
+        now, colors = self._capture(owner, state, current) if current else (None, {})
         popup = ViewTemplateStatusPopup(
-            template, compare(state, self._projection(template, state)), state, w.files, w,
+            template, status, state, w.files, w, preview=self.previews.get(template.id),
+            current=current, now=now, colors=colors,
         )
         guarded = partial(self._when_current, self._guard(owner))
         popup.restore_requested.connect(partial(guarded, self.restore))
@@ -336,7 +412,7 @@ class ViewTemplateCoordinator(QObject):
         popup.popup(self.bar.status_button)
 
     def save(self):
-        from ..widgets.view_template_dialogs import ViewTemplateSaveDialog
+        from ..widgets.view_template_dialogs import ViewTemplateSaveDialog, preview_template
 
         owner = self._target()
         if not owner:
@@ -346,7 +422,9 @@ class ViewTemplateCoordinator(QObject):
         if not state.checked:
             return self._reject("请至少勾选一个普通通道")
         valid = self._guard(owner)
-        dialog = ViewTemplateSaveDialog(self.store.list(), state, w.files, w)
+        fields = preview_template(state, w.files)
+        previews = self._capture(owner, state, fields[0], save=True)
+        dialog = ViewTemplateSaveDialog(self.store.list(), state, w.files, w, previews=previews, fields=fields)
         try:
             if not dialog.exec_():
                 return False
@@ -367,6 +445,7 @@ class ViewTemplateCoordinator(QObject):
             saved = replace(saved, created_at=old.created_at, extra=old.extra)
         if not self._put(saved):
             return False
+        self._write_preview(saved.id, previews[int(keep.y)] if keep.x else None)
         link = {"id": saved.id, "name": saved.name}
         if owner.template_link != link:
             owner.template_link = link
@@ -382,13 +461,20 @@ class ViewTemplateCoordinator(QObject):
             return
         w = self.window
         library = self._library()
+        state = w._snapshot_focused_view_readonly()
+
+        def capture(template):
+            return self._capture(owner, state, template)[0]
+
         dialog = ViewTemplateManagerDialog(
-            *library, w._snapshot_focused_view_readonly(), w.files, w,
+            *library, state, w.files, w,
+            previews={t.id: self.previews.get(t.id) for t in library[0]},
+            capture_preview=capture, id_factory=self.store.new_draft_id,
             selected_id=(owner.template_link or {}).get("id"),
             load_warning=self.store.load_warning or self.store.read_only_reason,
         )
 
-        def save_drafts(drafts, default_id):
+        def save_drafts(drafts, default_id, previews):
             if self._library() != library:
                 dialog.set_error("模板库已变化，请重新打开管理窗口")
                 return
@@ -397,6 +483,9 @@ class ViewTemplateCoordinator(QObject):
             except (ValueError, OSError) as exc:
                 dialog.set_error(str(exc))
                 return
+            for template_id, preview in previews.items():
+                self._write_preview(template_id, preview)
+            self.previews.prune(t.id for t in drafts)
             self.schedule_refresh()
             dialog.mark_saved()
             dialog.accept()

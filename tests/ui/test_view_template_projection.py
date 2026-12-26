@@ -143,6 +143,7 @@ def test_effective_x_title_filter_and_layout_are_compared_by_semantics():
     result.axis_opts["x_axis"]["label"] = ""
     assert compare(result, projection) == TemplateStatus()
     result.axis_opts["x_axis"]["label"] = "转速"
+    assert [d.field for d in compare(result, projection).differences] == ["x"]
     result.axis_opts.pop("channel_axis_groups")
     result.time_filter["show_original"] = False
     result.ylims[key("a", "[测试] Torque")] = (1, 2)
@@ -260,18 +261,47 @@ def test_shared_range_updates_sibling_without_explicit_limit_to_prevent_union_dr
     assert set(result.ylims.values()) == {(-10.0, 2.0)}
 
 
+def test_partial_same_name_checks_ignore_only_unselected_copies():
+    files = {fid: Source("Torque", "Angle", "Speed") for fid in ("a", "b")}
+    projection = project_template(sample(), list(files), files)
+    state = apply_projection(ViewState("A", "", list(files)), projection)
+    state.checked = [("a", "Torque"), ("a", "Angle")]
+    state.ylims[key("b", "[测试] Torque")] = (-100., 100.)
+    state.axis_opts["x_axis"] = CustomXAxisSpec(
+        mode=CHANNEL_MODE, resolver=EXACT_SOURCE, channel="Speed", source_fid="a",
+    ).to_axis_opts()
+    assert compare(state, projection) == TemplateStatus()
+    state.checked.append(("b", "Torque"))
+    assert [d.field for d in compare(state, projection).differences] == ["x", "y"]
+    state.axis_opts.pop("channel_axis_groups")
+    assert [d.field for d in compare(state, projection).differences] == ["x", "layout", "y"]
+
+
+def test_partial_same_name_checks_preserve_missing_and_unchecked_channels():
+    files = {"a": Source("Torque", "Angle", "Speed"), "b": Source("Torque", "Speed")}
+    projection = project_template(sample(), list(files), files)
+    state = apply_projection(ViewState("A", "", list(files)), projection)
+    state.checked = [("a", "Torque"), ("a", "Angle")]
+    status = compare(state, projection)
+    assert status == TemplateStatus((MissingChannel("b", "Angle", "deg"),))
+    state.checked.pop()
+    channels, layout = compare(state, projection).differences
+    assert channels.removed == ("Angle",) and not channels.added
+    assert layout.summary == "Angle 未加入共轴组"
+
+
 def test_user_facing_diff_disambiguates_files_without_exposing_fids():
-    source = Source("Torque", "Angle", "Speed")
+    source = Source("Torque", "Angle", "Speed", "Extra")
     source.filename = "drive.mf4"
-    reference = Source("Torque", "Speed")
+    reference = Source("Torque", "Speed", "Extra")
     reference.filename = "reference.mf4"
     files = {"internal": source, "second": reference}
-    state = ViewState("A", "", list(files), [("second", "Torque")])
+    state = ViewState("A", "", list(files), [("second", "Torque"), ("internal", "Extra"), ("second", "Extra")])
     status = compare(state, project_template(sample(), list(files), files))
     channels = next(row for row in status.differences if row.label == "通道")
-    assert "drive.mf4" in channels.expected
-    assert "internal" not in channels.expected
-    assert channels.summary == "少了 drive.mf4 / Torque、Angle"
+    assert channels.removed == ("Angle",)
+    assert channels.added == ("Extra（drive.mf4）", "Extra（reference.mf4）")
+    assert channels.summary == "少了 Angle，多了 drive.mf4 / Extra、reference.mf4 / Extra"
 
 
 def test_first_enable_only_captures_requested_field_retaining_draft_membership():
@@ -331,6 +361,36 @@ def test_filter_only_reports_active_parameters(kind):
     assert all(word in diff.summary for word in ("阶数", "原始", "滤波后"))
 
 
+@pytest.mark.parametrize(("setting", "value", "change"), [
+    ("order", 2, ("阶数", "4", "2")),
+    ("show_original", False, ("原始曲线", "显示", "隐藏")),
+    ("show_filtered", False, ("滤波后曲线", "显示", "隐藏")),
+    ("kind", "high", ("类型", "低通", "高通")),
+    ("enabled", False, ("滤波", "启用", "关闭")),
+    ("cutoff", 25., ("截止频率", "100 Hz", "25 Hz")),
+])
+def test_filter_diff_lists_only_changed_fields(setting, value, change):
+    files = {"a": Source("Torque", "Angle", "Speed")}
+    projection = project_template(sample(), ["a"], files)
+    state = apply_projection(ViewState("A", "", ["a"]), projection)
+    target = state.time_filter
+    if setting in target["spec"]:
+        target = target["spec"]
+    target[setting] = value
+    diff, = compare(state, projection).differences
+    assert diff.field == "filter" and diff.changes == (change,)
+
+
+def test_filter_switch_to_band_only_lists_new_active_frequencies():
+    files = {"a": Source("Torque", "Angle", "Speed")}
+    projection = project_template(sample(), ["a"], files)
+    state = apply_projection(ViewState("A", "", ["a"]), projection)
+    state.time_filter["spec"]["kind"] = "band"
+    diff, = compare(state, projection).differences
+    assert diff.changes == (("类型", "低通", "带通"), ("下限", "", "100 Hz"), ("上限", "", "2000 Hz"))
+    assert diff.summary == "类型 低通 → 带通，下限 100 Hz，上限 2000 Hz"
+
+
 def test_diff_only_describes_changed_keys_and_shared_axes():
     files = {"a": Source("Torque", "Angle", "Speed", "Other")}
     files["a"].filename = "run.mf4"
@@ -339,6 +399,8 @@ def test_diff_only_describes_changed_keys_and_shared_axes():
     state.checked = [("a", "Torque"), ("a", "Other")]
     state.axis_opts["channel_axis_groups"] = {key(*pair): "g" for pair in state.checked}
     channels, layout = compare(state, projection).differences
+    assert channels.field == "channels" and layout.field == "layout"
+    assert channels.removed == ("Angle",) and channels.added == ("Other",)
     assert "少了 Angle" in channels.summary and "多了 Other" in channels.summary
     assert "Torque" not in channels.summary and "run.mf4" not in channels.summary
     assert all(name in layout.summary for name in ("共轴", "Torque", "Angle", "Other"))
@@ -422,3 +484,41 @@ def test_replacement_without_bounds_keeps_zoom_on_existing_shared_axis():
     state.ylims = {key("f", "[测试] Torque"): (-3., 1.)}
     result = apply_replacement(state, projection, [("f", "A")])
     assert result.ylims[key("f", "[测试] Torque")] == (-3., 1.)
+
+def test_range_diff_names_curve_and_uses_four_significant_digits():
+    files = {"a": Source("Torque", "Angle", "Speed")}
+    projection = project_template(sample(), ["a"], files)
+    state = apply_projection(ViewState("A", "", ["a"]), projection)
+    state.ylims[key("a", "[测试] Torque")] = (-1.234567, 2.345678)
+    diff, = compare(state, projection).differences
+    assert diff.label == "纵轴范围" and "Torque" in diff.summary
+    assert "-1.235 ~ 2.346" in diff.summary
+
+
+@pytest.mark.parametrize("count", (3, 4))
+def test_range_diff_lists_distinct_axes_once_despite_filter_companions(count):
+    names = ("Torque", "Angle", "Force", "Current")[:count]
+    files = {"a": Source(*names, "Speed")}
+    template = replace(
+        sample(), channels=tuple(TemplateChannel(n, y=(-10., 5.)) for n in names),
+        layout=TemplateLayout("overlay"),
+    )
+    projection = project_template(template, ["a"], files)
+    state = apply_projection(ViewState("A", "", ["a"]), projection)
+    assert len(state.ylims) == 2 * count
+    state.ylims = dict.fromkeys(state.ylims, (-3., 7.))
+    diff, = compare(state, projection).differences
+    assert diff.field == "y"
+    assert diff.changes == tuple((name, "-10 ~ 5", "-3 ~ 7") for name in names)
+    assert all(name in diff.summary for name in names[:3])
+    if count > 3:
+        assert "Current" not in diff.summary and "等 4 个" in diff.summary
+
+
+def test_range_diff_groups_channels_on_same_axis():
+    files = {"a": Source("Torque", "Angle", "Speed")}
+    projection = project_template(sample(), ["a"], files)
+    state = apply_projection(ViewState("A", "", ["a"]), projection)
+    state.ylims = dict.fromkeys(state.ylims, (-3., 7.))
+    diff, = compare(state, projection).differences
+    assert diff.changes == (("Torque、Angle", "-10 ~ 5", "-3 ~ 7"),)

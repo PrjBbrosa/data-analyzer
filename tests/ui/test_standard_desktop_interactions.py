@@ -303,13 +303,9 @@ def test_chart_options_return_activates_ok_not_color_picker(qapp, qtbot, monkeyp
 
 def test_view_template_search_return_never_activates_import(qapp, qtbot, monkeypatch):
     """SDI-A01: Channel Config search Return stays in search; it must not import."""
-    from tests.ui.test_view_template_manager import _config, _dialog
+    from tests.ui.test_view_template_manager import _action, _dialog, _searchable_configs
 
-    dialog = _dialog(
-        qtbot,
-        [_config("drive", "动力分析", ("EPS_CRC", "Torque"))],
-        "drive",
-    )
+    dialog = _dialog(qtbot, _searchable_configs(), "drive")
     qtbot.waitExposed(dialog)
     qapp.processEvents()
 
@@ -318,7 +314,7 @@ def test_view_template_search_return_never_activates_import(qapp, qtbot, monkeyp
 
     import_spy = QSignalSpy(dialog.btn_import.clicked)
     save_spy = QSignalSpy(dialog.btn_save.clicked)
-    dialog.btn_copy.click()
+    _action(dialog, "复制")
     qapp.processEvents()
     assert dialog.is_dirty() and dialog.btn_save.isEnabled()
 
@@ -1711,12 +1707,10 @@ def test_file_and_config_focus_share_mutation_owner_sdi_a13(qapp, qtbot):
     config_row = dialog.config_row_widget("drive")
     assert table.focusPolicy() & Qt.TabFocus
     assert config_row.focusPolicy() & Qt.TabFocus
-    table.setCurrentCell(0, 1)
+    table.setCurrentCell(0, 0)
     table.setFocus(Qt.TabFocusReason)
     qapp.processEvents()
-    qtbot.keyClick(table, Qt.Key_Space)
-    qapp.processEvents()
-    assert dialog._chosen_channels == {"EPS_CRC"}
+    assert table.hasFocus()
     assert dialog.drafts[0].channels == original.channels
     qtbot.keyClick(table, Qt.Key_Delete)
     qapp.processEvents()

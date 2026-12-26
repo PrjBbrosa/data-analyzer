@@ -45,8 +45,7 @@ _EXPECTED_CALL_SITE_ROLES = {
     ),
     "mf4_analyzer/ui/widgets/view_template_manager.py": (
         ("self.btn_update", "quiet"),
-        ("self.btn_delete_config", "danger"),
-        ("self.btn_remove_channels", "danger"),
+        ("self.btn_save", "primary"),
         ("discard", "danger"),
     ),
     "mf4_analyzer/ui/dialogs/channel_editor.py": (

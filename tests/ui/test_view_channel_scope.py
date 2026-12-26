@@ -523,7 +523,7 @@ def test_template_menu_selection_does_not_change_checked_or_replot(
     monkeypatch.setattr(window, "_replot_canvas_for_view", lambda *a, **k: replots.append(a))
     window._view_templates.show_menu()
     menu = window.findChild(ViewTemplateMenu)
-    menu.rows.setCurrentRow(0)
+    menu.rows.setCurrentIndex(menu.rows.model().index(0, 0))
     menu.close()
     assert _checked_pairs(window) == before
     assert replots == []
@@ -691,10 +691,10 @@ def test_manager_drafts_do_not_mutate_store_until_one_save(qtbot, qapp, monkeypa
 
     def edit(dialog):
         changed = replace(template, name="动力分析")
-        dialog.save_requested.emit([replace(changed, channels=())], None)
+        dialog.save_requested.emit([replace(changed, channels=())], None, {})
         assert c.store.get(template.id).name == "动力"
         assert not dialog.result()
-        dialog.save_requested.emit([changed], None)
+        dialog.save_requested.emit([changed], None, {})
         return dialog.result()
 
     monkeypatch.setattr(ViewTemplateManagerDialog, "exec_", edit)

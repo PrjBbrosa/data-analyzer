@@ -283,7 +283,6 @@ def test_undo_rejects_reused_view_id_and_later_notes(host):
 def test_upgrading_legacy_template_through_manager_survives_reopen(host, tmp_path, monkeypatch):
     import json
     from PyQt5.QtCore import QSettings
-    from PyQt5.QtWidgets import QLabel
     from mf4_analyzer.ui.view_template_store import ViewTemplateStore
     from mf4_analyzer.ui.widgets.view_template_manager import ViewTemplateManagerDialog
 
@@ -301,7 +300,7 @@ def test_upgrading_legacy_template_through_manager_survives_reopen(host, tmp_pat
     before = state.to_dict()
 
     def edit(dialog):
-        subtitle = dialog.findChild(QLabel, "viewTemplateHtmlSubtitle")
+        subtitle = dialog.load_warning
         assert c.store.load_warning and c.store.load_warning in subtitle.text()
         for key in ("x", "filter", "layout", "y"):
             dialog.checks[key].click()
@@ -322,3 +321,129 @@ def test_upgrading_legacy_template_through_manager_survives_reopen(host, tmp_pat
     assert reopened.load_warning == c.store.load_warning
     assert settings.value(ViewTemplateStore.LEGACY_KEY) == original
     assert state.to_dict() == before
+
+
+def test_preview_fill_only_improves_coverage_and_update_undo_restores(host, qapp):
+    w, c, state = host
+    template = c.store.get("a")
+    assert c.apply("a")
+    qapp.processEvents()
+    original = c.previews.get("a")
+    assert original.x == ("channel", "torque")
+    assert [curve.name for curve in original.curves] == ["speed"]
+    assert c.store.get("a") == template
+    assert c.undo()
+    assert c.apply("a")
+    qapp.processEvents()
+    assert c.previews.get("a") == original
+    w.navigator.set_checked_channels([(_fid(w), "torque")])
+    w.navigator.channels_changed.emit()
+    qapp.processEvents()
+    assert c.update()
+    assert c.previews.get("a").curves[0].name == "torque"
+    assert c.undo()
+    # Undo of a library edit retains the store’s normal write timestamp.
+    assert replace(c.store.get("a"), updated_at=template.updated_at) == template
+    assert c.previews.get("a") == original
+
+
+def test_partial_preview_gains_a_curve_on_replacement(host, qapp):
+    w, c, _ = host
+    template = replace(c.store.get("a"), channels=(TemplateChannel("speed"), TemplateChannel("T")))
+    assert c.commit([template], None) and c.apply("a")
+    qapp.processEvents()
+    assert len(c.previews.get("a").curves) == 1
+    missing, = c._projection(template, w.view_manager.get(0)).missing
+    assert c.replace_missing(missing, "torque")
+    qapp.processEvents()
+    assert [curve.name for curve in c.previews.get("a").curves] == ["speed", "T"]
+    assert c.undo()
+
+
+def test_missing_status_can_fill_available_curve_with_a_layout_difference(host, qapp):
+    w, c, state = host
+    template = replace(c.store.get("a"), channels=(TemplateChannel("speed"), TemplateChannel("T")))
+    assert c.commit([template], None) and c.apply("a")
+    qapp.processEvents()
+    c.previews.remove("a")
+    state.plot_mode = "subplot"
+    status = compare(state, c._projection(template, state))
+    assert status.missing and status.differences
+    c.refresh()
+    assert [curve.name for curve in c.previews.get("a").curves] == ["speed"]
+
+
+def test_partial_preview_waits_for_filtered_redraw(host, qapp):
+    w, c, state = host
+    template = c.store.get("a")
+    template = replace(
+        template, channels=(TemplateChannel("speed"), TemplateChannel("T")),
+        filter=dict(template.filter, show_original=False),
+    )
+    assert c.commit([template], None) and c.apply("a")
+    qapp.processEvents()
+    filtered = c.previews.get("a")
+    assert filtered and w.canvas_time._companion_source
+    c.previews.remove("a")
+
+    panel = w.inspector.filter_panel
+    panel.set_enabled(False)
+    w.inspector.time_ctx.btn_plot.click()
+    qapp.processEvents()
+    status = compare(state, c._projection(template, state))
+    assert status.missing and not w.canvas_time._companion_source
+    raw, _ = c._capture(state, state, template)
+    assert raw.curves[0].points != filtered.curves[0].points
+    c.refresh()
+    assert c.previews.get("a") is None
+    assert [d.field for d in status.differences] == ["filter"]
+    panel.set_enabled(True)
+    qapp.processEvents()
+    assert not compare(state, c._projection(template, state)).differences
+    assert c.previews.get("a") is None  # The canvas is still showing the original.
+    w.inspector.time_ctx.btn_plot.click()
+    qapp.processEvents()
+    assert c.previews.get("a") == filtered
+
+
+def test_partial_preview_requires_matching_y_limits(host, qapp):
+    w, c, state = host
+    template = replace(
+        c.store.get("a"), keep=KeepFlags(y=True),
+        channels=(TemplateChannel("speed", y=(-1200., 1200.)), TemplateChannel("T")),
+    )
+    assert c.commit([template], None) and c.apply("a")
+    qapp.processEvents()
+    c.previews.remove("a")
+    w.canvas_time.axes_list[0].set_ylim(-300., 300.)
+    w.canvas_time.visible_range_changed.emit()
+    qapp.processEvents()
+    status = compare(state, c._projection(template, state))
+    assert status.missing and status.differences
+    assert c.previews.get("a") is None
+    assert [d.field for d in status.differences] == ["y"]
+    assert c.restore()
+    qapp.processEvents()
+    assert c.previews.get("a")
+
+
+def test_preview_write_failure_does_not_fail_save(host, monkeypatch, caplog):
+    from mf4_analyzer.ui.widgets.view_template_dialogs import ViewTemplateSaveDialog
+
+    w, c, state = host
+    messages = []
+    monkeypatch.setattr(w, "toast", lambda text, kind: messages.append(kind))
+
+    def fail(*args):
+        raise OSError("preview write failed")
+
+    def accept(dialog):
+        dialog.name_edit.setText("new")
+        return True
+
+    monkeypatch.setattr(c.previews, "put", fail)
+    monkeypatch.setattr(ViewTemplateSaveDialog, "exec_", accept)
+    assert c.save()
+    assert c.store.get(state.template_link["id"]).name == "new"
+    assert messages == ["success"]
+    assert "preview write failed" in caplog.text

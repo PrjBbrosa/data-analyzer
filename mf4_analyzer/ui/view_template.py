@@ -81,6 +81,10 @@ class TemplateDifference:
     expected: str
     actual: str
     summary: str = ""
+    removed: tuple[str, ...] = ()
+    added: tuple[str, ...] = ()
+    field: str = ""
+    changes: tuple[tuple[str, str, str], ...] = ()
 
 
 @dataclass(frozen=True)
@@ -264,6 +268,16 @@ def can_capture_x(state, files) -> bool:
             or len(physical_groups(state.attached_file_ids, files)) == 1)
 
 
+def preview_keys(state: ViewState, template: ViewTemplate, files) -> dict[str, list[ChannelKey]]:
+    """Template order outside, checked-source preference inside each primary name."""
+    primary = {name: row.name for row in template.channels for name in (row.name, *row.also)}
+    keys = {row.name: [] for row in template.channels}
+    for fid, name in state.checked:
+        if fid in files and name in primary:
+            keys[primary[name]].append((fid, files[fid].get_prefixed_channel(name)))
+    return keys
+
+
 def _y_keys(fid, prefixed, settings):
     yield _encode_channel_key((fid, prefixed))
     if settings["enabled"] and settings["show_filtered"]:
@@ -274,6 +288,11 @@ def _y_keys(fid, prefixed, settings):
 
 
 def _ranges(projection, groups, settings):
+    for _, encoded, bounds in _named_ranges(projection, groups, settings):
+        yield encoded, bounds
+
+
+def _named_ranges(projection, groups, settings):
     # One handle per group: the canvas restores the finite union, then
     # records that same range for each member and its filtered companion.
     shared = {}
@@ -288,7 +307,7 @@ def _ranges(projection, groups, settings):
         if bounds is None:
             continue
         for encoded in _y_keys(key[0], prefix, settings):
-            yield encoded, bounds
+            yield key, encoded, bounds
 
 
 def apply_replacement(state: ViewState, projection: TemplateProjection, keys) -> ViewState:
@@ -388,27 +407,31 @@ def _filter_label(value):
 
 def _filter_changes(expected, current):
     if expected["enabled"] != current["enabled"]:
-        return "已关闭滤波" if not current["enabled"] else f"已启用{_filter_label(current)}"
+        if current["enabled"]:
+            return (("滤波", "关闭", "启用"),), f"已启用{_filter_label(current)}"
+        return (("滤波", "启用", "关闭"),), "已关闭滤波"
     if not expected["enabled"]:
-        return ""
+        return (), ""
     old, new = expected["spec"], current["spec"]
     changes = []
     if old["kind"] != new["kind"]:
-        changes.append(f"类型 {_FILTER_LABELS[old['kind']]} → {_FILTER_LABELS[new['kind']]}")
+        changes.append(("类型", _FILTER_LABELS[old["kind"]], _FILTER_LABELS[new["kind"]]))
     if old["order"] != new["order"]:
-        changes.append(f"阶数 {old['order']} → {new['order']}")
+        changes.append(("阶数", str(old["order"]), str(new["order"])))
     old_band = old["kind"] in ("band", "bandstop")
     new_band = new["kind"] in ("band", "bandstop")
     active = (("cutoff_lo", "下限"), ("cutoff_hi", "上限")) if new_band else (("cutoff", "截止频率"),)
     for key, label in active:
-        if old_band != new_band:
-            changes.append(f"{label} {_frequency(new[key])} Hz")
-        elif old[key] != new[key]:
-            changes.append(f"{label} {_frequency(old[key])} Hz → {_frequency(new[key])} Hz")
+        if old_band != new_band or old[key] != new[key]:
+            before = "" if old_band != new_band else f"{_frequency(old[key])} Hz"
+            changes.append((label, before, f"{_frequency(new[key])} Hz"))
+    parts = [f"{name} {a} → {b}" if a else f"{name} {b}" for name, a, b in changes]
     for key, label in (("show_original", "原始曲线"), ("show_filtered", "滤波后曲线")):
         if expected[key] != current[key]:
-            changes.append(("显示" if current[key] else "隐藏") + label)
-    return "，".join(changes)
+            shown = "显示" if current[key] else "隐藏"
+            changes.append((label, "显示" if expected[key] else "隐藏", shown))
+            parts.append(shown + label)
+    return tuple(changes), "，".join(parts)
 
 
 def _layout_label(mode, groups):
@@ -434,20 +457,24 @@ def describe(template: ViewTemplate) -> dict[str, str]:
     }
 
 
-def summary(template: ViewTemplate) -> str:
+def settings_summary(template: ViewTemplate) -> str:
     values = describe(template)
-    parts = [f"{len(template.channels)} 个通道"]
-    if template.keep.x:
-        parts.append("横轴 " + values["x"])
+    parts = []
+    if template.keep.x and template.x:
+        parts.append(template.x.name or "时间")
     if template.keep.filter:
         parts.append(values["filter"].split(" · ")[0])
     if template.keep.layout:
         parts.append(values["layout"].split(" · ")[0])
     if template.keep.y:
         parts.append("纵轴范围")
-    if len(parts) == 1:
+    if not parts:
         parts.append("只管通道")
     return " · ".join(parts)
+
+
+def summary(template: ViewTemplate) -> str:
+    return f"{len(template.channels)} 个通道 · {settings_summary(template)}"
 
 
 def _clusters(groups, keys):
@@ -460,7 +487,20 @@ def _clusters(groups, keys):
 
 
 def compare(state: ViewState, projection: TemplateProjection) -> TemplateStatus:
-    wanted_keys, actual_keys = set(projection.matched), set(state.checked)
+    actual_keys = set(state.checked)
+    wanted_keys = set(projection.matched)
+    # Templates record names, not which files are checked. Only an actual
+    # match can cover other copies of that name. Keep the full projection
+    # intact for applying the template and for per-file missing reports.
+    selected_names = {name for _, name in wanted_keys & actual_keys}
+    ignored = {key for key in wanted_keys - actual_keys if key[1] in selected_names}
+    if ignored:
+        wanted_keys -= ignored
+        projection = replace(
+            projection,
+            matched=tuple(key for key in projection.matched if key not in ignored),
+            ranges={key: value for key, value in projection.ranges.items() if key not in ignored},
+        )
     keys = wanted_keys | actual_keys
     sources = defaultdict(set)
     for fid, name in keys:
@@ -472,6 +512,12 @@ def compare(state: ViewState, projection: TemplateProjection) -> TemplateStatus:
             else name for fid, name in keys
         ) or "无"
 
+    def changed_names(ordered, other):
+        return tuple(
+            f"{name}（{projection.source_labels.get(fid, fid)}）" if len(sources[name]) > 1 else name
+            for fid, name in ordered if (fid, name) not in other
+        )
+
     template = projection.template
     diffs = []
     if actual_keys != wanted_keys:
@@ -482,7 +528,8 @@ def compare(state: ViewState, projection: TemplateProjection) -> TemplateStatus:
             changes.append("多了 " + channel_label(k for k in state.checked if k not in wanted_keys))
         diffs.append(TemplateDifference(
             "通道", channel_label(projection.matched), channel_label(state.checked),
-            "，".join(changes),
+            "，".join(changes), changed_names(projection.matched, actual_keys),
+            changed_names(state.checked, wanted_keys), field="channels",
         ))
     if projection.x is not None:
         wanted, actual = projection.x, _axis(state)
@@ -492,13 +539,18 @@ def compare(state: ViewState, projection: TemplateProjection) -> TemplateStatus:
             if actual.resolver == EXACT_SOURCE:
                 title += "（固定来源）"
             expected_title = _x_label(wanted.channel, wanted.label)
-            diffs.append(TemplateDifference("横坐标", expected_title, title, f"{expected_title} → {title}"))
+            diffs.append(TemplateDifference(
+                "横坐标", expected_title, title, f"{expected_title} → {title}", field="x",
+            ))
     if template.keep.filter:
         expected = normalize_time_filter(template.filter)
         current = normalize_time_filter(state.time_filter)
-        changes = _filter_changes(expected, current)
+        changes, description = _filter_changes(expected, current)
         if changes:
-            diffs.append(TemplateDifference("滤波", _filter_label(expected), _filter_label(current), changes))
+            diffs.append(TemplateDifference(
+                "滤波", _filter_label(expected), _filter_label(current), description,
+                field="filter", changes=changes,
+            ))
     groups = state.axis_opts.get("channel_axis_groups", {})
     if template.keep.layout and template.layout:
         intended = _clusters(projection.groups, projection.matched)
@@ -524,18 +576,35 @@ def compare(state: ViewState, projection: TemplateProjection) -> TemplateStatus:
                 "排布",
                 _layout_label(template.layout.plot_mode, [[channel_label(g)] for g in intended]),
                 _layout_label(state.plot_mode, [[channel_label(g)] for g in current]),
-                "，".join(changes),
+                "，".join(changes), field="layout",
             ))
     # Compare the same expected union as apply_projection, even when the
     # current layout differs. A regroup alone must not invent a Y edit.
     expected_groups = projection.groups if template.keep.layout else groups
-    for key, bounds in _ranges(projection, expected_groups, state.time_filter):
+    changed_axes = defaultdict(list)
+    seen_sources = set()
+    for source, key, bounds in _named_ranges(projection, expected_groups, state.time_filter):
+        if source in seen_sources:
+            continue  # The original and filtered companion share a range.
         actual = state.ylims.get(key)
         if actual is not None and not all(
             isclose(a, b, rel_tol=1e-9, abs_tol=1e-12) for a, b in zip(bounds, actual)
         ):
-            diffs.append(TemplateDifference("纵轴范围", str(bounds), str(actual), f"{bounds} → {actual}"))
-            break
+            seen_sources.add(source)
+            axis = groups.get(_encode_channel_key(source), source)
+            changed_axes[axis, tuple(bounds), tuple(actual)].append(source)
+    if changed_axes:
+        changes = tuple(
+            ("、".join(changed_names(members, ())), f"{lo:.4g} ~ {hi:.4g}", f"{a:.4g} ~ {b:.4g}")
+            for (_, (lo, hi), (a, b)), members in changed_axes.items()
+        )
+        summary = "，".join(f"{name}  {old} → {new}" for name, old, new in changes[:3])
+        if len(changes) > 3:
+            summary += f" 等 {len(changes)} 个"
+        name, old, new = changes[0]
+        diffs.append(TemplateDifference(
+            "纵轴范围", f"{name}  {old}", new, summary, field="y", changes=changes,
+        ))
     return TemplateStatus(projection.missing, tuple(diffs))
 
 

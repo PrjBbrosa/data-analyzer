@@ -40,7 +40,7 @@ DOMAIN_IDS = {
     ),
     "dialogs": re.compile(
         r"ChannelEditorDialog$|DbReferenceDefaultsDialog$|Dbc(?:Choice|Library)|DrawerSurface$|appMessage"
-        r"|viewTemplate(?:Html|ManagerHtml$)|channel(?:Editor|ExportList$|Expr)|dbReferenceDialog|heatmap(?:Selection(?:Action|Context|Dialog|Messages|Note|Table)|Snapshot)"
+        r"|viewTemplate(?:Html|ManagerHtml$|Missing$|Source$)|channel(?:Editor|ExportList$|Expr)|dbReferenceDialog|heatmap(?:Selection(?:Action|Context|Dialog|Messages|Note|Table)|Snapshot)"
         r"|tableLayout"
     ),
     "inspector": re.compile(
@@ -109,10 +109,10 @@ DIALOG_DESCENDANTS = {
         for state in ("", ":hover", ":disabled", '[role="primary"]', '[role="primary"]:hover')
     } | {
         f"QDialog#viewTemplateHtml{dialog}Dialog QPushButton{state}"
-        for dialog in ("Rename", "Import", "Discard") for state in ("", '[role="primary"]')
+        for dialog in ("Import", "Discard") for state in ("", '[role="primary"]')
     } | {
         f"QDialog#viewTemplateHtml{dialog}Dialog {control}{state}"
-        for dialog, control in (("Rename", "QLineEdit"), ("Import", "QComboBox"))
+        for dialog, control in (("Import", "QComboBox"),)
         for state in ("", ":focus")
     }, "test_view_template_manager"),
     "dialogs/channel_editor.qss": ({
@@ -557,7 +557,7 @@ def test_private_combo_shell_and_dynamic_plot_swatch_have_local_owners():
     "#viewTemplateManagerHtml QLineEdit",
     "QDialog#viewTemplateManagerHtml > QToolButton",
     "#viewTemplateManagerHtml>QWidget>QToolButton:hover",
-    "QDialog#viewTemplateManagerHtml QFrame#viewTemplateHtmlHeader QLineEdit",
+    "QDialog#viewTemplateManagerHtml QFrame#viewTemplateHtmlSidebar QLineEdit",
     '#viewTemplateManagerHtml[active="true"] QWidget > QPushButton[role="primary"]',
     "QDialog#viewTemplateManagerHtml QLineEdit#viewTemplateHtmlConfigSearch, "
     "#viewTemplateManagerHtml QLineEdit",

@@ -204,8 +204,9 @@ def test_eight_visible_search_surfaces_render_on_the_base_track(qapp, qtbot):
         navigator = FileNavigator()
         quickref = QuickRefPanel()
         picker = SignalPickerPopup(available_signals=["EPS_CRC"])
-        config = ViewTemplate("drive", "动力分析", (TemplateChannel("Torque"),), CHANNELS_ONLY)
-        manager = ViewTemplateManagerDialog([config], selected_id="drive")
+        channels = tuple(TemplateChannel(f"Torque{i}") for i in range(13))
+        configs = [ViewTemplate(str(i), f"动力分析 {i}", channels, CHANNELS_ONLY) for i in range(6)]
+        manager = ViewTemplateManagerDialog(configs, selected_id="0")
         left_pane = LeftPane()
         history = HistoryTab(resolve_async=False)
 

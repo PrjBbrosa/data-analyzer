@@ -1,50 +1,16 @@
-
-/* View template manager: the approved HTML prototype is the
- * geometry and interaction reference. Keep this at the end so shared compact
- * defaults cannot inflate its 36px controls. */
 QDialog#viewTemplateManagerHtml {
     background-color: {{SURFACE_PANEL_BG}};
-    border: 1px solid {{DIALOG_CHANNEL_CONFIG_DIALOG_EDGE}};
-    border-radius: 12px;
-}
-QFrame#viewTemplateHtmlHeader {
-    background-color: {{SURFACE_PANEL_BG}};
     border: none;
-    border-bottom: 1px solid {{DIALOG_CHANNEL_CONFIG_HEADER_EDGE_BOTTOM}};
+    border-radius: 0;
 }
-QLabel#viewTemplateHtmlTitle { color: {{DIALOG_CHANNEL_CONFIG_TITLE_TEXT}}; font-size: 21px; font-weight: 700; }
-QLabel#viewTemplateHtmlSubtitle { color: {{DIALOG_CHANNEL_CONFIG_SUBTITLE_TEXT}}; font-size: 12px; }
-QLabel#viewTemplateHtmlSubtitle[warning="true"] { color: {{DIALOG_CHANNEL_CONFIG_MISSING_CHIP_TEXT}}; }
-QLabel#viewTemplateHtmlSummaryToken {
-    padding: 5px 9px;
-    border: 1px solid {{DIALOG_CHANNEL_CONFIG_SUMMARY_TOKEN_EDGE}};
-    border-radius: 9px;
-    background-color: {{DIALOG_CHANNEL_CONFIG_SUMMARY_TOKEN_BG}};
-    color: {{DIALOG_CHANNEL_CONFIG_SUMMARY_TOKEN_TEXT}};
-    font-size: 11px;
-    font-weight: 600;
+QFrame#viewTemplateHtmlFooter {
+    border: none;
+    border-top: 1px solid {{SURFACE_STRONG_HAIRLINE}};
 }
-QWidget#viewTemplateHtmlWorkspace { background-color: {{SURFACE_PANEL_BG}}; }
 QFrame#viewTemplateHtmlSidebar {
     background-color: {{DIALOG_CHANNEL_CONFIG_SIDEBAR_BG}};
     border: none;
     border-right: 1px solid {{DIALOG_CHANNEL_CONFIG_SIDEBAR_EDGE_RIGHT}};
-}
-QFrame#viewTemplateHtmlSideTools {
-    background-color: {{DIALOG_CHANNEL_CONFIG_SIDE_TOOLS_BG}};
-    border: none;
-    border-bottom: 1px solid {{DIALOG_CHANNEL_CONFIG_SIDE_TOOLS_EDGE_BOTTOM}};
-}
-QLabel#viewTemplateHtmlSideTitle { color: {{DIALOG_CHANNEL_CONFIG_SIDE_TITLE_TEXT}}; font-size: 13px; font-weight: 700; }
-QLabel#viewTemplateHtmlCountPill {
-    min-width: 17px;
-    padding: 2px 5px;
-    border-radius: 8px;
-    background-color: {{DIALOG_CHANNEL_CONFIG_COUNT_PILL_BG}};
-    color: {{DIALOG_CHANNEL_CONFIG_COUNT_PILL_TEXT}};
-    font-family: "SF Mono", "Menlo", monospace;
-    font-size: 11px;
-    font-weight: 700;
 }
 QLineEdit#viewTemplateHtmlConfigSearch,
 QLineEdit#viewTemplateHtmlChannelSearch {
@@ -62,25 +28,19 @@ QLineEdit#viewTemplateHtmlChannelSearch {
     color: {{DIALOG_CHANNEL_CONFIG_CONFIG_SEARCH_TEXT}};
     font-size: 12px;
 }
-QDialog#viewTemplateHtmlRenameDialog QLineEdit,
 QDialog#viewTemplateHtmlImportDialog QComboBox {
     /* Flat manager chrome: 30px content + 1px borders = base 32px. */
     min-height: {{CONTROL_H_BASE_FLAT_CONTENT}};
     padding: 0 10px;
     border: 1px solid {{DIALOG_CHANNEL_CONFIG_RENAME_DIALOG_LINE_EDIT_EDGE}};
-    border-radius: 8px;
+    border-radius: 7px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{DIALOG_CHANNEL_CONFIG_RENAME_DIALOG_LINE_EDIT_TEXT}};
     font-size: 12px;
 }
 QLineEdit#viewTemplateHtmlConfigSearch:focus,
 QLineEdit#viewTemplateHtmlChannelSearch:focus,
-QDialog#viewTemplateHtmlRenameDialog QLineEdit:focus,
 QDialog#viewTemplateHtmlImportDialog QComboBox:focus { border-color: {{DIALOG_CHANNEL_CONFIG_CONFIG_SEARCH_EDGE_FOCUS}}; }
-/* The base-track field family above is otherwise 8px, but a combo is a combo:
- * it rejoins the app-wide 7px so every dropdown matches. Keeps the height and
- * padding of its neighbours; only the corner defers to the combo family. */
-QDialog#viewTemplateHtmlImportDialog QComboBox { border-radius: 7px; }
 QScrollArea#viewTemplateHtmlConfigScroll { border: none; background-color: {{DIALOG_CHANNEL_CONFIG_CONFIG_SCROLL_BG}}; }
 QWidget#viewTemplateHtmlConfigList { background-color: {{DIALOG_CHANNEL_CONFIG_CONFIG_LIST_BG}}; }
 QWidget#viewTemplateHtmlConfigCopy { background-color: transparent; }
@@ -96,75 +56,10 @@ QFrame#viewTemplateHtmlConfigRow[active="true"]:focus {
 }
 QFrame#viewTemplateHtmlConfigRow[active="true"] {
     border-color: {{DIALOG_CHANNEL_CONFIG_CONFIG_ROW_ACTIVE_EDGE}};
-    border-left: 3px solid {{DIALOG_CHANNEL_CONFIG_CONFIG_ROW_ACTIVE_EDGE_LEFT}};
     background-color: {{DIALOG_CHANNEL_CONFIG_CONFIG_ROW_ACTIVE_BG}};
 }
 QLabel#viewTemplateHtmlConfigName { color: {{DIALOG_CHANNEL_CONFIG_CONFIG_NAME_TEXT}}; font-size: 12px; font-weight: 700; }
-QLabel#viewTemplateHtmlConfigMeta { color: {{DIALOG_CHANNEL_CONFIG_CONFIG_META_TEXT}}; font-size: 10px; }
-QLabel#viewTemplateHtmlConfigCount {
-    color: {{DIALOG_CHANNEL_CONFIG_CONFIG_COUNT_TEXT}};
-    font-family: "SF Mono", "Menlo", monospace;
-    font-size: 10px;
-    font-weight: 700;
-}
-QFrame#viewTemplateHtmlSideFooter {
-    border: none;
-    border-top: 1px solid {{DIALOG_CHANNEL_CONFIG_SIDE_FOOTER_EDGE_TOP}};
-    background-color: {{DIALOG_CHANNEL_CONFIG_SIDE_FOOTER_BG}};
-}
-
-QFrame#viewTemplateHtmlDetail { background-color: {{SURFACE_PANEL_BG}}; border: none; }
-QFrame#viewTemplateHtmlDetailHead {
-    border: none;
-    border-bottom: 1px solid {{DIALOG_CHANNEL_CONFIG_DETAIL_HEAD_EDGE_BOTTOM}};
-    background-color: {{SURFACE_PANEL_BG}};
-}
-QLabel#viewTemplateHtmlDetailTitle { color: {{DIALOG_CHANNEL_CONFIG_DETAIL_TITLE_TEXT}}; font-size: 18px; font-weight: 700; }
-QLabel#viewTemplateHtmlDetailMeta { color: {{DIALOG_CHANNEL_CONFIG_DETAIL_META_TEXT}}; font-size: 11px; }
-QLabel#viewTemplateHtmlDirtyDot { border: none; border-radius: 3px; background-color: {{DIALOG_CHANNEL_CONFIG_DIRTY_DOT_BG}}; }
-QFrame#viewTemplateHtmlPreview {
-    border: none;
-    border-bottom: 1px solid {{DIALOG_CHANNEL_CONFIG_PREVIEW_EDGE_BOTTOM}};
-    background-color: {{SURFACE_RAISED_TINT}};
-}
-QLabel#viewTemplateHtmlPreviewLabel { color: {{DIALOG_CHANNEL_CONFIG_PREVIEW_LABEL_TEXT}}; font-size: 11px; font-weight: 700; }
-QLabel#viewTemplateHtmlMatchChip,
-QLabel#viewTemplateHtmlMissingChip {
-    padding: 0 9px;
-    border: 1px solid {{DIALOG_CHANNEL_CONFIG_MATCH_CHIP_EDGE}};
-    border-radius: 14px;
-    background-color: {{DIALOG_CHANNEL_CONFIG_MATCH_CHIP_BG}};
-    color: {{DIALOG_CHANNEL_CONFIG_MATCH_CHIP_TEXT}};
-    font-size: 10px;
-    font-weight: 700;
-}
-QLabel#viewTemplateHtmlMatchChip[differs="true"] {
-    border-color: {{CONTROL_ACCENT_LINE_SOFT}};
-    background-color: {{CONTROL_ACCENT_WASH}};
-    color: {{CONTROL_ACCENT_INK}};
-}
-QLabel#viewTemplateHtmlMissingChip {
-    border-color: {{DIALOG_CHANNEL_CONFIG_MISSING_CHIP_EDGE}};
-    background-color: {{DIALOG_CHANNEL_CONFIG_MISSING_CHIP_BG}};
-    color: {{DIALOG_CHANNEL_CONFIG_MISSING_CHIP_TEXT}};
-}
-QFrame#viewTemplateHtmlChannelTools {
-    border: none;
-    border-bottom: 1px solid {{DIALOG_CHANNEL_CONFIG_CHANNEL_TOOLS_EDGE_BOTTOM}};
-    background-color: {{SURFACE_PANEL_BG}};
-}
-QFrame#viewTemplateHtmlChannelArea { background-color: {{SURFACE_PANEL_BG}}; border: none; }
-QFrame#viewTemplateHtmlChannelHead {
-    border: none;
-    border-bottom: 1px solid {{DIALOG_CHANNEL_CONFIG_CHANNEL_HEAD_EDGE_BOTTOM}};
-    background-color: {{DIALOG_CHANNEL_CONFIG_CHANNEL_HEAD_BG}};
-}
-QWidget#viewTemplateHtmlCheckHost,
-QWidget#viewTemplateHtmlCheckCell,
-QCheckBox#viewTemplateHtmlCheck {
-    background-color: transparent;
-}
-QLabel#viewTemplateHtmlColumnHead { color: {{DIALOG_CHANNEL_CONFIG_COLUMN_HEAD_TEXT}}; font-size: 10px; font-weight: 700; }
+QLabel#viewTemplateHtmlConfigMeta { color: {{DIALOG_CHANNEL_CONFIG_CONFIG_META_TEXT}}; font-size: 11px; }
 QTableWidget#viewTemplateHtmlChannelTable {
     border: none;
     outline: none;
@@ -181,31 +76,7 @@ QTableWidget#viewTemplateHtmlChannelTable::item:hover { background-color: {{DIAL
 QTableWidget#viewTemplateHtmlChannelTable::item:selected {
     background-color: {{CHANNEL_TABLE_SELECTED_BG}};
 }
-QWidget#viewTemplateHtmlCheckCell[chosen="true"] { background-color: {{CONTROL_ACCENT_WASH}}; }
-QWidget#viewTemplateHtmlRemoveCell[chosen="true"] { background-color: {{CONTROL_ACCENT_WASH}}; }
-QPushButton#viewTemplateHtmlRemoveOne {
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    border-color: transparent;
-    border-radius: 8px;
-    background-color: transparent;
-    color: {{DIALOG_CHANNEL_CONFIG_REMOVE_ONE_TEXT}};
-    font-size: 17px;
-    font-weight: 500;
-}
-QPushButton#viewTemplateHtmlRemoveOne:hover {
-    border-color: {{DIALOG_CHANNEL_CONFIG_REMOVE_ONE_EDGE_HOVER}};
-    background-color: {{DIALOG_CHANNEL_CONFIG_REMOVE_ONE_BG_HOVER}};
-}
 QLabel#viewTemplateHtmlEmpty { padding: 18px; color: {{DIALOG_CHANNEL_CONFIG_EMPTY_TEXT}}; font-size: 12px; }
-QFrame#viewTemplateHtmlDetailFooter {
-    border: none;
-    border-top: 1px solid {{DIALOG_CHANNEL_CONFIG_DETAIL_FOOTER_EDGE_TOP}};
-    background-color: {{SURFACE_PANEL_BG}};
-}
-QLabel#viewTemplateHtmlSaveState { color: {{DIALOG_CHANNEL_CONFIG_SAVE_STATE_TEXT}}; font-size: 11px; }
-
 QDialog#viewTemplateManagerHtml QPushButton,
 QDialog#viewTemplateManagerHtml QToolButton {
     min-width: 0;
@@ -223,12 +94,6 @@ QDialog#viewTemplateManagerHtml QPushButton:hover,
 QDialog#viewTemplateManagerHtml QToolButton:hover {
     border-color: {{DIALOG_CHANNEL_CONFIG_BUTTON_EDGE_HOVER}};
     background-color: {{DIALOG_CHANNEL_CONFIG_BUTTON_BG_HOVER}};
-}
-QDialog#viewTemplateManagerHtml QPushButton:disabled,
-QDialog#viewTemplateManagerHtml QToolButton:disabled {
-    border-color: {{SURFACE_SOFT_DIVIDER}};
-    background-color: {{DIALOG_CHANNEL_CONFIG_BUTTON_BG_DISABLED}};
-    color: {{DIALOG_CHANNEL_CONFIG_BUTTON_TEXT_DISABLED}};
 }
 /* Dialog-wide QToolButton chrome is (1,0,2) and otherwise wins over
  * QToolButton#searchFieldIconButton, turning the magnifier into a white
@@ -263,40 +128,11 @@ QDialog#viewTemplateManagerHtml QToolButton[role="primary"]:hover {
     border-color: {{CONTROL_PRIMARY_CONFIRM_HOVER_BG}};
     background-color: {{CONTROL_PRIMARY_CONFIRM_HOVER_BG}};
 }
-QPushButton#viewTemplateHtmlDeleteConfig,
-QPushButton#viewTemplateHtmlRemoveChannels {
-    border-color: {{DIALOG_CHANNEL_CONFIG_DELETE_CONFIG_EDGE}};
-    background-color: {{SURFACE_PANEL_BG}};
-    color: {{DIALOG_CHANNEL_CONFIG_DELETE_CONFIG_TEXT}};
-}
-QPushButton#viewTemplateHtmlDeleteConfig:hover,
-QPushButton#viewTemplateHtmlRemoveChannels:hover { background-color: {{DIALOG_CHANNEL_CONFIG_DELETE_CONFIG_BG_HOVER}}; }
-QCheckBox#viewTemplateHtmlCheck {
-    spacing: 0;
-    margin: 0;
-    padding: 0;
-    min-width: 20px;
-    min-height: 20px;
-    max-width: 20px;
-    max-height: 20px;
-    background-color: transparent;
-}
-QCheckBox#viewTemplateHtmlCheck::indicator {
-    width: 16px;
-    height: 16px;
-    subcontrol-origin: padding;
-    subcontrol-position: center;
-    border: 1px solid {{DIALOG_CHANNEL_CONFIG_CHECK_INDICATOR_EDGE}};
-    border-radius: 3px;
-    background-color: {{SURFACE_PANEL_BG}};
-}
-QCheckBox#viewTemplateHtmlCheck::indicator:checked {
-    border-color: {{DIALOG_CHANNEL_CONFIG_CHECK_INDICATOR_EDGE_CHECKED}};
-    background-color: {{DIALOG_CHANNEL_CONFIG_CHECK_INDICATOR_BG_CHECKED}};
-    image: url("{{ICON_CHECKBOX_CHECKED}}");
-}
-QCheckBox#viewTemplateHtmlCheck::indicator:focus {
-    border-color: {{CONTROL_ACCENT}};
+QDialog#viewTemplateManagerHtml QPushButton:disabled,
+QDialog#viewTemplateManagerHtml QToolButton:disabled {
+    border-color: {{SURFACE_SOFT_DIVIDER}};
+    background-color: {{DIALOG_CHANNEL_CONFIG_BUTTON_BG_DISABLED}};
+    color: {{DIALOG_CHANNEL_CONFIG_BUTTON_TEXT_DISABLED}};
 }
 QFrame#viewTemplateHtmlToast {
     border: 1px solid {{DIALOG_CHANNEL_CONFIG_TOAST_EDGE}};
@@ -305,7 +141,7 @@ QFrame#viewTemplateHtmlToast {
     color: {{DIALOG_CHANNEL_CONFIG_TOAST_TEXT}};
 }
 QFrame#viewTemplateHtmlToast QLabel { color: {{DIALOG_CHANNEL_CONFIG_TOAST_LABEL_TEXT}}; font-size: 11px; }
-QPushButton#viewTemplateHtmlToastAction {
+QFrame#viewTemplateHtmlToast QPushButton#viewTemplateHtmlToastAction {
     min-width: 0;
     min-height: 0;
     padding: 0 6px;
@@ -314,14 +150,12 @@ QPushButton#viewTemplateHtmlToastAction {
     color: {{DIALOG_CHANNEL_CONFIG_TOAST_ACTION_TEXT}};
     font-size: 11px;
 }
-QDialog#viewTemplateHtmlRenameDialog,
 QDialog#viewTemplateHtmlImportDialog,
 QDialog#viewTemplateHtmlDiscardDialog {
-    border: 1px solid {{DIALOG_CHANNEL_CONFIG_RENAME_DIALOG_EDGE}};
-    border-radius: 12px;
+    border: none;
+    border-radius: 0;
     background-color: {{SURFACE_PANEL_BG}};
 }
-QDialog#viewTemplateHtmlRenameDialog QPushButton,
 QDialog#viewTemplateHtmlImportDialog QPushButton,
 QDialog#viewTemplateHtmlDiscardDialog QPushButton {
     min-height: {{CONTROL_H_BASE_FLAT_CONTENT}};
@@ -333,7 +167,6 @@ QDialog#viewTemplateHtmlDiscardDialog QPushButton {
     font-size: 12px;
     font-weight: 700;
 }
-QDialog#viewTemplateHtmlRenameDialog QPushButton[role="primary"],
 QDialog#viewTemplateHtmlImportDialog QPushButton[role="primary"],
 QDialog#viewTemplateHtmlDiscardDialog QPushButton[role="primary"] {
     border-color: {{CONTROL_PRIMARY_BORDER}};
@@ -374,11 +207,41 @@ QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRemoveOne {
     border-color: transparent;
     border-radius: 8px;
     background-color: transparent;
-    color: {{DIALOG_CHANNEL_CONFIG_REMOVE_ONE_TEXT}};
+    color: {{SURFACE_CAPTION_TEXT}};
     font-size: 17px;
     font-weight: 500;
 }
-QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRemoveOne:hover {
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRemoveOne:hover,
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRemoveOne:focus {
+    color: {{DIALOG_CHANNEL_CONFIG_REMOVE_ONE_TEXT}};
     border-color: {{DIALOG_CHANNEL_CONFIG_REMOVE_ONE_EDGE_HOVER}};
     background-color: {{DIALOG_CHANNEL_CONFIG_REMOVE_ONE_BG_HOVER}};
+}
+QFrame#viewTemplateMissing {
+    background-color: {{SURFACE_WARNING_BG}};
+    border-radius: 8px;
+}
+QLabel#viewTemplateSource {
+    color: {{SURFACE_WARNING_TEXT}};
+    font-size: 12px;
+}
+
+QWidget#viewTemplateHtmlDetail {
+    background-color: {{SURFACE_PANEL_BG}};
+}
+QLineEdit#viewTemplateHtmlName {
+    font-size: 15px;
+    font-weight: 600;
+    padding: 0 7px;
+}
+QLineEdit#viewTemplateHtmlName[invalid="true"] {
+    border-color: {{SURFACE_DANGER_ACTIVE}};
+}
+QLabel#viewTemplateHtmlError {
+    color: {{SURFACE_DANGER_ACTIVE}};
+    padding: 1px 6px;
+}
+QLabel#viewTemplateHtmlFileStatus {
+    color: {{SURFACE_CAPTION_TEXT}};
+    font-size: 12px;
 }

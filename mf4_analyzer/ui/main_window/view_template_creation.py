@@ -189,7 +189,7 @@ class ViewTemplateCreation:
 
         dialog = ViewTemplateMultiDialog(
             self._window, self._coordinator.store.list, template_id,
-            self._window.files, self.plan, self.submit,
+            self._window.files, self.plan, self.submit, previews=self._coordinator.previews.get,
         )
         try:
             return bool(dialog.exec_())

@@ -1,0 +1,365 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TraceLab · View 模板面板</title>
+<style>
+/* 取色自 precision_light / graphite 两套主题；数据为合成 */
+:root{
+  --bg:#f3f5f8;--panel:#fff;--ink:#111827;--sub:#5b6878;--faint:#8492a5;--edge:#cbd5e1;--line:#e8edf3;--hover:#f1f5f9;
+  --wash:#e8f1ff;--acc:#1769e0;--pri:#1769e0;--prih:#135abd;--priink:#fff;--check:#1769e0;--checkink:#fff;
+  --page:#3a6b5c;--pagewash:#e9f1ee;--pageline:#9dbcb1;
+  --warn:#9a4a0b;--warnbg:#fdf3e1;--bad:#c22f2f;--shadow:0 8px 28px rgba(20,35,60,.18);--scrim:rgba(20,30,45,.28);
+  --c0:#1d4ed8;--c1:#d97706;--c2:#0f8a6c;--c3:#7c4fb5;--c4:#b4365e;
+  font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums;color-scheme:light}
+:root[data-theme=dark]{
+  --bg:#26272a;--panel:#2d2e32;--ink:#edebe7;--sub:#b1b0ac;--faint:#8f8e8a;--edge:#505258;--line:#3b3d41;--hover:#36383c;
+  --wash:#33383f;--acc:#8fafd8;--pri:#4f6e96;--prih:#5676a0;--priink:#fff;--check:#a7a59f;--checkink:#232427;
+  --page:#94b7a7;--pagewash:#33403a;--pageline:#5f7d70;
+  --warn:#d6ab66;--warnbg:#3a352b;--bad:#e0948c;--shadow:0 8px 28px rgba(0,0,0,.5);--scrim:rgba(0,0,0,.42);
+  --c0:#8fb3e9;--c1:#e0a45e;--c2:#7cc7a8;--c3:#b9a0ea;--c4:#dd93ab;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;white-space:nowrap}
+button:disabled{cursor:default;opacity:.45}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+.cut{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+
+/* 页头不属于软件 */
+.top{display:flex;gap:8px;align-items:center;flex-wrap:wrap;padding:11px 16px}
+.top>span{color:var(--sub)}
+.top button{border:1px solid var(--edge);background:var(--panel);border-radius:7px;padding:4px 11px}
+.top button:hover{border-color:var(--acc)}
+.top #theme{margin-left:auto}
+
+/* 软件外壳，只做陪衬 */
+.frame{margin:0 16px 16px;overflow-x:auto}
+.app{min-width:1080px;height:min(800px,calc(100vh - 68px));min-height:610px;position:relative;overflow:hidden;display:grid;
+  grid-template-columns:270px minmax(0,1fr) 224px;background:var(--panel);border:1px solid var(--edge);border-radius:10px}
+.left,.right{display:flex;flex-direction:column;min-height:0;padding:10px}
+.left{border-right:1px solid var(--line)}
+.right{border-left:1px solid var(--line);gap:16px}
+.hd{font-weight:600;padding:2px 2px 7px}
+.file{display:flex;justify-content:space-between;width:100%;border:1px solid var(--line);border-radius:7px;padding:6px 10px;margin-bottom:5px;text-align:left}
+.file small{color:var(--sub)}
+.file:hover{border-color:var(--edge)}
+.file.on{border-color:var(--pageline);background:var(--pagewash)}
+.tree{flex:1;overflow:auto;border-top:1px solid var(--line);margin-top:6px;padding:7px 0}
+.tree label{display:flex;align-items:center;gap:8px;padding:3px 6px;border-radius:5px}
+.tree label:hover{background:var(--hover)}
+.tree small{margin-left:auto;color:var(--sub)}
+.mid{display:grid;grid-template-rows:minmax(0,1fr) 44px;min-width:0}
+.plot{padding:10px;min-height:0}
+.plot svg{width:100%;height:100%;display:block}
+.tabs{display:flex;align-items:center;gap:4px;padding:0 10px;border-top:1px solid var(--line);overflow:auto}
+.tabs button{height:28px;padding:0 12px;border-radius:7px;color:var(--sub);border:1px solid transparent}
+.tabs button:hover{background:var(--hover)}
+.tabs .on{background:var(--pagewash);border-color:var(--pageline);color:var(--ink);font-weight:600}
+.pr{display:flex;align-items:center;justify-content:space-between;gap:8px;min-height:32px;color:var(--sub)}
+.pr .seg,.pr .in,.pr .sel{flex:0 0 138px;color:var(--ink)}
+
+/* 控件 */
+.btn{height:30px;border:1px solid var(--edge);border-radius:7px;padding:0 13px;background:var(--panel)}
+.btn:hover:not(:disabled){background:var(--hover)}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:var(--priink);font-weight:600}
+.btn.pri:hover:not(:disabled){background:var(--prih)}
+.link{color:var(--acc)}
+.link:hover{text-decoration:underline;text-underline-offset:2px}
+.x{width:22px;height:22px;border-radius:5px;color:var(--faint);display:inline-grid;place-items:center;flex:none}
+.x:hover{background:var(--hover);color:var(--bad)}
+.in{height:30px;width:100%;border:1px solid var(--edge);border-radius:7px;padding:0 9px;background:var(--panel);min-width:0}
+.in:focus{border-color:var(--acc);outline:none}
+.in::placeholder{color:var(--faint)}
+.sel{position:relative;display:block;min-width:0}
+.sel select{appearance:none;height:30px;width:100%;border:1px solid var(--edge);border-radius:7px;padding:0 25px 0 9px;background:var(--panel);text-overflow:ellipsis}
+.sel::after{content:"";position:absolute;right:11px;top:11px;width:5px;height:5px;border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:rotate(45deg);pointer-events:none}
+.seg{display:flex;background:var(--hover);border-radius:7px;padding:2px;border:1px solid var(--line)}
+.seg button{flex:1;height:25px;border-radius:5px;color:var(--sub);padding:0 8px}
+.seg [aria-pressed=true]{background:var(--panel);color:var(--ink);font-weight:600;box-shadow:0 0 0 1px var(--edge)}
+input[type=checkbox]{appearance:none;width:16px;height:16px;margin:0;border:1px solid var(--faint);border-radius:4px;flex:none;display:grid;place-items:center;background:var(--panel)}
+input[type=checkbox]:checked{background:var(--check);border-color:var(--check)}
+input[type=checkbox]:checked::after{content:"";width:8px;height:4px;border:solid var(--checkink);border-width:0 0 2px 2px;transform:translateY(-1px) rotate(-45deg)}
+input[type=checkbox]:disabled{opacity:.4}
+.sw{width:32px;height:18px;border-radius:9px;background:var(--edge);position:relative;flex:none}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:14px;height:14px;border-radius:7px;background:#fff;transition:left .12s}
+.sw[aria-checked=true]{background:var(--pri)}.sw[aria-checked=true]::after{left:16px}
+
+/* 1 左下角 */
+.rail{display:flex;gap:6px;padding-top:9px;border-top:1px solid var(--line)}
+.rail button{height:28px;border-radius:7px;border:1px solid var(--edge);padding:0 10px}
+.rail button:hover:not(:disabled),.rail [aria-expanded=true]{border-color:var(--page)}
+.tpl{flex:1;min-width:0;display:flex;align-items:center;gap:8px;text-align:left}
+.tpl span{flex:1}.tpl.none span{color:var(--sub)}
+.chev{width:6px;height:6px;border:solid var(--sub);border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);flex:none}
+.rail .same{border-color:transparent;color:var(--sub);padding:0 6px;opacity:1}
+.rail .diff{color:var(--page);border-color:var(--pageline);background:var(--pagewash);font-weight:600}
+.rail .miss{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 40%,var(--panel));background:var(--warnbg);font-weight:600}
+
+/* 2、3 弹出面板 */
+.pop{position:absolute;z-index:20;left:10px;bottom:46px;background:var(--panel);border:1px solid var(--edge);border-radius:10px;box-shadow:var(--shadow);max-height:calc(100% - 60px);display:flex;flex-direction:column}
+.menu{width:332px;padding:6px}
+.menu .in{margin-bottom:5px}
+.list{overflow:auto;max-height:290px}
+.ti{display:grid;grid-template-columns:18px minmax(0,1fr) auto;align-items:center;width:100%;text-align:left;padding:6px 9px 7px 6px;border-radius:7px}
+.ti:hover:not(:disabled),.ti.at{background:var(--hover)}
+.ti b{font-weight:500}.ti small{grid-column:2/4;color:var(--sub);font-size:12px}
+.ti.cur b{font-weight:600}
+.tick{width:9px;height:5px;border:solid var(--acc);border-width:0 0 2px 2px;transform:translate(2px,-1px) rotate(-45deg)}
+.mk{font-size:12px;color:var(--sub);padding-left:8px}.mk.w{color:var(--warn)}
+.menu hr{border:0;border-top:1px solid var(--line);margin:6px 3px}
+.mi{display:block;width:100%;text-align:left;height:30px;padding:0 9px 0 24px;border-radius:7px}
+.mi:hover:not(:disabled),.mi.at{background:var(--hover)}
+.none{padding:12px 24px;color:var(--sub)}
+
+.stat{width:404px}
+.stat h3{font-size:13px;font-weight:600;margin:0;padding:12px 14px 8px}
+.stat .body{overflow:auto;padding:0 14px 12px}
+.sub{color:var(--sub);font-size:12px;padding:6px 0 3px}
+.sub:first-child{padding-top:0}
+.ms{display:grid;grid-template-columns:minmax(0,1fr) 188px;gap:10px;align-items:center;min-height:38px;border-top:1px solid var(--line)}
+.ms small,.unit{color:var(--sub);font-size:12px;margin-left:5px}
+.df{display:grid;grid-template-columns:52px minmax(0,1fr) minmax(0,1fr);gap:10px;padding:7px 0;border-top:1px solid var(--line)}
+.df>:first-child{color:var(--sub)}
+.df.h{border:0;padding:0 0 4px;color:var(--sub);font-size:12px}
+.df .was{color:var(--sub)}
+.wide{grid-column:2/4;display:flex;flex-wrap:wrap;gap:2px 14px}
+.wide i{font-style:normal;color:var(--sub);margin-right:5px}
+.ends{display:flex;gap:8px;padding:10px 14px;border-top:1px solid var(--line)}
+.ends .sp{flex:1}
+
+/* 4、5、6 对话框 */
+.scrim{position:absolute;inset:0;z-index:30;background:var(--scrim);display:grid;place-items:center;padding:16px}
+.dlg{background:var(--panel);border:1px solid var(--edge);border-radius:11px;box-shadow:var(--shadow);max-height:100%;display:flex;flex-direction:column;overflow:hidden}
+.dlg>header{display:flex;align-items:center;font-weight:600;padding:0 9px 0 16px;height:40px;border-bottom:1px solid var(--line);flex:none}
+.dlg>header .x{margin-left:auto}
+.dlg>.ends{padding:11px 16px;align-items:center;flex:none}
+.save{width:420px}
+.pad{padding:14px 16px 8px;overflow:auto}
+.set{display:grid;grid-template-columns:32px 62px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:36px;border-top:1px solid var(--line)}
+.save .set{grid-template-columns:16px 62px minmax(0,1fr)}
+.pad .hint+.set{border-top:0}
+.set.off>span{color:var(--faint)}
+.hint{color:var(--sub);font-size:12px;min-height:18px}
+.hint.w{color:var(--warn)}
+.pad .in+.hint{margin:4px 0 6px}
+
+.mgr{width:800px;height:560px}
+.mgr main{display:grid;grid-template-columns:228px minmax(0,1fr);flex:1;min-height:0}
+.side{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;padding:10px 8px 8px}
+.side .list{max-height:none;flex:1;margin:7px 0}
+.sideb{display:flex;gap:6px}.sideb .btn{flex:1;padding:0 6px}
+.li{display:block;width:100%;text-align:left;padding:6px 9px 7px;border-radius:7px}
+.li:hover{background:var(--hover)}.li.on{background:var(--wash)}
+.li div{display:flex;gap:8px;align-items:baseline}.li b{font-weight:600;flex:1}
+.li small{display:block;color:var(--sub);font-size:12px}
+.det{overflow:auto;padding:12px 16px 14px;position:relative}
+.name{display:flex;gap:8px;margin-bottom:4px}
+.name .in{font-weight:600;font-size:15px;border-color:transparent;padding:0 7px;margin-left:-8px}
+.name .in:hover{border-color:var(--edge)}.name .in:focus{border-color:var(--acc)}
+.now{display:flex;align-items:center;justify-content:space-between;color:var(--sub);min-height:26px;margin-bottom:5px}
+.sech{display:flex;justify-content:space-between;align-items:center;font-weight:600;margin:16px 0 3px}
+.sech .link{font-weight:400}
+.ch{display:flex;align-items:center;gap:7px;min-height:32px;border-top:1px solid var(--line);padding-right:2px}
+.ch .x{opacity:0}.ch:hover .x,.ch .x:focus-visible{opacity:1}
+.ch .r{margin-left:auto;display:flex;align-items:center;gap:7px}
+.tag{display:inline-flex;align-items:center;gap:2px;background:var(--hover);border-radius:5px;padding:0 2px 0 7px;font-size:12px;height:22px}
+.tag button{width:18px;height:18px;color:var(--faint);border-radius:4px}.tag button:hover{color:var(--bad)}
+.more{position:absolute;right:16px;top:45px;z-index:3;width:140px;padding:5px;background:var(--panel);border:1px solid var(--edge);border-radius:9px;box-shadow:var(--shadow)}
+.more .mi{padding-left:10px}.more .d{color:var(--bad)}
+
+.multi{width:580px}
+.fl{border-top:1px solid var(--line);padding:3px 0}
+.flh{display:grid;grid-template-columns:16px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:34px}
+.flh .k{color:var(--sub)}.flh .k.w{color:var(--warn)}
+.fl .ms{margin-left:26px;border:0;min-height:36px}
+
+.toast{position:absolute;z-index:50;bottom:58px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--panel);border-radius:8px;padding:8px 14px;display:flex;gap:14px;box-shadow:var(--shadow);white-space:nowrap}
+.toast button{font-weight:600;text-decoration:underline;text-underline-offset:2px}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="top"><span>直接看</span>
+  <button data-go="menu">模板菜单</button><button data-go="diff">有不同</button><button data-go="miss">缺通道</button>
+  <button data-go="save">存为模板</button><button data-go="mgr">管理模板</button><button data-go="multi">套用到多个文件</button>
+  <button id="theme"></button></div>
+<div class="frame"><div class="app" id="app"></div></div>
+<script>
+const U={SteeringTorque:'Nm',MotorTorque:'Nm',MotorSpeed:'rpm',SteeringAngle:'deg',RackForce:'N',TrqSteer:'Nm',MotorCurrent:'A'};
+const F={a:{n:'run-1.mf4',ch:['SteeringTorque','MotorTorque','MotorSpeed','SteeringAngle','RackForce']},
+         b:{n:'run-2.mf4',ch:['SteeringTorque','MotorTorque','MotorSpeed','SteeringAngle','RackForce']},
+         c:{n:'run-3.mf4',ch:['TrqSteer','MotorTorque','MotorSpeed','MotorCurrent']}};
+const NAMES={x:'横坐标',filter:'滤波',layout:'排布',y:'纵轴范围'}, KEYS=Object.keys(NAMES);
+const copy=o=>JSON.parse(JSON.stringify(o)), same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const C=(n,also=[])=>({n,u:U[n],also});
+let tpls=[
+ {id:'t1',name:'转向扫频',ch:[C('SteeringTorque'),C('MotorTorque')],keep:{x:1,filter:1,layout:1,y:0},x:'MotorSpeed',filter:10,layout:'over',y:null},
+ {id:'t2',name:'齿条力对比',ch:[C('RackForce'),C('SteeringTorque',['TrqSteer'])],keep:{x:1,filter:0,layout:1,y:0},x:'time',filter:null,layout:'split',y:null},
+ {id:'t3',name:'常用通道',ch:[C('SteeringTorque'),C('SteeringAngle'),C('MotorSpeed')],keep:{x:0,filter:0,layout:0,y:0},x:null,filter:null,layout:null,y:null}];
+let auto=null,uid=9;
+let views=[{n:'View 1',f:'a',on:['SteeringTorque','MotorTorque'],x:'MotorSpeed',filter:10,layout:'over',link:'t1'},
+           {n:'View 2',f:'b',on:['SteeringAngle'],x:'time',filter:0,layout:'split',link:null}];
+let vi=0,ui=null,toastT=null,undoFn=null;           // ui：当前打开的面板
+const V=()=>views[vi], T=id=>tpls.find(t=>t.id===id);
+
+/* 值的文字只在这里生成 */
+const val={x:v=>v==null?'未记录':v==='time'?'时间':v, filter:v=>v==null?'未记录':v?`低通 ${v} Hz`:'不滤波',
+  layout:v=>v==null?'未记录':v==='over'?'叠加':'分屏', y:v=>v==null?'未记录':`${v} 个通道`};
+const cur=(k,v=V())=>k==='y'?v.on.length:v[k];
+const summary=t=>{const p=KEYS.filter(k=>t.keep[k]&&k!=='y').map(k=>(k==='x'?'横轴 ':'')+val[k](t[k]));if(t.keep.y)p.push('纵轴范围');
+  return `${t.ch.length} 个通道 · ${p.join(' · ')||'只管通道'}`};
+function match(t,f){const has=F[f].ch,hit=[],miss=[];
+  for(const c of t.ch){const n=[c.n,...c.also].find(n=>has.includes(n));n?hit.push(n):miss.push({n:c.n,u:c.u})}
+  const xm=t.keep.x&&t.x!=='time'&&!has.includes(t.x);if(xm)miss.push({n:t.x,u:U[t.x],x:1});
+  return{hit,miss,x:t.keep.x&&!xm}}
+function status(t,v=V()){const m=match(t,v.f),diff=[];
+  const less=m.hit.filter(n=>!v.on.includes(n)),more=v.on.filter(n=>!m.hit.includes(n));
+  if(less.length||more.length)diff.push({k:'通道',less,more});
+  for(const k of ['x','filter','layout'])if(t.keep[k]&&(k!=='x'||m.x)&&t[k]!==v[k])diff.push({k:NAMES[k],a:val[k](t[k]),b:val[k](v[k])});
+  return{miss:m.miss,diff}}
+function put(v,t){const m=match(t,v.f);v.on=m.hit;if(m.x)v.x=t.x;for(const k of ['filter','layout'])if(t.keep[k])v[k]=t[k];v.link=t.id}
+function sync(t,v=V()){const m=match(t,v.f),lost=m.miss.map(c=>c.n);
+  const own=n=>t.ch.find(c=>c.n===n||c.also.includes(n));
+  const kept=t.ch.filter(c=>lost.includes(c.n)||v.on.some(n=>own(n)===c));
+  t.ch=[...kept,...v.on.filter(n=>!own(n)).map(n=>C(n))];for(const k of KEYS)if(t.keep[k])t[k]=cur(k,v)}
+function act(msg,fn){const b=copy([tpls,views,vi]);fn();ui=null;draw();toast(msg,()=>{[tpls,views,vi]=b;draw()})}
+function toast(m,u){clearTimeout(toastT);document.querySelector('.toast')?.remove();undoFn=u;
+  app.insertAdjacentHTML('beforeend',`<div class="toast" role="status">${esc(m)}${u?'<button data-a="undo">撤销</button>':''}</div>`);
+  toastT=setTimeout(()=>document.querySelector('.toast')?.remove(),6000)}
+
+/* ---------- 绘制 ---------- */
+const opt=(l,s)=>l.map(([v,t])=>`<option value="${esc(v)}"${v===s?' selected':''}>${esc(t)}</option>`).join('');
+const unit=u=>u?`<span class="unit">${u}</span>`:'';
+function alt(t,m,f,key){const used=t.ch.flatMap(c=>[c.n,...c.also]);
+  const l=F[f].ch.filter(n=>m.x||!used.includes(n)).sort((a,b)=>(U[b]===m.u)-(U[a]===m.u));
+  return `<label class="sel"><select data-alt="${esc(key)}" aria-label="${esc(m.n)} 的替代通道">${opt([['','选替代通道…'],...l.map(n=>[n,`${n}  ${U[n]}`])],'')}</select></label>`}
+const missRow=(t,m,f,key)=>`<div class="ms"><div class="cut">${m.x?'横坐标 ':''}${esc(m.n)}${unit(m.u)}</div>${alt(t,m,f,key)}</div>`;
+
+function rail(){const v=V(),t=T(v.link);let b;
+  if(!t)b=`<button data-a="save"${v.on.length?'':' disabled title="先勾选通道"'}>存为模板</button>`;
+  else{const s=status(t);b=s.miss.length?`<button class="miss" data-a="stat">缺 ${s.miss.length} 个</button>`:s.diff.length?`<button class="diff" data-a="stat">${s.diff.length} 处不同</button>`:'<button class="same" disabled>✓ 一致</button>'}
+  return `<div class="rail"><button class="tpl${t?'':' none'}" data-a="menu" aria-expanded="${ui?.k==='menu'}"><span class="cut">${esc(t?.name||'View 模板')}</span><i class="chev"></i></button>${b}</div>`}
+function menu(){const q=(ui.q||'').toLowerCase(),l=tpls.filter(t=>t.name.toLowerCase().includes(q));
+  return `<div class="pop menu">${tpls.length>5?`<input class="in" id="q" placeholder="搜索模板" value="${esc(ui.q||'')}">`:''}<div class="list">${l.map((t,i)=>{
+    const m=match(t,V().f),k=!m.hit.length?'没有匹配的通道':m.miss.length?`缺 ${m.miss.length} 个`:t.id===auto?'自动':'';
+    return `<button class="ti${t.id===V().link?' cur':''}${i===ui.at?' at':''}" data-a="apply" data-id="${t.id}"${m.hit.length?'':' disabled'}><i${t.id===V().link?' class="tick"':''}></i><b class="cut">${esc(t.name)}</b><span class="mk${m.miss.length?' w':''}">${k}</span><small class="cut">${esc(summary(t))}</small></button>`}).join('')||`<div class="none">${tpls.length?'没有找到':'还没有模板'}</div>`}</div>
+    <hr><button class="mi" data-a="save"${V().on.length?'':' disabled'}>存为新模板…</button><button class="mi" data-a="multi"${tpls.length?'':' disabled'}>套用到多个文件…</button><button class="mi" data-a="mgr">管理模板…</button></div>`}
+function stat(){const t=T(V().link),s=status(t),f=V().f;
+  const miss=s.miss.length?`<div class="sub">${esc(F[f].n)} 里没有</div>${s.miss.map(m=>missRow(t,m,f,m.n)).join('')}`:'';
+  const ch=s.diff.find(d=>d.k==='通道'),rest=s.diff.filter(d=>d!==ch);
+  const diff=s.diff.length?`${miss?'<div class="sub" style="padding-top:14px">和模板不同</div>':''}
+    ${ch?`<div class="df"><span>通道</span><div class="wide">${ch.less.length?`<span><i>少了</i>${esc(ch.less.join('、'))}</span>`:''}${ch.more.length?`<span><i>多了</i>${esc(ch.more.join('、'))}</span>`:''}</div></div>`:''}
+    ${rest.map(d=>`<div class="df"><span>${d.k}</span><span class="was cut">模板 ${esc(d.a)}</span><span class="cut">现在 ${esc(d.b)}</span></div>`).join('')}`:'';
+  return `<div class="pop stat"><h3 class="cut">${esc(t.name)}</h3><div class="body">${miss}${diff}</div>${s.diff.length?`<div class="ends"><button class="btn" data-a="save">另存…</button><span class="sp"></span><button class="btn" data-a="update" title="把现在的设置写进模板，图不变">更新模板</button><button class="btn pri" data-a="restore" title="把图改回模板的设置">恢复成模板</button></div>`:''}</div>`}
+const dlg=(cls,title,body,end)=>`<div class="scrim"><section class="dlg ${cls}" role="dialog" aria-modal="true" aria-label="${title}"><header>${title}<button class="x" data-a="close" aria-label="关闭">✕</button></header>${body}<div class="ends">${end}</div></section></div>`;
+function save(){const dup=tpls.some(t=>t.name.toLowerCase()===ui.name.trim().toLowerCase());
+  return dlg('save','存为 View 模板',`<div class="pad"><input class="in" id="nm" placeholder="模板名称" maxlength="80" value="${esc(ui.name)}"><div class="hint${dup?' w':''}" id="dup">${dup?'已有同名模板，保存会替换它。':''}</div>
+    <div class="set"><input type="checkbox" checked disabled aria-label="通道"><span>通道</span><span class="cut">${esc(V().on.join('、'))}</span></div>
+    ${KEYS.map(k=>`<label class="set${ui.keep[k]?'':' off'}"><input type="checkbox" data-keep="${k}"${ui.keep[k]?' checked':''}><span>${NAMES[k]}</span><span class="cut">${esc(val[k](cur(k)))}</span></label>`).join('')}</div>`,
+    `<span class="sp"></span><button class="btn" data-a="close">取消</button><button class="btn pri" id="ok" data-a="dosave"${ui.name.trim()?'':' disabled'}>${dup?'替换':'保存'}</button>`)}
+function mgr(){const d=ui.d,t=d.find(x=>x.id===ui.id),q=(ui.q||'').toLowerCase(),dirty=!same(d,tpls)||ui.auto!==auto;
+  const side=`<div class="side"><input class="in" id="q" placeholder="搜索模板或通道" value="${esc(ui.q||'')}"><div class="list">${d.filter(x=>!q||[x.name,...x.ch.map(c=>c.n)].join(' ').toLowerCase().includes(q)).map(x=>`<button class="li${x===t?' on':''}" data-a="pick" data-id="${x.id}"><div><b class="cut">${esc(x.name)}</b>${x.id===ui.auto?'<span class="mk">自动</span>':''}</div><small class="cut">${esc(summary(x))}</small></button>`).join('')||'<div class="none">没有找到</div>'}</div><div class="sideb"><button class="btn" data-a="new" title="从当前 View 新建"${V().on.length?'':' disabled'}>新建</button><button class="btn" data-a="nodemo">导入…</button></div></div>`;
+  let det='<div class="det"><div class="none">还没有模板。勾好通道后点「新建」。</div></div>';
+  if(t){const s=status(t),n=[s.miss.length&&`缺 ${s.miss.length} 个`,s.diff.length&&`${s.diff.length} 处不同`].filter(Boolean).join('，');
+    det=`<div class="det"><div class="name"><input class="in" id="nm" aria-label="模板名称" maxlength="80" value="${esc(t.name)}"><button class="btn" data-a="more" aria-label="更多操作" aria-expanded="${!!ui.more}">⋯</button></div>
+    ${ui.more?'<div class="more"><button class="mi" data-a="dup">复制</button><button class="mi" data-a="nodemo">导出…</button><button class="mi d" data-a="del">删除</button></div>':''}
+    <div class="now"><span>${esc(V().n)}：${n||'和模板一致'}</span>${s.diff.length?'<button class="link" data-a="syncall">全部改成当前</button>':''}</div>
+    ${KEYS.map(k=>{const c=cur(k),show=c!==t[k]&&V().on.length;return `<div class="set${t.keep[k]?'':' off'}"><button class="sw" role="switch" aria-label="${NAMES[k]}" aria-checked="${!!t.keep[k]}" data-a="keep" data-id="${k}"${t[k]==null&&!show?' disabled':''}></button><span>${NAMES[k]}</span><span class="cut">${esc(val[k](t[k]))}</span>${show?`<button class="link" data-a="take" data-id="${k}">${t[k]==null?'记下':'改成'}当前${k==='y'?'范围':'：'+esc(val[k](c))}</button>`:'<i></i>'}</div>`}).join('')}
+    <div class="sech"><span>通道 ${t.ch.length}</span>${V().on.some(n=>!t.ch.some(c=>c.n===n||c.also.includes(n)))?'<button class="link" data-a="addch">加入当前勾选的</button>':''}</div>
+    ${t.ch.map((c,i)=>{const no=!F[V().f].ch.some(n=>n===c.n||c.also.includes(n));return `<div class="ch"><span class="cut">${esc(c.n)}</span>${unit(c.u)}${c.also.map(a=>`<span class="tag" title="文件里叫这个名字时也认">也认 ${esc(a)}<button data-a="noalso" data-id="${i}" data-n="${esc(a)}" aria-label="去掉 ${esc(a)}">×</button></span>`).join('')}<span class="r">${no?'<span class="mk w">当前文件没有</span>':''}<button class="x" data-a="rmch" data-id="${i}" aria-label="移除 ${esc(c.n)}"${t.ch.length<2?' disabled':''}>✕</button></span></div>`}).join('')}
+    <div class="sech"></div><div class="set" style="grid-template-columns:32px 1fr"><button class="sw" role="switch" aria-label="自动套用" aria-checked="${ui.auto===t.id}" data-a="auto"></button><span>打开新文件时，自动用它建一个 View</span></div></div>`}
+  return dlg('mgr','管理 View 模板',`<main>${side}${det}</main>`,ui.ask?'<span>有修改没保存</span><span class="sp"></span><button class="btn" data-a="drop">放弃修改</button><button class="btn pri" data-a="stay">继续编辑</button>':
+    `<span class="hint">${dirty?'保存后生效，已经画好的图不变':''}</span><span class="sp"></span><button class="btn" data-a="close">${dirty?'取消':'关闭'}</button><button class="btn pri" data-a="commit"${dirty?'':' disabled'}>保存</button>`)}
+function multi(){const t=ui.t,rows=Object.keys(F).map(f=>{const m=match(t,f),have=!ui.one&&views.some(v=>v.link===t.id&&v.f===f);return{f,m,have,ok:!have&&m.hit.length}});
+  const n=rows.filter(r=>r.ok&&ui.on.includes(r.f)).length;
+  return dlg('multi','套用到多个文件',`<div class="pad"><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px"><label class="sel"><select id="mt" aria-label="模板">${opt(tpls.map(x=>[x.id,x.name]),t.id)}</select></label>
+    <div class="seg"><button aria-pressed="${!ui.one}" data-a="one" data-id="">每个文件一张图</button><button aria-pressed="${!!ui.one}" data-a="one" data-id="1">叠在一张图</button></div></div>
+    ${rows.map(r=>`<div class="fl"><label class="flh"><input type="checkbox" data-file="${r.f}"${ui.on.includes(r.f)&&r.ok?' checked':''}${r.ok?'':' disabled'}><span class="cut">${F[r.f].n}</span><span class="k${r.m.miss.length&&r.ok?' w':''}">${r.have?'已经有这张图':!r.m.hit.length?'没有匹配的通道':r.m.miss.length?`缺 ${r.m.miss.length} 个`:'齐全'}</span></label>${r.ok&&ui.on.includes(r.f)?r.m.miss.map(m=>missRow(t,m,r.f,r.f+'|'+m.n)).join(''):''}</div>`).join('')}</div>`,
+    `<span class="hint">${same(t,T(t.id))?'':'替代通道会记进模板'}</span><span class="sp"></span><button class="btn" data-a="close">取消</button><button class="btn pri" data-a="domulti"${n?'':' disabled'}>${ui.one?'新建 1 个 View':`新建 ${n||''} 个 View`.replace('  ',' ')}</button>`)}
+
+function plot(){const v=V(),W=Math.max(300,app.clientWidth-514),H=Math.max(300,app.clientHeight-64),L=52,R=12,TT=8,B=34,all=v.on,rows=v.layout==='over'?1:Math.max(1,all.length),h=(H-TT-B)/rows;let s='';
+  const fids=v.fs||[v.f];
+  for(let r=0;r<rows;r++){const y=TT+r*h;for(let i=0;i<=4;i++)s+=`<path d="M${L} ${y+i*(h-6)/4}H${W-R}" stroke="var(--line)"/>`;s+=`<rect x="${L}" y="${y}" width="${W-L-R}" height="${h-6}" fill="none" stroke="var(--edge)"/>`;
+    if(rows>1||all.length===1)s+=`<text x="${L+7}" y="${y+16}" font-size="11" fill="var(--sub)">${all[r]||''}</text>`}
+  all.forEach((n,i)=>fids.forEach((f,j)=>{if(!F[f].ch.includes(n))return;const y0=TT+(rows>1?i:0)*h+(h-6)/2;let d='';for(let k=0;k<=320;k++){const p=k/320,no=v.filter?0:Math.sin(k*2.7+i)*Math.sin(k*1.3)*.09;
+    const a=Math.sin(p*(5+i*2.2+(f==='b')*.7+(f==='c')*1.3)+i+j*.35)*(.72-.1*i)+no;d+=(k?'L':'M')+(L+p*(W-L-R)).toFixed(1)+' '+(y0-a*(h-6)/2).toFixed(1)}
+    s+=`<path d="${d}" fill="none" stroke="var(--c${(i+j*2)%5})" stroke-width="1.4"/>`}));
+  s+=`<text x="${(W+L)/2}" y="${H-8}" text-anchor="middle" font-size="12" fill="var(--sub)">${v.x==='time'?'时间 (s)':`${v.x} (${U[v.x]})`}</text>`;
+  if(!all.length)s+=`<text x="${(W+L)/2}" y="${H/2}" text-anchor="middle" font-size="13" fill="var(--sub)">在左侧勾选通道</text>`;
+  return `<svg viewBox="0 0 ${W} ${H}" aria-hidden="true">${s}</svg>`}
+function draw(){const v=V(),a=document.activeElement,keep=a?.id&&app.contains(a)?[a.id,a.selectionStart]:null,sc=document.querySelector('.det')?.scrollTop;
+  app.innerHTML=`<div class="left"><div class="hd">文件</div>${Object.entries(F).map(([k,f])=>`<button class="file${(v.fs||[v.f]).includes(k)?' on':''}" data-a="file" data-id="${k}"><span>${f.n}</span><small>${f.ch.length} 通道</small></button>`).join('')}
+    <div class="tree">${F[v.f].ch.map(n=>`<label><input type="checkbox" data-ch="${n}"${v.on.includes(n)?' checked':''}>${n}<small>${U[n]}</small></label>`).join('')}</div>${rail()}</div>
+   <div class="mid"><div class="plot">${plot()}</div><div class="tabs">${views.map((x,i)=>`<button class="${i===vi?'on':''}" data-a="view" data-id="${i}">${esc(x.n)}</button>`).join('')}</div></div>
+   <div class="right"><div><div class="hd">横坐标</div><label class="sel"><select id="px" aria-label="横坐标">${opt([['time','时间'],...F[v.f].ch.map(n=>[n,n])],v.x)}</select></label></div>
+    <div><div class="hd">滤波</div><div class="pr">低通<button class="sw" role="switch" aria-label="滤波" aria-checked="${!!v.filter}" data-a="filt"></button></div>${v.filter?`<div class="pr">截止 Hz<input class="in" id="pf" type="number" min="1" value="${v.filter}" aria-label="截止频率"></div>`:''}</div>
+    <div><div class="hd">排布</div><div class="seg">${[['split','分屏'],['over','叠加']].map(([k,t])=>`<button aria-pressed="${v.layout===k}" data-a="lay" data-id="${k}">${t}</button>`).join('')}</div></div></div>
+   ${ui?{menu,stat,save,mgr,multi}[ui.k]():''}`;
+  const d=document.querySelector('.det');if(d&&sc)d.scrollTop=sc;
+  if(keep){const e=document.getElementById(keep[0]);if(e){e.focus();if(e.type==='text')e.setSelectionRange(keep[1],keep[1])}}}
+
+/* ---------- 操作 ---------- */
+const app=document.getElementById('app');
+const openMgr=()=>ui={k:'mgr',d:copy(tpls),id:T(V().link)?.id||tpls[0]?.id,auto};
+const openMulti=()=>{const t=T(V().link)||tpls[0];ui={k:'multi',t:copy(t),on:Object.keys(F)}};
+const openSave=()=>ui={k:'save',name:'',keep:{x:1,filter:1,layout:1,y:0}};
+const cd=()=>ui.d.find(t=>t.id===ui.id);
+function shut(){if(ui?.k==='mgr'&&!ui.ask&&(!same(ui.d,tpls)||ui.auto!==auto))ui.ask=1;else ui=null}
+const A={
+ menu(){ui=ui?.k==='menu'?null:{k:'menu',at:-1}},stat(){ui=ui?.k==='stat'?null:{k:'stat'}},save:openSave,mgr:openMgr,multi:openMulti,close:shut,
+ apply(id){act(`已套用「${T(id).name}」`,()=>put(V(),T(id)))},restore(){act('已恢复成模板',()=>put(V(),T(V().link)))},update(){act('模板已更新',()=>sync(T(V().link)))},
+ undo(){const f=undoFn;clearTimeout(toastT);f?.();return 1},
+ file(id){const v=V();v.f=id;delete v.fs;v.on=v.on.filter(n=>F[id].ch.includes(n));if(v.x!=='time'&&!F[id].ch.includes(v.x))v.x='time'},
+ view(i){vi=+i;ui=null},filt(){V().filter=V().filter?0:10},lay(k){V().layout=k},
+ dosave(){const name=ui.name.trim(),k=ui.keep,old=tpls.find(t=>t.name.toLowerCase()===name.toLowerCase()),v=V();
+  const t={id:old?.id||'t'+uid++,name,ch:v.on.map(n=>C(n)),keep:k,x:k.x?v.x:null,filter:k.filter?v.filter:null,layout:k.layout?v.layout:null,y:k.y?v.on.length:null};
+  act(`已保存「${name}」`,()=>{old?Object.assign(old,t):tpls.push(t);v.link=t.id})},
+ pick(id){ui.id=id;ui.more=0},more(){ui.more=!ui.more},keep(k){const t=cd();if(t[k]==null)t[k]=cur(k);t.keep[k]=t.keep[k]?0:1},take(k){const t=cd();t[k]=cur(k);t.keep[k]=1},syncall(){sync(cd())},
+ addch(){const t=cd();V().on.forEach(n=>{if(!t.ch.some(c=>c.n===n||c.also.includes(n)))t.ch.push(C(n))})},rmch(i){cd().ch.splice(i,1)},noalso(i,n){const c=cd().ch[i];c.also=c.also.filter(a=>a!==n)},
+ auto(){ui.auto=ui.auto===ui.id?null:ui.id},dup(){const t=copy(cd());t.id='t'+uid++;t.name+=' 副本';ui.d.push(t);ui.id=t.id;ui.more=0},del(){ui.d=ui.d.filter(t=>t.id!==ui.id);if(ui.auto===ui.id)ui.auto=null;ui.id=ui.d[0]?.id;ui.more=0},
+ new(){const v=V(),t={id:'t'+uid++,name:'新模板',ch:v.on.map(n=>C(n)),keep:{x:1,filter:1,layout:1,y:0},x:v.x,filter:v.filter,layout:v.layout,y:null};ui.d.push(t);ui.id=t.id;setTimeout(()=>document.getElementById('nm')?.select())},
+ stay(){ui.ask=0},drop(){ui=null},commit(){const d=ui.d,au=ui.auto;ui=null;tpls=d;auto=au;draw();toast('已保存');return 1},
+ one(x){ui.one=x},nodemo(){ui.more=0;draw();toast('文件对话框不在 demo 里');return 1},
+ domulti(){const t=ui.t,fs=ui.on.filter(f=>match(t,f).hit.length&&(ui.one||!views.some(v=>v.link===t.id&&v.f===f))),one=ui.one;
+  act(`已新建 ${one?1:fs.length} 个 View`,()=>{Object.assign(T(t.id),t);const at=views.length,mk=f=>{const v={n:`${F[f].n.replace('.mf4','')} · ${t.name}`,f,on:[],x:'time',filter:0,layout:'split',link:null};put(v,t);views.push(v);return v};
+   if(one){const v=mk(fs[0]);v.n=t.name;v.fs=fs;v.layout='over'}else fs.forEach(mk);vi=at})}};
+app.addEventListener('click',e=>{const b=e.target.closest('[data-a]');
+  if(!b){if(e.target.classList.contains('scrim'))shut();else if(ui&&['menu','stat'].includes(ui.k)&&!e.target.closest('.pop'))ui=null;else if(ui?.more)ui.more=0;else return;draw();return}
+  if(ui?.more&&b.dataset.a!=='more'&&!b.closest('.more'))ui.more=0;
+  const was=ui;const done=A[b.dataset.a](b.dataset.id,b.dataset.n);if(!done&&!(was&&!ui&&document.querySelector('.toast')&&['apply','restore','update','dosave','domulti'].includes(b.dataset.a)))draw();
+  if(ui?.k==='save'&&was!==ui)document.getElementById('nm').focus()});
+app.addEventListener('change',e=>{const t=e.target,d=t.dataset;
+  if(d.ch){const v=V();v.on=F[v.f].ch.filter(n=>n===d.ch?t.checked:v.on.includes(n))}
+  else if(d.keep)ui.keep[d.keep]=t.checked?1:0;
+  else if(d.file)ui.on=t.checked?[...ui.on,d.file]:ui.on.filter(f=>f!==d.file);
+  else if('alt'in d){if(!t.value)return;if(ui.k==='multi'){const n=d.alt.split('|')[1];teach(ui.t,n,t.value)}else{const n=d.alt,s=t.value;return act(`以后「${n}」也认 ${s}`,()=>{const x=T(V().link);teach(x,n,s);const v=V();if(x.ch.some(c=>c.n===n)){if(!v.on.includes(s))v.on.push(s)}else v.x=s})}}
+  else if(t.id==='px')V().x=t.value;else if(t.id==='pf')V().filter=Math.max(1,+t.value||10);
+  else if(t.id==='mt'){ui.t=copy(T(t.value))}else return;draw()});
+const teach=(t,n,s)=>{const c=t.ch.find(c=>c.n===n);if(c)c.also.push(s);else t.x=s};
+app.addEventListener('input',e=>{const t=e.target;if(t.id==='q'){ui.q=t.value;ui.at=0;draw()}
+  else if(t.id==='nm'&&ui.k==='save'){ui.name=t.value;draw()}else if(t.id==='nm'){cd().name=t.value;draw()}});
+document.addEventListener('keydown',e=>{if(!ui)return;if(e.key==='Escape'){if(ui.more)ui.more=0;else shut();draw()}
+  else if(ui.k==='menu'&&['ArrowDown','ArrowUp'].includes(e.key)){const n=document.querySelectorAll('.ti').length;ui.at=(ui.at+(e.key==='ArrowDown'?1:-1)+n)%n;e.preventDefault();draw()}
+  else if(ui.k==='menu'&&e.key==='Enter'&&ui.at>=0&&!e.target.closest?.('[data-a]')){e.preventDefault();document.querySelector('.ti.at:not(:disabled)')?.click()}
+  else if(ui.k==='save'&&e.key==='Enter'&&e.target.id==='nm')document.getElementById('ok').click()});
+const first=copy([tpls,views]);
+function go(k){[tpls,views]=copy(first);vi=0;auto=null;const v=V();document.querySelector('.toast')?.remove();
+  if(k==='diff'){v.on=['SteeringTorque','SteeringAngle'];v.x='time';v.filter=25;ui={k:'stat'}}
+  else if(k==='miss'){A.file('c');v.on=['MotorTorque'];v.x='MotorSpeed';v.layout='split';ui={k:'stat'}}
+  else if(k==='save'){vi=1;V().on=['SteeringTorque','RackForce'];openSave()}
+  else if(k==='mgr'){v.x='time';v.on=['SteeringTorque','MotorTorque','SteeringAngle'];openMgr()}
+  else if(k==='multi')openMulti();else ui=k==='menu'?{k:'menu',at:-1}:null;draw();document.getElementById('nm')&&k==='save'&&document.getElementById('nm').focus()}
+document.querySelector('.top').addEventListener('click',e=>{const k=e.target.dataset.go;if(k){history.replaceState(null,'','#'+k);go(k)}});
+const tb=document.getElementById('theme'),setT=d=>{document.documentElement.dataset.theme=d?'dark':'light';tb.textContent=d?'换成亮色':'换成暗色'};
+tb.onclick=()=>setT(document.documentElement.dataset.theme!=='dark');
+addEventListener('resize',()=>draw());
+setT(/dark/.test(location.search));go(location.hash.slice(1)||'');
+</script>
+</body>
+</html>

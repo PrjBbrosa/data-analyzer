@@ -69,15 +69,6 @@ ALLOWED_DUPLICATE_SELECTORS: dict[str, str] = {
     "QFrame#chartHintBar": (
         "Frame seams 须后于 status/dock 局部规则"
     ),
-    "QDialog#viewTemplateHtmlImportDialog QComboBox": (
-        "共享对话框字段铬后接 combo 家族 7px 圆角"
-    ),
-    "QLabel#viewTemplateHtmlMissingChip": (
-        "与 match chip 共享形态后接 missing 琥珀态"
-    ),
-    "QCheckBox#viewTemplateHtmlCheck": (
-        "与 check host/cell 共享透明底后接 20px 勾选几何"
-    ),
     # UltraView: early page rules vs later canvas/island restyle.
     "QWidget#ultraViewPage": (
         "页底 #f2f4f7 后被 canvas-host 共享洗色覆盖"

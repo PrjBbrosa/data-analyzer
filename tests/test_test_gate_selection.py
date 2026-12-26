@@ -657,6 +657,10 @@ def test_current_owner_routes_select_direct_tests_without_broad_parent(monkeypat
         "mf4_analyzer/ui/compute_progress.py": ("tests/ui/test_frf_multichannel.py", "tests/ui/test_frf_canvas.py"),
         "mf4_analyzer/ui/main_window/_frf_mixin.py": ("tests/ui/test_frf_multichannel.py", "tests/ui/test_heatmap_tree_selection.py"),
         "mf4_analyzer/ui/main_window/frf_coordinator.py": ("tests/ui/test_analysis_jobs.py", "tests/ui/test_heatmap_tree_selection.py"),
+        "mf4_analyzer/ui/view_template_preview.py": ("tests/ui/test_view_template_preview.py", None),
+        "mf4_analyzer/ui/view_template_preview_store.py": ("tests/ui/test_view_template_preview.py", None),
+        "mf4_analyzer/ui/pg_canvas/template_preview.py": ("tests/ui/test_view_template_canvas_preview.py", "tests/ui/test_pg_timedomain_canvas.py"),
+        "mf4_analyzer/ui/widgets/view_template_thumb.py": ("tests/ui/test_view_template_thumb.py", None),
         "mf4_analyzer/ui/hints.py": ("tests/ui/test_hints.py", None),
         "mf4_analyzer/ui/quickref.py": ("tests/ui/test_quickref.py", None),
     }
@@ -668,6 +672,17 @@ def test_current_owner_routes_select_direct_tests_without_broad_parent(monkeypat
             assert unrelated not in report.selected, source
         if source.endswith("line_canvas.py"):
             assert "tests/ui/test_pg_canvas_backref_invariants.py" in report.selected
+
+    # A template preview only reads the canvas. A concurrent renderer change
+    # must still receive the broader canvas tests and owner review.
+    renderer = "mf4_analyzer/ui/pg_canvas/renderer.py"
+    mixed = select_gate([
+        FileChange("mf4_analyzer/ui/pg_canvas/template_preview.py", "modify"),
+        FileChange(renderer, "modify"),
+    ], repo_root=REPO_ROOT)
+    assert {"tests/ui/test_view_template_canvas_preview.py",
+            "tests/ui/test_pg_timedomain_canvas.py"} <= set(mixed.selected)
+    assert {entry["path"] for entry in mixed.unmapped} == {renderer}
 
     for source, expected in {
         "mf4_analyzer/ui/main_window/import_coordinator.py": {

@@ -629,10 +629,15 @@
     },
     {
       "id": "view_template",
+      "supersedes": ["canvas"],
       "label": "Time View templates",
       "source_paths": [
         "mf4_analyzer/ui/view_template.py",
         "mf4_analyzer/ui/view_template_store.py",
+        "mf4_analyzer/ui/view_template_preview.py",
+        "mf4_analyzer/ui/view_template_preview_store.py",
+        "mf4_analyzer/ui/pg_canvas/template_preview.py",
+        "mf4_analyzer/ui/widgets/view_template_thumb.py",
         "mf4_analyzer/ui/view_template_transfer.py",
         "mf4_analyzer/ui/main_window/view_template_coordinator.py",
         "mf4_analyzer/ui/main_window/view_template_creation.py",
@@ -645,6 +650,9 @@
       ],
       "owner_tests": [
         "tests/ui/test_view_template_store.py",
+        "tests/ui/test_view_template_preview.py",
+        "tests/ui/test_view_template_canvas_preview.py",
+        "tests/ui/test_view_template_thumb.py",
         "tests/ui/test_view_template_transfer.py",
         "tests/ui/test_view_template_projection.py",
         "tests/ui/test_view_template_apply.py",
@@ -656,6 +664,9 @@
         "tests/ui/test_view_channel_scope.py"
       ],
       "boundary_tests": [
+        "tests/ui/test_pg_canvas_backref_invariants.py",
+        "tests/ui/test_native_signal_consumers.py",
+        "tests/test_broad_except_ratchet.py",
         "tests/ui/test_time_view_capture_gate.py",
         "tests/ui/test_main_window_state_ownership.py",
         "tests/ui/test_multisource_operations.py",

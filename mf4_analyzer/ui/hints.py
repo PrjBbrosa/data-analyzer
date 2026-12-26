@@ -39,6 +39,7 @@ CURSOR_CURVE_POINTS_UNAVAILABLE = "当前图需使用时间横轴并含可显示
 CURSOR_SAMPLE_RING_LABEL = "吸附点圆圈"
 CURSOR_FREE_SNAP_HINT = "按住 {key} 临时取消吸附"
 DBC_CARD_SELECTION_HINT = "↑/↓ 选择 DBC · Enter 或双击打开可用组合"
+VIEW_TEMPLATE_EMPTY_HINT = "还没有模板。勾选通道后，点左下角「存为模板」。"
 DBC_FOLDER_RULE_HINT = "完整覆盖且抽样通过后可用"
 CURSOR_SAMPLE_RING_HINTS = {
     "off": "空心圆标记游标读数采用的实测点",
@@ -1243,7 +1244,7 @@ _HINTS = (
     ),
     Hint(
         id="time.view_template",
-        text="左下角管理 View 模板，勾选可补录设置",
+        text="左下角点「N 处不同」对照两张图",
         surface="context",
         tier="A",
         modes=frozenset({"time"}),

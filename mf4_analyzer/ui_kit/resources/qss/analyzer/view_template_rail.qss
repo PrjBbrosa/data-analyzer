@@ -19,22 +19,42 @@ QLabel#viewTemplateHeading {
     font-size: 14px;
     font-weight: 700;
 }
-QListWidget#viewTemplateRows {
+QListView#viewTemplateRows {
     background-color: transparent;
-    color: {{SURFACE_BODY_TEXT}};
     outline: none;
     border-width: 0;
     border-style: none;
 }
-QListWidget#viewTemplateRows::item {
-    padding: 0 8px;
-    border-radius: 7px;
+QFrame#viewTemplatePopup QToolButton#viewTemplateAction {
+    background-color: {{SURFACE_SECTION_BG}};
+    color: {{SURFACE_SECONDARY_TEXT}};
+    border-style: none;
+    border-radius: 6px;
+    font-size: 12px;
+    padding: 6px 0;
+    min-height: 38px;
 }
-QListWidget#viewTemplateRows::item:hover,
-QListWidget#viewTemplateRows::item:selected {
-    background-color: {{CONTROL_ITEM_SELECTED_BG}};
-    color: {{CONTROL_ITEM_SELECTED_TEXT}};
+QFrame#viewTemplatePopup QToolButton#viewTemplateAction:hover {
+    background-color: {{SURFACE_HOVER_TINT}};
+    color: {{SURFACE_BODY_TEXT}};
 }
-QListWidget#viewTemplateRows::item:disabled {
+QFrame#viewTemplatePopup QToolButton#viewTemplateAction:disabled {
+    color: {{SURFACE_DISABLED_TEXT}};
+}
+QFrame#viewTemplatePopup QLabel#viewTemplateField,
+QFrame#viewTemplatePopup QLabel#viewTemplateNew {
+    color: {{SURFACE_ACTIVE_TEXT}};
+    font-weight: 600;
+}
+QFrame#viewTemplatePopup QLabel#viewTemplateRemoved {
+    color: {{SURFACE_WARNING_TEXT}};
+}
+QFrame#viewTemplatePopup QLabel#viewTemplateAdded {
+    color: {{SURFACE_APPLIED_ACCENT}};
+}
+QFrame#viewTemplatePopup QLabel#viewTemplateOld {
     color: {{SURFACE_CAPTION_TEXT}};
+}
+QFrame#viewTemplatePopup QFrame#viewTemplateSeparator {
+    background-color: {{SURFACE_STRONG_HAIRLINE}};
 }

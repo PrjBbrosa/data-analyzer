@@ -139,3 +139,22 @@ def test_wwt_layout_precedes_template(accept, qtbot, monkeypatch, tmp_path):
     else:
         assert len(w.view_manager.views) == 1
         assert w.view_manager.get(0).template_link["id"] == "t"
+
+
+def test_auto_apply_and_project_reopen_fill_preview_without_dirtying(qtbot, monkeypatch, tmp_path):
+    from mf4_analyzer.ui.view_template import KeepFlags, TemplateXAxis
+
+    w, errors = _main_window(qtbot, monkeypatch, _broker)
+    c = w._view_templates
+    template = ViewTemplate("t", "转向", (TemplateChannel("sig"),), KeepFlags(True, False, False),
+                            TemplateXAxis())
+    assert c.commit([template], "t")
+    w._start_import_paths([_csv_file(tmp_path / "a.csv")])
+    wait_for_imports(w)
+    qtbot.waitUntil(lambda: c.previews.get("t") is not None)
+    assert w.save_project(tmp_path / "saved.tlproj")
+    c.previews.remove("t")
+    w.open_project(tmp_path / "saved.tlproj")
+    wait_for_imports(w)
+    qtbot.waitUntil(lambda: c.previews.get("t") is not None)
+    assert not w._project_session_is_dirty() and not errors

@@ -47,7 +47,7 @@ CARET_GLYPHS = ("▾", "▼", "⌄")
 # missing here are reported as "unlisted" and fail, so a new menu button
 # forces a decision instead of slipping through.
 EXPECTED_CARET = {
-    "viewTemplateHtmlExport": True,
+    "viewTemplateHtmlMore": False,
     "ultraViewExportButton": True,
     "ultraViewDisplayButton": True,
     "analysisCompareToggle": True,
