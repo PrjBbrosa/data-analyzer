@@ -235,15 +235,9 @@ def test_drag_create_uses_start_end_box(qtbot):
     assert box.width >= 2.0 and box.height >= 1.5
 
 
-def test_presentation_and_overview_disable_sticky_create(qtbot):
+def test_overview_disable_sticky_create(qtbot):
     harness = _Harness(qtbot)
     sink = _AuthorSink(harness.page, harness.board)
-    harness.page.set_presentation_active(True)
-    QApplication.processEvents()
-    button = harness.page.tool_rail().tool_button(AUTHOR_TOOL_STICKY)
-    assert button is not None
-    assert not button.isEnabled()
-    harness.page.set_presentation_active(False)
     harness.page.show_overview()
     QApplication.processEvents()
     assert not harness.page.tool_rail().tool_button(AUTHOR_TOOL_STICKY).isEnabled()

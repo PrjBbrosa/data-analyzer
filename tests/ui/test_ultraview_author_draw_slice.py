@@ -186,7 +186,6 @@ class _DrawHarness(_Harness):
         self.layouts = []
         self.free_grid = []
         self.ratio_steps = []
-        self.presentation = []
         self.page.add_ref_requested.connect(self._on_add)
         self.page.replace_slot_requested.connect(self._on_replace)
         self.page.swap_slots_requested.connect(self._on_swap)
@@ -210,7 +209,6 @@ class _DrawHarness(_Harness):
         self.page.layout_changed.connect(self._record_layout)
         self.page.free_grid_toggled.connect(self._record_free_grid)
         self.page.ratio_nudge_requested.connect(self._record_ratio)
-        self.page.presentation_toggled.connect(self._record_presentation)
         self.page.set_library_rows([])
         self.page.set_board(self.board)
 

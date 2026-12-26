@@ -25,6 +25,7 @@ from PyQt5.QtWidgets import QApplication, QVBoxLayout, QWidget
 import pyqtgraph as pg
 
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+from ..export_render import render_widget
 from .fft_cursor_markers import FftCursorMarkers, nearest_bin
 from .curve_hover import CurveHover
 from .fft_legend import FftLegend
@@ -5881,15 +5882,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             self._glw.viewport().repaint()
             self._enable_idle_quality()
         with quiet_capture(), self._plot_amp.legend.capture():
-            base = self._glw.grab()
-        if base.isNull() or base.width() <= 0 or base.height() <= 0:
-            fallback = QPixmap(1, 1)
-            fallback.fill(Qt.transparent)
-            return fallback
-        if scale <= 1.0:
-            return base
-        return base.scaled(
-            int(round(base.width() * scale)),
-            int(round(base.height() * scale)),
-            Qt.KeepAspectRatio, Qt.SmoothTransformation,
-        )
+            pix = render_widget(self._glw, scale)
+        if not pix.isNull():
+            return pix
+        fallback = QPixmap(1, 1)
+        fallback.fill(Qt.transparent)
+        return fallback

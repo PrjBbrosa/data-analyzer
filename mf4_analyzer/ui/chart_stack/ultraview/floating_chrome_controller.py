@@ -69,7 +69,6 @@ class FloatingChromeController:
         selection_bounds: Callable[[], QRect | None],
         selection_capabilities: Callable[[], Any],
         close_format_picker: Callable[[], None],
-        is_presentation: Callable[[], bool],
         page_size: Callable[[], tuple[int, int]],
         draft_active: Callable[[], bool],
         sync_empty_board_cue: Callable[[], None],
@@ -104,7 +103,6 @@ class FloatingChromeController:
         self._selection_bounds = selection_bounds
         self._selection_capabilities = selection_capabilities
         self._close_format_picker = close_format_picker
-        self._is_presentation = is_presentation
         self._page_size = page_size
         self._draft_active = draft_active
         self._sync_empty_board_cue = sync_empty_board_cue
@@ -191,7 +189,7 @@ class FloatingChromeController:
             toolbar.hide()
             self.sync_minimap_placement()
 
-        if self._is_presentation() or self._overview.isVisible():
+        if self._overview.isVisible():
             hide_toolbar()
             return
         facts = self._interaction_facts()

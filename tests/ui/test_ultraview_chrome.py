@@ -435,7 +435,7 @@ def test_global_island_size_hint_ignores_unshown_ancestors(qtbot):
     buttons = (
         island.display_button(),
         island.export_button(),
-        island.presentation_button(),
+        island.copy_button(),
     )
     boxes = [button.geometry() for button in buttons]
     assert all(box.width() >= 24 and box.height() >= 24 for box in boxes)
@@ -443,15 +443,10 @@ def test_global_island_size_hint_ignores_unshown_ancestors(qtbot):
         for second in boxes[index + 1 :]:
             assert not first.intersects(second), (first, second)
 
-    island.set_edit_visible(False)
-    assert island.sizeHint().width() == 8 + 32
-    island.resize(island.sizeHint())
-    assert island.display_button().isHidden() is True
-    assert island.export_button().isHidden() is True
-    assert island.presentation_button().isHidden() is False
+    assert all(island.rect().contains(box) for box in boxes)
 
 
-def test_island_actions_label_presentation_and_forward_existing_typed_intents(qtbot):
+def test_island_actions_label_copy_and_forward_existing_typed_intents(qtbot):
     global_island = GlobalIsland()
     navigation = NavigationIsland()
     board = BoardIsland()
@@ -463,16 +458,14 @@ def test_island_actions_label_presentation_and_forward_existing_typed_intents(qt
 
     for island in (global_island, navigation, board, status, context):
         for button in island.findChildren(QToolButton):
-            assert button.text() == ("演示" if button is global_island.presentation_button() else "")
+            assert button.text() == ("复制高清图" if button is global_island.copy_button() else "")
             assert button.toolTip()
             assert button.accessibleName()
             assert button.focusPolicy() == Qt.TabFocus
 
-    presentation: list[bool] = []
-    global_island.presentation_toggled.connect(presentation.append)
-    QTest.mouseClick(global_island.presentation_button(), Qt.LeftButton)
-    assert presentation == [True]
-    assert global_island.presentation_button().property("active") == "true"
+    with qtbot.waitSignal(global_island.copy_requested):
+        QTest.mouseClick(global_island.copy_button(), Qt.LeftButton)
+    assert not global_island.copy_button().isCheckable()
 
     nav_actions: list[str] = []
 
@@ -797,9 +790,6 @@ def test_overflow_menu_is_deleted_after_closing_instead_of_leaking_per_open(qtbo
     assert sip.isdeleted(third)
 
 
-_EXIT_FILL = QColor("#E6ECF8")
-
-
 def test_board_context_menu_qss_matches_pg_density():
     import re
 
@@ -809,16 +799,7 @@ def test_board_context_menu_qss_matches_pg_density():
     assert "min-height: 30px" in qss
 
 
-def test_presentation_exit_qss_does_not_use_page_descendant_id():
-    import re
-
-    qss = re.sub(r"/\*.*?\*/", "", load_style_qss(), flags=re.S)
-    assert "QWidget#ultraViewPage[presentation" not in qss
-    assert "QToolButton#ultraViewGlobalPresentationButton" not in qss
-    assert 'QToolButton[chrome="ultraview"][role="presentationExit"]' in qss
-
-
-def _accent_fill_hits(widget: QWidget, fill: QColor = _EXIT_FILL) -> int:
+def _accent_fill_hits(widget: QWidget, fill: QColor) -> int:
     image = widget.grab().toImage()
     hits = 0
     for x in range(2, max(3, image.width() - 2), 3):
@@ -845,23 +826,6 @@ def _center_luma_hits(button: QToolButton, *, max_luma: float | None = None, min
                 hits += 1
             if min_luma is not None and luma > min_luma:
                 hits += 1
-    return hits
-
-
-def _white_padding_hits(widget: QWidget) -> int:
-    image = widget.grab().toImage()
-    width, height = image.width(), image.height()
-    samples = (
-        (width // 2, 2),
-        (width // 2, max(2, height - 3)),
-        (2, height // 2),
-        (max(2, width - 3), height // 2),
-    )
-    hits = 0
-    for x, y in samples:
-        pixel = QColor(image.pixel(x, y))
-        if pixel.red() > 240 and pixel.green() > 240 and pixel.blue() > 240:
-            hits += 1
     return hits
 
 
@@ -897,7 +861,7 @@ def test_board_name_and_add_icon_have_matching_outer_margins(qapp, qtbot):
     assert abs(left - right) <= 1, (left, right)
 
 
-def test_idle_presentation_button_is_not_exit_fill(qapp, qtbot):
+def test_copy_button_has_accent_fill_and_balanced_margins(qapp, qtbot):
     from mf4_analyzer.ui_kit.ultraview_style import titanium_color
     from mf4_analyzer.ui_kit import load_stylesheet
 
@@ -907,7 +871,6 @@ def test_idle_presentation_button_is_not_exit_fill(qapp, qtbot):
     try:
         host = QWidget()
         host.setObjectName("ultraViewPage")
-        host.setProperty("presentation", "false")
         layout = QHBoxLayout(host)
         layout.setContentsMargins(8, 8, 8, 8)
         island = GlobalIsland(host)
@@ -917,59 +880,15 @@ def test_idle_presentation_button_is_not_exit_fill(qapp, qtbot):
         qtbot.waitExposed(host)
         qapp.processEvents()
 
-        button = island.presentation_button()
+        button = island.copy_button()
         assert button.property("role") == "icon"
+        assert button.width() >= button.iconSize().width() + button.fontMetrics().horizontalAdvance(button.text()) + 12
         assert _accent_fill_hits(button, QColor(titanium_color("selected"))) >= 100
-        idle_width = button.width()
         left, right = _visible_margins(button, button.palette().buttonText().color())
         assert abs(left - right) <= 1, (left, right)
 
-        island.set_presentation_checked(True)
-        host.setProperty("presentation", "true")
-        host.style().unpolish(host)
-        host.style().polish(host)
-        qapp.processEvents()
-        assert button.isChecked()
-        assert button.property("role") == "presentationExit"
-        assert button.property("active") == "true"
-        assert island.property("presentation") == "true"
-        assert _accent_fill_hits(button) >= 6
-        assert _white_padding_hits(island) == 0
-        # Presentation exit is a blue wash with a selected-blue glyph, not a
-        # white-on-gradient capsule.
-        image = button.grab().toImage()
-        cx, cy = image.width() // 2, image.height() // 2
-        glyph = QColor(image.pixel(cx, cy))
-        assert glyph.blue() >= glyph.red()
-
-        island.set_presentation_checked(False)
-        host.setProperty("presentation", "false")
-        host.style().unpolish(host)
-        host.style().polish(host)
-        qapp.processEvents()
-        assert not button.isChecked()
-        assert button.property("role") == "icon"
-        assert button.property("active") == "false"
-        assert island.property("presentation") == "false"
-        assert _accent_fill_hits(button, QColor(titanium_color("selected"))) >= 100
-        assert button.width() == idle_width
     finally:
         qapp.setStyleSheet(previous)
-
-
-def test_presentation_click_cycle_restores_idle_role(qtbot):
-    island = GlobalIsland()
-    qtbot.addWidget(island)
-    island.show()
-    button = island.presentation_button()
-    QTest.mouseClick(button, Qt.LeftButton)
-    assert button.isChecked()
-    assert button.property("role") == "presentationExit"
-    QTest.mouseClick(button, Qt.LeftButton)
-    assert not button.isChecked()
-    assert button.property("role") == "icon"
-    assert button.property("active") == "false"
-    assert not button.isDown()
 
 
 def _icon_mean_color(button: QToolButton) -> QColor:
@@ -1117,15 +1036,6 @@ def test_tool_rail_icon_color_tracks_mode_and_panel_open(qtbot):
     export_open = _icon_mean_color(island.export_button())
     assert export_open.blue() >= export_open.red()
     island.set_active_panel(None)
-    rest_presentation = _icon_mean_color(island.presentation_button())
-    island.set_presentation_checked(True)
-    presented = _icon_mean_color(island.presentation_button())
-    assert island.presentation_button().property("role") == "presentationExit"
-    assert _color_distance(presented, rest_presentation) > 12
-    island.set_presentation_checked(False)
-    idle = _icon_mean_color(island.presentation_button())
-    assert island.presentation_button().property("role") == "icon"
-    assert _color_distance(idle, rest_presentation) < 12
 
 
 def test_tool_rail_empty_board_paints_library_as_primary_cta(qtbot):

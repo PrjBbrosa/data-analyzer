@@ -125,7 +125,6 @@ class _TextHarness(_Harness):
         self.layouts = []
         self.free_grid = []
         self.ratio_steps = []
-        self.presentation = []
         self.page.add_ref_requested.connect(self._on_add)
         self.page.replace_slot_requested.connect(self._on_replace)
         self.page.swap_slots_requested.connect(self._on_swap)
@@ -149,7 +148,6 @@ class _TextHarness(_Harness):
         self.page.layout_changed.connect(self._record_layout)
         self.page.free_grid_toggled.connect(self._record_free_grid)
         self.page.ratio_nudge_requested.connect(self._record_ratio)
-        self.page.presentation_toggled.connect(self._record_presentation)
         self.page.set_library_rows([])
         self.page.set_board(self.board)
 
@@ -526,17 +524,9 @@ def test_save_reopen_and_export_keep_text_parity(qtbot):
     assert image.width() > 1 and image.height() > 1
 
 
-def test_presentation_overview_template_do_not_create_or_leave_editor(qtbot):
+def test_overview_template_do_not_create_or_leave_editor(qtbot):
     harness = _TextHarness(qtbot)
     sink = _TextSink(harness.page, harness.board)
-    harness.page.set_presentation_active(True)
-    QApplication.processEvents()
-    button = harness.page.tool_rail().tool_button(AUTHOR_TOOL_TEXT)
-    assert button is None or not button.isEnabled()
-    harness.page._on_text_tool_shortcut()
-    assert harness.page.interaction().active_tool() == TOOL_SELECT
-    harness.page.set_presentation_active(False)
-
     harness.page.show_overview()
     QApplication.processEvents()
     overview_button = harness.page.tool_rail().tool_button(AUTHOR_TOOL_TEXT)

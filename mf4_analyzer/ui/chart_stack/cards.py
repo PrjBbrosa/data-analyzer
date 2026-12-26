@@ -4,7 +4,7 @@ from functools import partial
 from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QTimer, pyqtSignal
 from PyQt5.QtGui import QColor, QKeySequence
 from PyQt5.QtWidgets import (
-    QAction, QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMessageBox,
+    QAction, QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QMessageBox,
     QPushButton, QSizePolicy,
     QToolButton, QVBoxLayout, QWidget,
 )
@@ -16,6 +16,7 @@ from ...ui_kit.control_style import CONTROL_COLORS
 from ...ui_kit.dialog_geometry import fit_popover
 from ...ui_kit.icons import Icons
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
+from ...ui_kit.menus import apply_rounded_menu_chrome
 from ...ui_kit.motion import MotionPolicy, POLICY_LIGHT, resolve_policy
 from ...ui_kit.page_accent import set_page_accent
 from ...ui_kit.popup_trigger import bind_popup_trigger
@@ -140,6 +141,7 @@ class _ChartCard(QWidget):
     """Canvas + its NavigationToolbar in a vertical layout."""
 
     copy_image_requested = pyqtSignal()  # emitted when the toolbar copy btn is clicked
+    copy_scaled_requested = pyqtSignal(int)
     annotation_enabled_changed = pyqtSignal(bool)
     tick_density_changed = pyqtSignal(int, int)
     quickref_requested = pyqtSignal()
@@ -354,9 +356,11 @@ class _ChartCard(QWidget):
         self.set_copy_feedback()
         self._copy_btn.setIconSize(QSize(18, 18))
         self._copy_btn.setFixedSize(QSize(32, 32))
-        self._copy_btn.setToolTip("复制为图片（含游标线和读数）")
+        self._copy_btn.setToolTip("高清复制（含游标线和读数），右键选择清晰度")
         self._copy_btn.setAutoRaise(True)
         self._copy_btn.clicked.connect(self.copy_image_requested)
+        self._copy_btn.setContextMenuPolicy(Qt.CustomContextMenu)
+        self._copy_btn.customContextMenuRequested.connect(self._show_copy_menu)
         self.copy_image_requested.connect(
             lambda: self.mark_discovered("chart.copy_image")
         )
@@ -396,6 +400,24 @@ class _ChartCard(QWidget):
                 self._annotation_btn
             )
             self._install_compact_clear_annotation_control_after(annotation_act)
+
+    def _show_copy_menu(self, pos):
+        menu = QMenu(self._copy_btn)
+        menu.setAttribute(Qt.WA_DeleteOnClose)
+        apply_rounded_menu_chrome(menu)
+        for scale in (0, 1, 2, 4):
+            label = "原始清晰度（默认高清）" if not scale else f"{scale}×"
+            action = menu.addAction(label)
+            action.setData(scale)
+            action.triggered.connect(partial(self._copy_at_scale, scale))
+        menu.popup(self._copy_btn.mapToGlobal(pos))
+
+    def _copy_at_scale(self, scale, _checked=False):
+        if scale:
+            self.mark_discovered("chart.copy_image")
+            self.copy_scaled_requested.emit(scale)
+        else:
+            self.copy_image_requested.emit()
 
     def set_copy_feedback(self, copied=False):
         """A second copy restarts the acknowledgement on the shared toolbar."""

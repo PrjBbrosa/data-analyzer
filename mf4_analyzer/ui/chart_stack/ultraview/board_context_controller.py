@@ -16,6 +16,7 @@ from PyQt5.QtWidgets import QActionGroup, QApplication, QMenu, QWidget
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
 from mf4_analyzer.ui.ultraview_state import LAYOUT_MODE_FREE_GRID
 
+from .compositor import ORIGINAL_SCALE
 from .card_widgets import UltraViewCard
 from .chrome_islands import CardContextIsland
 from .smart_layout_settings import (
@@ -71,7 +72,6 @@ class BoardContextController:
         free_grid: QWidget,
         grid: QWidget,
         card_context: CardContextIsland,
-        is_presentation: Callable[[], bool],
         overview_visible: Callable[[], bool],
         focus_visible: Callable[[], bool],
         drag_active: Callable[[], bool],
@@ -98,7 +98,6 @@ class BoardContextController:
         self._free_grid = free_grid
         self._grid = grid
         self._card_context = card_context
-        self._is_presentation = is_presentation
         self._overview_visible = overview_visible
         self._focus_visible = focus_visible
         self._drag_active = drag_active
@@ -157,8 +156,7 @@ class BoardContextController:
 
     def board_context_menu_blocked(self) -> bool:
         return bool(
-            self._is_presentation()
-            or self._overview_visible()
+            self._overview_visible()
             or self._focus_visible()
             or self._drag_active()
             or self._viewport_panning()
@@ -321,4 +319,4 @@ class BoardContextController:
         self._copy_board()
 
     def on_board_menu_export(self, _checked: bool = False) -> None:
-        self._export_png(1)
+        self._export_png(ORIGINAL_SCALE)

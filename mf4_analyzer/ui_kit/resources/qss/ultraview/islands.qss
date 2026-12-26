@@ -558,44 +558,6 @@ QLabel#ultraViewCardStatus[status="fresh"] {
     color: {{UV_SUCCESS}};
 }
 
-/* Presentation-exit chrome is owned by the island/button properties, not a
- * page-descendant plus unique objectName (Qt ID matching ignores that
- * ancestor qualifier).  Paint the island itself so the 4px padding does
- * not show as a white square around the 32px exit control. */
-QFrame#ultraViewGlobalIsland[presentation="true"] {
-    background-color: {{UV_SELECTED_WASH}};
-    border-color: {{UV_SELECTED}};
-}
-QFrame#ultraViewGlobalIsland[presentation="true"]:hover {
-    background-color: {{UV_SELECTED_HOVER}};
-    border-color: {{UV_SELECTED}};
-}
-QToolButton[chrome="ultraview"][role="presentationExit"],
-QToolButton[chrome="ultraview"][role="presentationExit"]:checked {
-    min-width: 30px;
-    max-width: 30px;
-    min-height: 30px;
-    max-height: 30px;
-    padding: 0;
-    margin: 0;
-    border: 1px solid {{UV_SELECTED}};
-    border-radius: 7px;
-    background-color: {{UV_SELECTED_WASH}};
-    color: {{UV_SELECTED}};
-}
-QToolButton[chrome="ultraview"][role="presentationExit"]:hover,
-QToolButton[chrome="ultraview"][role="presentationExit"]:checked:hover {
-    border-color: {{UV_SELECTED}};
-    background-color: {{UV_SELECTED_HOVER}};
-    color: {{UV_SELECTED_INK}};
-}
-QToolButton[chrome="ultraview"][role="presentationExit"]:pressed,
-QToolButton[chrome="ultraview"][role="presentationExit"]:checked:pressed {
-    border-color: {{UV_SELECTED}};
-    background-color: {{UV_SELECTED_HOVER}};
-    color: {{UV_SELECTED_INK}};
-}
-
 QWidget#ultraViewEmptySlot {
     border-color: {{ULTRAVIEW_EMPTY_SLOT_EDGE_ISLAND}};
     background-color: {{ULTRAVIEW_EMPTY_SLOT_BG_TINT}};
@@ -654,14 +616,14 @@ QToolButton#ultraViewZoomResetButton:focus {
     border-color: {{ULTRAVIEW_ZOOM_BUTTON_EDGE_FOCUS}};
 }
 
-QFrame#ultraViewGlobalIsland QToolButton[presentationPrimary="true"][role="icon"][chrome="ultraview"] {
-    max-width: 72px;
+QFrame#ultraViewGlobalIsland QToolButton[copyPrimary="true"][role="icon"][chrome="ultraview"] {
+    max-width: 120px;
     padding: 0 3px;
     background-color: {{UV_SELECTED}};
     color: {{ULTRAVIEW_BOARD_POPOVER_CREATE_TEXT}};
     font-weight: 600;
 }
-QFrame#ultraViewGlobalIsland QToolButton[presentationPrimary="true"][role="icon"][chrome="ultraview"]:hover {
+QFrame#ultraViewGlobalIsland QToolButton[copyPrimary="true"][role="icon"][chrome="ultraview"]:hover {
     background-color: {{UV_BRAND_DEEP}};
 }
 QFrame#ultraViewDisplayPopover QToolButton,

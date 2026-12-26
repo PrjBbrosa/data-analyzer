@@ -322,7 +322,6 @@ class _Harness:
         self.layouts: list[str] = []
         self.free_grid: list[bool] = []
         self.ratio_steps: list[int] = []
-        self.presentation: list[bool] = []
         self.page.add_ref_requested.connect(self._on_add)
         self.page.replace_slot_requested.connect(self._on_replace)
         self.page.swap_slots_requested.connect(self._on_swap)
@@ -347,7 +346,6 @@ class _Harness:
         self.page.layout_changed.connect(self._record_layout)
         self.page.free_grid_toggled.connect(self._record_free_grid)
         self.page.ratio_nudge_requested.connect(self._record_ratio)
-        self.page.presentation_toggled.connect(self._record_presentation)
         self.page.set_library_rows(_rows())
         self.page.set_board(self.board)
 
@@ -454,9 +452,6 @@ class _Harness:
 
     def _record_ratio(self, steps: int) -> None:
         self.ratio_steps.append(int(steps))
-
-    def _record_presentation(self, on: bool) -> None:
-        self.presentation.append(bool(on))
 
     def fill_board(self, count: int = 4) -> None:
         for index in range(count):
@@ -1138,17 +1133,6 @@ def test_armed_replacement_blocks_inspect_on_filled_double_click(qtbot):
     assert harness.page.replacement_ref() == ("time", "arm-0")
 
 
-def test_presentation_filled_double_click_opens_inspect(qtbot):
-    harness = _Harness(qtbot)
-    _free, (card,) = _prepare_free_grid(harness, qtbot, "pres-0")
-    harness.page.set_presentation_active(True)
-    _dblclick(card)
-    _dblclick(card)
-    assert harness.page.is_presentation_active() is True
-    assert harness.page.focus_layer().isVisible()
-    assert harness.focused == [("time", "pres-0")]
-
-
 def test_stale_card_sync_button_emits_page_intent(qtbot):
     harness = _Harness(qtbot)
     ref = make_ref("time", "time-1")
@@ -1277,27 +1261,6 @@ def test_escape_clears_replacement_after_focus(qtbot):
     assert harness.page.replacement_slot() == "primary"
     harness.page.handle_escape()
     assert harness.page.replacement_slot() is None
-
-
-def test_escape_exits_presentation_after_focus_and_replacement(qtbot):
-    harness = _Harness(qtbot)
-    set_layout(harness.board, "hero_left_4")
-    ref = make_ref("time", "time-1")
-    add_ref(harness.board, ref)
-    harness.page.set_board(harness.board)
-    harness.page.set_preview(ref, FakePreview(ref=ref, image=_image(), title="道路输入"))
-    harness.page._on_focus("time", "time-1")
-    harness.page.arm_replacement("time", "time-1")
-    harness.page.set_presentation_active(True)
-    harness.page.handle_escape()
-    assert not harness.page.focus_layer().isVisible()
-    assert harness.page.is_presentation_active() is True
-    harness.page.handle_escape()
-    assert harness.page.replacement_slot() is None
-    assert harness.page.is_presentation_active() is True
-    harness.page.handle_escape()
-    assert harness.page.is_presentation_active() is False
-    assert harness.presentation == [False]
 
 
 def test_compare_filter_and_axis_warnings_do_not_mutate_board(qtbot):
@@ -1545,18 +1508,26 @@ def test_reset_sheet_session_clears_compare_filter_and_library_pin(qtbot, qapp):
     assert harness.board.show_sources is False
 
 
-def test_presentation_restores_visible_global_edit_controls(qtbot):
+def test_global_copy_and_export_choices_share_resolution_options(qtbot):
     harness = _Harness(qtbot)
-    global_island = harness.page.global_island()
-    rail = harness.page.tool_rail()
-    assert global_island.display_button().isVisible() is True
-    assert rail.isVisible() is True
-    harness.page.set_presentation_active(True)
-    assert global_island.display_button().isVisible() is False
-    assert rail.isVisible() is False
-    harness.page.set_presentation_active(False)
-    assert global_island.display_button().isVisible() is True
-    assert rail.isVisible() is True
+    island = harness.page.global_island()
+    assert island.findChild(QToolButton, "ultraViewGlobalPresentationButton") is None
+    assert island.copy_button().isVisible()
+    scaled = []
+    harness.page.copy_scaled_requested.connect(scaled.append)
+    island.copy_button().click()
+    assert harness.copied_board == 1
+    for suffix in ("Original", "1x", "2x", "4x"):
+        for action in ("Copy", "Png"):
+            island.export_button().click()
+            menu = harness.page.canvas_host().overlay("export")
+            button = menu.findChild(QPushButton, f"ultraViewExport{action}{suffix}Button")
+            assert button.isVisible() and menu.rect().contains(button.geometry())
+            button.click()
+            assert not menu.isVisible()
+    assert harness.copied_board == 2
+    assert scaled == [1, 2, 4]
+    assert harness.exports == [0, 1, 2, 4]
 
 
 def test_live_card_chrome_prefers_library_over_stale_preview(qtbot):
@@ -3806,7 +3777,7 @@ def test_display_and_export_overlays_anchor_under_global_island(qtbot):
     assert abs(overlay.geometry().right() - island.geometry().right()) <= 2
     assert overlay.geometry().left() > rail.geometry().right()
     assert overlay.height() <= overlay.sizeHint().height() + 24
-    assert overlay.height() < 170
+    assert overlay.height() < 220
 
 
 def _floating_chrome_geometry(page):
@@ -3922,13 +3893,6 @@ def test_empty_board_library_cta_and_canvas_hint_retract_after_cards(qtbot):
     qtbot.wait(20)
     assert page.active_panel() is None
     assert hint.isVisible()
-
-    page.set_presentation_active(True)
-    assert not hint.isVisible()
-    page.set_presentation_active(False)
-    qtbot.wait(20)
-    assert hint.isVisible()
-    assert library.property("emptyCta") == "true"
 
     add_ref(harness.board, make_ref("time", "time-1"))
     page.set_board(harness.board)
@@ -4993,7 +4957,7 @@ def test_right_click_on_card_without_drag_opens_card_menu(qtbot):
     _close_named_menus("ultraViewCardMenu")
 
 
-def test_board_context_menu_suppressed_during_overview_presentation_and_drag(qtbot):
+def test_board_context_menu_suppressed_during_overview_and_drag(qtbot):
     harness = _Harness(qtbot)
     _prepare_free_grid(harness, qtbot, "a", "b")
     free = harness.page._free_grid
@@ -5003,11 +4967,6 @@ def test_board_context_menu_suppressed_during_overview_presentation_and_drag(qtb
     _send_context_menu(free, pos)
     assert _visible_menus(BOARD_MENU_OBJECT_NAME) == []
     harness.page.hide_overview()
-
-    harness.page.set_presentation_active(True)
-    _send_context_menu(free, pos)
-    assert _visible_menus(BOARD_MENU_OBJECT_NAME) == []
-    harness.page.set_presentation_active(False)
 
     harness.page._drag_kind = "card"
     _send_context_menu(free, pos)
@@ -5054,7 +5013,7 @@ def test_board_context_menu_escape_closes_and_actions_emit(qtbot):
     by_text[BOARD_MENU_ARRANGE].trigger()
     by_text[BOARD_MENU_COMPACT].trigger()
     assert harness.copied_board == 1
-    assert harness.exports == [1]
+    assert harness.exports == [0]
     assert harness.auto_arrange == 1
     assert harness.compact_arrange == 1
     harness.page.can_undo_auto_arrange = lambda: True

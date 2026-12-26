@@ -3,6 +3,8 @@
 import numpy as np
 import pytest
 from PyQt5.QtCore import Qt
+from PyQt5.QtGui import QPixmap
+from PyQt5.QtWidgets import QWidget
 
 from tests.ui.test_pinned_cursor_capture import _make_stack
 from tests.ui.test_ultraview_capture import _make_coord, _ref
@@ -40,11 +42,12 @@ def test_capture_matches_scrolled_plot_and_axis_without_rail(chart, scale):
     for pos in (0, bar.maximum() // 2, bar.maximum()):
         bar.setValue(pos)
         anchor = canvas._subplot_viewport.anchor()
-        reference = plot.grab()
-        if scale == 2:
-            reference = reference.scaled(
-                plot.size() * scale, Qt.IgnoreAspectRatio, Qt.SmoothTransformation,
-            )
+        density = plot.devicePixelRatioF() * scale
+        reference = QPixmap(round(plot.width() * density), round(plot.height() * density))
+        reference.setDevicePixelRatio(density)
+        reference.fill(Qt.transparent)
+        QWidget.render(plot, reference)
+        reference.setDevicePixelRatio(1)
         capture = stack.grab_presentation_pixmap(canvas, scale=scale, auto_preview=True)
         assert capture.size() == reference.size()
         assert canvas._subplot_viewport.anchor() == anchor

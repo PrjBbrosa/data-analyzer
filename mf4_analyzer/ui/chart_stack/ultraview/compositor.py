@@ -1,6 +1,6 @@
 """Off-screen UltraView board compositor.
 
-Template boards stay on the 1600×900 (1×) / 3200×1800 (2×) baseline.
+Template boards use a 1600×900 baseline at 1×.
 Free-grid export uses the placed-content bounding box at the canonical
 1600-wide cell pitch — the same crop on-screen fit-to-content uses — never
 the empty 12-column floor, screen halo, or the live viewport zoom. Does not
@@ -39,6 +39,7 @@ from mf4_analyzer.ui.ultraview_state import (
     slot_occupant,
 )
 
+from ...export_render import MAX_EXPORT_EDGE, MAX_EXPORT_PIXELS
 from .author_render import draw_author_objects
 from .author_style import active_author_theme
 from .canvas_dots import board_bg, build_dot_tile, dot_tile_key
@@ -66,8 +67,12 @@ from .preview_store import PreviewStore
 from .widgets_common import MARKED_STATUSES, SYNC_FAILURES
 
 TITLE_BAND = 36
-MAX_EXPORT_EDGE = 8192
-MAX_EXPORT_PIXELS = 16_000_000
+ORIGINAL_SCALE = 0
+EXPORT_SCALES = (ORIGINAL_SCALE, 1, 2, 4)
+
+
+def export_label(scale: int) -> str:
+    return "原始清晰度" if scale == ORIGINAL_SCALE else f"{scale}×"
 
 
 def card_bg():
@@ -109,7 +114,7 @@ def output_size(scale: int, layout_id: str | None = None) -> tuple[int, int]:
     use the same logical-board floor as the on-screen reading canvas so cards
     are not crushed below the readable content target.
     """
-    factor = 1 if int(scale) <= 1 else 2
+    factor = max(1, int(scale))
     width, height = BASE_BOARD_SIZE
     if layout_id:
         width, height = logical_board_size(layout_id, BASE_BOARD_SIZE)
@@ -174,25 +179,25 @@ def free_grid_output_size(
 ) -> tuple[int, int]:
     """Return the free-grid export canvas: content bounding box, no halo."""
     _metrics, _origin, width, height = _free_grid_export_layout(board)
-    factor = 1 if int(scale) <= 1 else 2
+    factor = max(1, int(scale))
     extra = TITLE_BAND if title else 0
     return width * factor, (height + extra) * factor
 
 
 def composed_slot_rects(
-    board: UltraViewBoardState, *, scale: int = 1, title: bool = True
+    board: UltraViewBoardState, *, scale: float = 1, title: bool = True
 ) -> dict[str, tuple[int, int, int, int]]:
     """Pixel rectangles in the composed image, including the optional title band."""
-    factor = 1 if int(scale) <= 1 else 2
+    factor = float(scale)
     title_h = TITLE_BAND if title else 0
     if board.layout_mode == LAYOUT_MODE_FREE_GRID:
         metrics, origin, _width, _height = _free_grid_export_layout(board)
         return {
             f"grid:{item.ref.section}:{item.ref.view_id}": (
-                x * factor,
-                (y + title_h) * factor,
-                width * factor,
-                height * factor,
+                round(x * factor),
+                round((y + title_h) * factor),
+                round(width * factor),
+                round(height * factor),
             )
             for item in board.free_grid
             for x, y, width, height in (
@@ -205,13 +210,43 @@ def composed_slot_rects(
     rects = slot_rects(board.layout_id, content, board.primary_ratio)
     return {
         slot_id: (
-            x * factor,
-            (y + title_h) * factor,
-            w * factor,
-            h * factor,
+            round(x * factor),
+            round((y + title_h) * factor),
+            round(w * factor),
+            round(h * factor),
         )
         for slot_id, (x, y, w, h) in rects.items()
     }
+
+
+def _slots(board):
+    if board.layout_mode == LAYOUT_MODE_FREE_GRID:
+        for item in board.free_grid:
+            yield f"grid:{item.ref.section}:{item.ref.view_id}", item.ref
+    else:
+        for key in layout_slots(board.layout_id):
+            yield key, slot_occupant(board, key)
+
+
+def _original_factor(board, records, statuses, width, height, title):
+    """Fit every available source pixel, preserving one scale across the board."""
+    rects = composed_slot_rects(board, title=title)
+    wanted = 1.0
+    for key, ref in _slots(board):
+        image = getattr(records.get(ref), "image", None)
+        if not PreviewStore.image_valid(image) or statuses.get(ref) == STATUS_MISSING:
+            continue
+        _, _, w, h = rects[key]
+        w -= 2 * CARD_IMAGE_PADDING
+        h -= CARD_HEADER_HEIGHT + 2 * CARD_IMAGE_PADDING
+        if w > 0 and h > 0:
+            wanted = max(wanted, image.width() / w, image.height() / h)
+    limit = min(MAX_EXPORT_EDGE / max(width, height),
+                math.sqrt(MAX_EXPORT_PIXELS / (width * height)))
+    # A nearly exact fit can still exceed the pixel budget after rounding.
+    limited = (wanted > limit or
+               math.ceil(width * wanted) * math.ceil(height * wanted) > MAX_EXPORT_PIXELS)
+    return min(wanted, limit), limited
 
 
 def _guard_export_size(width: int, height: int) -> None:
@@ -254,23 +289,33 @@ def compose_board(
     scale: int = 1,
     title: bool = True,
 ) -> QImage:
-    factor = 1 if int(scale) <= 1 else 2
     width, height = (
-        free_grid_output_size(board, factor, title=title)
+        free_grid_output_size(board, 1, title=title)
         if board.layout_mode == LAYOUT_MODE_FREE_GRID
-        else output_size(factor, board.layout_id)
+        else output_size(1, board.layout_id)
     )
+    limited = False
+    if scale == ORIGINAL_SCALE:
+        factor, limited = _original_factor(board, records, statuses, width, height, title)
+    else:
+        factor = max(1, int(scale))
+    dimension = math.floor if limited else math.ceil
+    width, height = dimension(width * factor), dimension(height * factor)
     _guard_export_size(width, height)
     image = QImage(width, height, QImage.Format_ARGB32)
     if image.isNull():
         raise ComposeError("allocation_failed", f"无法分配 {width}×{height} 合成图")
     image.setDevicePixelRatio(1.0)
+    if limited:
+        image.setText("UltraViewLimited", "1")
     painter = QPainter(image)
     try:
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.TextAntialiasing, True)
         draw_export_canvas(painter, width, height)
-        _draw_board(painter, board, records, statuses, factor, title=title)
+        _draw_board(
+            painter, board, records, statuses, factor, title=title,
+        )
     finally:
         painter.end()
     return image
@@ -298,19 +343,19 @@ def save_composed_png(image: QImage, path) -> None:
         raise ComposeError("save_failed", str(exc)) from exc
 
 
-def _draw_board(painter, board, records, statuses, factor: int, *, title: bool) -> None:
+def _draw_board(painter, board, records, statuses, factor: float, *, title: bool) -> None:
     if title:
-        title_h = TITLE_BAND * factor
+        title_h = round(TITLE_BAND * factor)
         font = QFont()
-        font.setPixelSize(max(12, 16 * factor))
+        font.setPixelSize(max(1, round(16 * factor)))
         font.setBold(True)
         painter.setFont(font)
         painter.setPen(title_color())
         painter.drawText(
             QRect(
-                BOARD_PADDING * factor,
+                round(BOARD_PADDING * factor),
                 0,
-                painter.device().width() - 2 * BOARD_PADDING * factor,
+                painter.device().width() - 2 * round(BOARD_PADDING * factor),
                 title_h,
             ),
             Qt.AlignVCenter | Qt.AlignLeft,
@@ -318,11 +363,7 @@ def _draw_board(painter, board, records, statuses, factor: int, *, title: bool) 
         )
     rects = composed_slot_rects(board, scale=factor, title=title)
     free = board.layout_mode == LAYOUT_MODE_FREE_GRID
-    if free:
-        slots = ((f"grid:{item.ref.section}:{item.ref.view_id}", item.ref) for item in board.free_grid)
-    else:
-        slots = ((key, slot_occupant(board, key)) for key in layout_slots(board.layout_id))
-    for key, ref in slots:
+    for key, ref in _slots(board):
         draw_card(
             painter, rects[key], ref, records.get(ref), statuses.get(ref) or STATUS_MISSING,
             factor=factor, show_title=board.show_titles, show_source=board.show_sources,
@@ -335,7 +376,7 @@ def _draw_board(painter, board, records, statuses, factor: int, *, title: bool) 
 def _draw_free_grid_author_objects(
     painter: QPainter,
     board: UltraViewBoardState,
-    factor: int,
+    factor: float,
     *,
     title: bool,
 ) -> None:
@@ -377,7 +418,7 @@ def draw_card(
     record: object | None,
     status: str,
     *,
-    factor: int = 1,
+    factor: float = 1,
     show_title: bool = True,
     show_source: bool = True,
     locked: bool = False,
@@ -389,7 +430,7 @@ def draw_card(
         painter.translate(x, y)
         painter.setClipRect(0, 0, w, h)
         painter.scale(factor, factor)
-        width, height = w // factor, h // factor
+        width, height = round(w / factor), round(h / factor)
         edge = QColor(titanium_color("warning")) if status == STATUS_ORPHANED else card_border()
         painter.setPen(QPen(edge, 1.0))
         painter.setBrush(card_bg())
@@ -411,12 +452,14 @@ def draw_card(
     finally:
         painter.restore()
 
-    # Use physical pixels here. A 2× PNG must still never upscale a raw preview.
-    pad = CARD_IMAGE_PADDING * factor
-    header = CARD_HEADER_HEIGHT * factor
+    # Map the inner reading box directly so fractional scales keep every pixel.
+    pad = round(CARD_IMAGE_PADDING * factor)
+    header = round(CARD_HEADER_HEIGHT * factor)
     _draw_preview(
         painter, record, status, x + pad, y + header + pad,
-        w - 2 * pad, h - header - 2 * pad, factor,
+        round((width - 2 * CARD_IMAGE_PADDING) * factor),
+        round((height - CARD_HEADER_HEIGHT - 2 * CARD_IMAGE_PADDING) * factor),
+        factor,
     )
 
 
@@ -486,13 +529,14 @@ def _draw_preview(painter, record, status, x, y, w, h, factor) -> None:
     image = getattr(record, "image", None) if record is not None else None
     usable = PreviewStore.image_valid(image) and status != STATUS_MISSING
     if not usable:
-        painter.setFont(_card_font(12 * factor))
+        painter.setFont(_card_font(max(1, round(12 * factor))))
         painter.setPen(muted_color())
         message = STATUS_TEXT.get(status, "暂无结果")
         if status in (STATUS_MISSING, "no_result"):
             message += "\nUltraView 不会自动计算"
         painter.drawText(QRect(x, y, w, h), Qt.AlignCenter | Qt.TextWordWrap, message)
         return
+    # Keep cached images at native size when no live chart can be rendered.
     dw, dh = _contain_size(image.width(), image.height(), w, h)
     scaled = image.scaled(dw, dh, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     ox = x + max(0, (w - scaled.width()) // 2)

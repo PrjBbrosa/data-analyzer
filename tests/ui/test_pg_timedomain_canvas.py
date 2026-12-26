@@ -6546,18 +6546,7 @@ class TestTimeDomainCanvasPGVisualParityScreenshots:
 
 
 class TestTimeDomainCanvasPGHiDpiGrab:
-    """Spec §E: copy/save must render the scene at a HIGHER scale so the
-    bitmap is DPI-independent and crisp (matplotlib-figure-DPI parity),
-    while a CAP keeps export fast.
-
-    Capping rule under test (single, documented in ``grab_pixmap``):
-    effective scale = clamp(requested, 1.0, MAX_WIDTH / base_width),
-    where MAX_WIDTH = ``_HIDPI_MAX_WIDTH`` (2560). The result width
-    never exceeds the ceiling and never downscales below 1×.
-
-    Gates are GEOMETRY only (pixmap dimensions), never pixel-byte
-    comparison.
-    """
+    """Explicit exports use the output budget. Automatic previews retain the width cap."""
 
     def test_default_grab_pixmap_is_1x_unchanged(self, qapp):
         from PyQt5.QtCore import QCoreApplication
@@ -6694,7 +6683,7 @@ class TestTimeDomainCanvasPGHiDpiGrab:
         assert not pix.isNull()
         assert entered == []
 
-    def test_hidpi_scaled_grab_uses_single_widget_grab(self, qapp):
+    def test_hidpi_scaled_grab_paints_once_without_grab(self, qapp, qtbot):
         from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
 
         class SpyWidget(QWidget):
@@ -6707,26 +6696,27 @@ class TestTimeDomainCanvasPGHiDpiGrab:
                 self.grab_calls += 1
                 return super().grab(*args, **kwargs)
 
-            def render(self, *args, **kwargs):  # noqa: N802 - Qt API
+            def paintEvent(self, event):
                 self.render_calls += 1
-                return super().render(*args, **kwargs)
+                super().paintEvent(event)
 
         widget = SpyWidget()
+        qtbot.addWidget(widget)
         widget.resize(120, 80)
         widget.show()
         qapp.processEvents()
 
+        widget.render_calls = 0
         pix = TimeDomainCanvasPG._grab_widget_scaled(widget, 2.0)
 
         assert not pix.isNull()
-        assert widget.grab_calls == 1
-        assert widget.render_calls == 0
-        assert pix.width() == 240
-        assert pix.height() == 160
+        assert widget.grab_calls == 0
+        assert widget.render_calls == 1
+        assert pix.width() == 240 * widget.devicePixelRatioF()
+        assert pix.height() == 160 * widget.devicePixelRatioF()
 
-    def test_grab_pixmap_caps_width_for_large_canvas(self, qapp):
+    def test_grab_pixmap_exceeds_preview_cap_for_large_canvas(self, qapp):
         from PyQt5.QtCore import QCoreApplication
-        from mf4_analyzer.ui.pg_canvases import _HIDPI_MAX_WIDTH
 
         canvas = _pg_canvas(qapp)
         # A large canvas: 2× would blow past the 2560px ceiling.
@@ -6739,15 +6729,8 @@ class TestTimeDomainCanvasPGHiDpiGrab:
         assert not base.isNull()
         hi = canvas.grab_pixmap(scale=2.0)
         assert not hi.isNull()
-        # Cap enforced: even with a 2× request the width does not exceed
-        # the ceiling (small slack for rounding).
-        assert hi.width() <= _HIDPI_MAX_WIDTH + 2, (
-            f"hi.width()={hi.width()} exceeds cap {_HIDPI_MAX_WIDTH}"
-        )
-        # But the cap must still magnify beyond 1× when there is headroom.
-        assert hi.width() > base.width(), (
-            "capped scale should still magnify a 1800px canvas toward 2560px"
-        )
+        assert hi.width() == round(canvas.width() * canvas.devicePixelRatioF() * 2)
+        assert hi.width() > base.width()
 
     def test_capped_hidpi_scale_helper_rules(self):
         from mf4_analyzer.ui.pg_canvases import (
@@ -6779,8 +6762,8 @@ class TestTimeDomainCanvasPGHiDpiGrab:
         QCoreApplication.processEvents()
 
         null_pix = QPixmap()  # null pixmap
-        monkeypatch.setattr(canvas, "grab", lambda *a, **k: null_pix)
-        monkeypatch.setattr(canvas._glw, "grab", lambda *a, **k: null_pix)
+        monkeypatch.setattr("mf4_analyzer.ui.pg_canvas.renderer.render_widget",
+                            lambda *a, **k: null_pix)
 
         pix = canvas.grab_pixmap(scale=2.0)
         assert pix is not None

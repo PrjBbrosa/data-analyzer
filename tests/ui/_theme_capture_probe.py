@@ -20,7 +20,7 @@ import zipfile
 from pathlib import Path
 
 from PyQt5.QtGui import QColor, QImage, QPixmap
-from PyQt5.QtWidgets import QApplication
+from PyQt5.QtWidgets import QApplication, QWidget
 
 app = QApplication([])
 
@@ -88,10 +88,10 @@ def seams():
     left, right = _solid(40, 30), _solid(50, 20)
 
     class _Card:
-        canvas = object()
+        canvas = QWidget()
 
     class _Stack:
-        canvas_time = object()
+        canvas_time = QWidget()
         _secondary_card = _Card()
 
         def split_active(self):
@@ -104,7 +104,7 @@ def seams():
             pass
 
     grabs = iter((left, right))
-    stack_module._grab_pixmap_hidpi = lambda canvas: next(grabs)
+    stack_module._grab_pixmap_hidpi = lambda canvas, scale: next(grabs)
     split = stack_module.ChartStack._combined_split_pixmap(_Stack()).toImage()
     composed = AnalysisSectionPage._compose_pixmaps(None, [left, right], 1.0).toImage()
     return {

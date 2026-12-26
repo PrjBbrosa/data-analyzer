@@ -101,12 +101,11 @@ def test_full_ultraview_export_sequence_stays_zero_compute(qapp, qtbot, tmp_path
         time_ref, _image(32, 24), digest="seq", meta=_meta(time_ref, title="T")
     )
     uv._on_focus("time", time_id)
-    uv._on_presentation(True)
     uv.copy_card_to_clipboard(time_ref)
     uv.copy_board_to_clipboard()
     uv.export_png_to_path(tmp_path / "uv-1x.png", scale=1)
     uv.export_png_to_path(tmp_path / "uv-2x.png", scale=2)
-    uv._on_presentation(False)
+    uv.export_png_to_path(tmp_path / "uv-original.png")
     page = win.chart_stack.page_ultraview
     page.set_library_visible(True)
     page.tool_rail().panel_button("filter").click()

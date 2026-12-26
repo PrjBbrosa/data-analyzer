@@ -1483,6 +1483,13 @@ class QualityManager(_CanvasBackref):
             try:
                 saved.append((it, it.opts.get("antialias", False)))
                 it.opts["antialias"] = True
+                # A pending range change can copy the owner's options back
+                # onto the child during the export's first paint.
+                if isinstance(it, pg.PlotCurveItem):
+                    owner = it.parentItem()
+                    if isinstance(owner, pg.PlotDataItem) and owner.curve is it:
+                        saved.append((owner, owner.opts["antialias"]))
+                        owner.opts["antialias"] = True
             except Exception:
                 pass
         try:

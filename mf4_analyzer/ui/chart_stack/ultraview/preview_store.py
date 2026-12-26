@@ -67,6 +67,8 @@ class PreviewRecord:
     resolution_stale: bool = False
     # Current content captured before AA settled. Not a stale digest.
     provisional: bool = False
+    # Only retained while the shared pixel budget has room. Never persisted.
+    original: QImage | None = None
 
 
 @dataclass(frozen=True)
@@ -171,6 +173,7 @@ class PreviewStore(QObject):
         record = PreviewRecord(
             ref=ref,
             image=stored,
+            original=normalized if normalized is not stored else None,
             captured_digest=digest,
             captured_at=float(ts),
             axis_kind=meta.axis_kind,
@@ -185,6 +188,10 @@ class PreviewStore(QObject):
             provisional=provisional,
             resolution_stale=False,
         )
+        previous = self._records.get(ref)
+        if previous is not None:
+            # A page can still hold the outgoing record until its next projection.
+            previous.original = None
         self._records[ref] = record
         self._enforce_budget()
         return True
@@ -194,6 +201,12 @@ class PreviewStore(QObject):
 
     def get(self, ref: UltraViewRef) -> PreviewRecord | None:
         return self._records.get(ref)
+
+    def export_image(self, ref: UltraViewRef) -> QImage | None:
+        record = self.get(ref)
+        if record is None or not self.image_valid(record.image):
+            return None
+        return record.original if record.original is not None else record.image
 
     def mark_resolution_stale(self, ref: UltraViewRef, stale: bool = True) -> None:
         """Set or clear the D11 ``resolution_stale`` flag. No-op if missing."""
@@ -217,11 +230,13 @@ class PreviewStore(QObject):
         record = self._records.pop(ref, None)
         if record is not None:
             record.image = None
+            record.original = None
 
     def clear(self) -> None:
         self._require_gui_thread()
         for record in self._records.values():
             record.image = None
+            record.original = None
         self._records.clear()
         self._residency.clear()
         self._clock = 0
@@ -371,9 +386,20 @@ class PreviewStore(QObject):
             if image is None or image.isNull():
                 continue
             total += image.width() * image.height()
+            if record.original is not None:
+                total += record.original.width() * record.original.height()
         return total
 
     def _enforce_budget(self) -> None:
+        # Export detail may use spare capacity but must never evict a preview.
+        pixels = self._raw_pixel_count()
+        if pixels > MAX_PREVIEW_PIXELS:
+            originals = (r for r in self._records.values() if r.original is not None)
+            for record in sorted(originals, key=self._residency_sort_key):
+                pixels -= record.original.width() * record.original.height()
+                record.original = None
+                if pixels <= MAX_PREVIEW_PIXELS:
+                    return
         # Active placed/focus refs are allowed to shrink but not disappear.  A
         # no-request, tray or inactive record is evictable before that point.
         candidates = [

@@ -152,7 +152,7 @@ def test_ultraview_visual_harness_geometry_and_contact_sheet(ultraview_visuals):
     assert {"fresh", "stale", "missing", "orphaned"} <= statuses
     assert manifest["geometry"]["toolbar_1100"]["overlap_pairs"] == []
     assert manifest["geometry"]["show_flags_1440"]["show_titles"] is False
-    assert manifest["geometry"]["presentation_1280"]["library_visible"] is False
+    assert manifest["geometry"]["export_1280"]["active_panel"] == "export"
     mini = manifest["geometry"]["selected_bottom_right_with_minimap"]["minimap_selection"]
     assert mini["space"] == HOST_COORD_SPACE
     assert mini["target"]["visible"] is True

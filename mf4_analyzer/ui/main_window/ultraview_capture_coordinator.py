@@ -58,6 +58,7 @@ from ..ultraview_capture_facts import (
     widget_visible_and_sized,
 )
 from ..chart_stack.ultraview.board_toast import show_on_board
+from ..chart_stack._helpers import _HIDPI_EXPORT_SCALE
 from ..chart_stack.ultraview.preview_store import (
     MAX_PREVIEW_RAW_EDGE,
     PreviewStore,
@@ -2208,6 +2209,39 @@ class UltraViewCaptureCoordinator(QObject):
             target,
             max_edge=MAX_PREVIEW_RAW_EDGE,
         )
+
+    def export_image(
+        self, ref: UltraViewRef, *, fresh: bool, board_scale: int = 0,
+    ) -> QImage | None:
+        """Upgrade a matching live chart for this export only. Never visit another View."""
+        stored = self._store.export_image(ref)
+        if stored is None or not fresh or self._inactive():
+            return stored
+        widget = self._bound_widget_for(ref)
+        if widget is None or not self._widget_visible_and_sized(widget):
+            return stored
+        if not self._axis_edits_settled(widget) or self._frf_round_in_flight(ref):
+            return stored
+        facts = collect_widget_capture_facts(widget)
+        if not facts.has_real_result or not self._is_stable(widget, ref.section, facts=facts):
+            return stored
+        digest = self._capture_digest(ref, widget)
+        if digest is None or not self._has_current_preview(ref, digest):
+            return stored
+        grab = getattr(getattr(self._window, "chart_stack", None), "grab_presentation_pixmap", None)
+        if not callable(grab):
+            return stored
+        with hide_transient_overlays(widget, section=ref.section):
+            scale = _HIDPI_EXPORT_SCALE
+            if board_scale:
+                scale = max(scale, board_scale / widget.devicePixelRatioF())
+            pixmap = grab(widget, scale=scale, cancel_page_transition=False)
+        image = pixmap_as_device_pixel_image(pixmap)
+        if not PreviewStore.image_valid(image) or self.bound_ref_for(widget) != ref:
+            return stored
+        if image.width() < stored.width() or image.height() < stored.height():
+            return stored
+        return image
 
     def _grab_image(self, widget, ref=None) -> QImage | None:
         pixmap = None

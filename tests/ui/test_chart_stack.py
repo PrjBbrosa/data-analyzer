@@ -2841,7 +2841,7 @@ def test_chart_cards_keep_copy_button_contract(qapp, qtbot):
         assert not card._copy_btn.icon().isNull()
         assert card._copy_btn.width() == 32
         assert card._copy_btn.height() == 32
-        assert card._copy_btn.toolTip() == "复制为图片（含游标线和读数）"
+        assert card._copy_btn.toolTip() == "高清复制（含游标线和读数），右键选择清晰度"
         with qtbot.waitSignal(card.copy_image_requested, timeout=200):
             card._copy_btn.click()
 
@@ -3485,7 +3485,7 @@ def test_bottom_hint_bar_discovery_slot_advances_when_marked(qapp, tmp_path):
     assert card._hint_discovery.text() == "顶部按钮支持快捷键，悬停按钮即可查看"
 
     card.mark_discovered("toolbar.shortcuts_exist")
-    assert card._hint_discovery.text() == "点击蓝色双页图标复制图表，右键可导出"
+    assert card._hint_discovery.text() == "点击蓝色双页图标高清复制，右键选清晰度"
 
 
 def test_copy_button_marks_copy_image_discovered(qapp, tmp_path):

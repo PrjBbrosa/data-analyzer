@@ -6,6 +6,8 @@ re-export them with identity equality.
 """
 from __future__ import annotations
 
+from functools import partial
+
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import (
     QComboBox,
@@ -23,6 +25,8 @@ from PyQt5.QtWidgets import (
 from mf4_analyzer.ui.ultraview_state import LAYOUT_SLOTS
 from mf4_analyzer.ui_kit.menu_button import attach_menu
 from mf4_analyzer.ui_kit.menus import apply_rounded_menu_chrome
+
+from .compositor import EXPORT_SCALES, export_label
 
 LAYOUT_LABELS_ZH = {
     "split_horizontal": "左右双图",
@@ -44,7 +48,6 @@ class BoardToolbar(QFrame):
     show_titles_toggled = pyqtSignal(bool)
     show_sources_toggled = pyqtSignal(bool)
     show_card_actions_toggled = pyqtSignal(bool)
-    presentation_toggled = pyqtSignal(bool)
     overview_requested = pyqtSignal()
     board_name_changed = pyqtSignal(str)
     free_grid_toggled = pyqtSignal(bool)
@@ -94,7 +97,7 @@ class BoardToolbar(QFrame):
         self._organize.hide()
         layout.addWidget(self._organize, 0)
 
-        self._copy = QPushButton("复制整板图", self)
+        self._copy = QPushButton("复制高清图", self)
         self._copy.setObjectName("ultraViewCopyBoardButton")
         self._copy.clicked.connect(self.copy_board_requested)
         layout.addWidget(self._copy, 0)
@@ -105,10 +108,9 @@ class BoardToolbar(QFrame):
         self._export.setToolButtonStyle(Qt.ToolButtonTextOnly)
         export_menu = QMenu(self._export)
         apply_rounded_menu_chrome(export_menu)
-        act_1x = export_menu.addAction("导出 PNG 1×")
-        act_2x = export_menu.addAction("导出 PNG 2×")
-        act_1x.triggered.connect(self._on_export_1x)
-        act_2x.triggered.connect(self._on_export_2x)
+        for scale in EXPORT_SCALES:
+            action = export_menu.addAction(f"导出 PNG · {export_label(scale)}")
+            action.triggered.connect(partial(self._on_export, scale))
         attach_menu(self._export, export_menu, caret=True)
         layout.addWidget(self._export, 0)
 
@@ -133,12 +135,6 @@ class BoardToolbar(QFrame):
         self._act_card_actions.toggled.connect(self.show_card_actions_toggled)
         attach_menu(self._display, display_menu, caret=True)
         layout.addWidget(self._display, 0)
-
-        self._presentation = QPushButton("演示", self)
-        self._presentation.setObjectName("ultraViewPresentationButton")
-        self._presentation.setCheckable(True)
-        self._presentation.toggled.connect(self.presentation_toggled)
-        layout.addWidget(self._presentation, 0)
 
         self._zoom_out = QToolButton(self)
         self._zoom_out.setObjectName("ultraViewZoomOutButton")
@@ -227,12 +223,6 @@ class BoardToolbar(QFrame):
     def set_zoom_percent(self, percent: int) -> None:
         self._zoom_label.setText(f"{int(percent)}%")
 
-    def set_presentation_checked(self, on: bool) -> None:
-        blocked = self._presentation.blockSignals(True)
-        self._presentation.setChecked(on)
-        self._presentation.setText("退出演示" if on else "演示")
-        self._presentation.blockSignals(blocked)
-
     def set_show_flags(
         self, titles: bool, sources: bool, card_actions: bool = False
     ) -> None:
@@ -260,8 +250,5 @@ class BoardToolbar(QFrame):
         if isinstance(layout_id, str) and layout_id:
             self.layout_changed.emit(layout_id)
 
-    def _on_export_1x(self, _checked: bool = False) -> None:
-        self.export_png_requested.emit(1)
-
-    def _on_export_2x(self, _checked: bool = False) -> None:
-        self.export_png_requested.emit(2)
+    def _on_export(self, scale: int, _checked: bool = False) -> None:
+        self.export_png_requested.emit(scale)

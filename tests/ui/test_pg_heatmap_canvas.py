@@ -1186,10 +1186,11 @@ def test_grab_pixmap_degenerate_fallback_is_unscaled_1x1(canvas, monkeypatch):
     # Lesson 2026-04-25-tightbbox-survives-offscreen-qt: the 1x1
     # degenerate fallback must stay 1x1 regardless of requested scale
     # (precedent: test_hidpi_grab_preserves_offscreen_fallback,
-    # test_pg_timedomain_canvas.py:4301 — force grab() null).
+    # test_pg_timedomain_canvas.py:4301 — force render_widget() null).
     from PyQt5.QtGui import QPixmap
 
-    monkeypatch.setattr(canvas, "grab", lambda *a, **k: QPixmap())
+    monkeypatch.setattr("mf4_analyzer.ui.pg_canvas.heatmap_canvas.render_widget",
+                        lambda *a, **k: QPixmap())
     pix = canvas.grab_pixmap(scale=2.0)
     assert pix is not None
     assert not pix.isNull(), "fallback pixmap must not be null"

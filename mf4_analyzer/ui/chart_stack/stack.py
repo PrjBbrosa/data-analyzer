@@ -6,7 +6,7 @@ from functools import partial
 from typing import NamedTuple
 
 from PyQt5.QtCore import QEvent, QPoint, QRect, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QImage, QPainter, QPixmap
+from PyQt5.QtGui import QColor, QPainter, QPixmap
 from PyQt5.QtWidgets import (
     QHBoxLayout, QSizePolicy, QStackedWidget, QVBoxLayout, QWidget,
 )
@@ -20,6 +20,7 @@ from ..analysis_section_page import AnalysisSectionPage
 from ..analysis_view_state import AnalysisViewState
 from ..view_state import DEFAULT_VIEW_COLOR, ViewManager
 from .ultraview.page import UltraViewPage
+from ..export_render import combined_scale, render_widget
 from .page_transition import PageTransitionController, PresentationToken
 from .section_display import SectionDisplay
 
@@ -370,6 +371,7 @@ class ChartStack(QWidget):
         # The time card's copy button lives on the shared toolbar; route it to
         # the focused pane so 复制为图片 captures whichever pane is focused.
         self._time_card.copy_image_requested.connect(self._copy_focused_card_image)
+        self._time_card.copy_scaled_requested.connect(self._copy_scaled_image)
         # Shared-toolbar home targets the focused pane; pan/zoom and
         # history buttons broadcast to the visible peer toolbar below.
         self._time_toolbar._action_delegate_provider = as_weak_callable(
@@ -574,6 +576,7 @@ class ChartStack(QWidget):
         card.copy_image_requested.connect(
             lambda c=card: self._copy_card_image(c)
         )
+        card.copy_scaled_requested.connect(self._copy_scaled_image)
         mode = card._chart_mode
         card.annotation_enabled_changed.connect(
             partial(self._relay_card_annotation, mode, card)
@@ -873,7 +876,7 @@ class ChartStack(QWidget):
             return self._secondary_card
         return self._time_card
 
-    def _combined_split_pixmap(self):
+    def _combined_split_pixmap(self, scale=_HIDPI_EXPORT_SCALE):
         """Return primary+secondary canvas pixels side-by-side while split.
 
         Each half gets that pane's own live pill, pinned pills, and axis
@@ -882,8 +885,9 @@ class ChartStack(QWidget):
         if not self.split_active() or self._secondary_card is None:
             return None
         self._flush_pinned_layout()
-        left = _grab_pixmap_hidpi(self.canvas_time)
-        right = _grab_pixmap_hidpi(self._secondary_card.canvas)
+        scale = combined_scale([self.canvas_time, self._secondary_card.canvas], scale)
+        left = _grab_pixmap_hidpi(self.canvas_time, scale)
+        right = _grab_pixmap_hidpi(self._secondary_card.canvas, scale)
         if left is None or right is None or left.isNull() or right.isNull():
             return None
         self._composite_cursor_pill_onto(left, self.canvas_time)
@@ -1278,6 +1282,7 @@ class ChartStack(QWidget):
             self._secondary_card.detach_toolbar(self._secondary_card).hide()
             self._secondary_card.detach_bottom_hint_bar(self._secondary_card).hide()
             self._set_secondary_time_controls_enabled(False)
+            self._secondary_card.copy_scaled_requested.connect(self._copy_scaled_image)
             self._secondary_card.copy_image_requested.connect(
                 self._copy_secondary_card_image
             )
@@ -2503,8 +2508,8 @@ class ChartStack(QWidget):
             canvas_origin = canvas.mapTo(self.stack, canvas.rect().topLeft())
         except (RuntimeError, TypeError):
             return
-        scale_x = max(1.0, float(pix.width()) / float(canvas_w))
-        scale_y = max(1.0, float(pix.height()) / float(canvas_h))
+        scale_x = pix.width() / canvas_w
+        scale_y = pix.height() / canvas_h
         # The FRF export adds a footer below the uniformly scaled canvas.
         # Keep both the anchors and the clipped pill bounds in canvas space.
         has_footer = isinstance(canvas, PgFrfCanvas) and canvas.overlay_mode()
@@ -2540,7 +2545,7 @@ class ChartStack(QWidget):
             if painter is not None:
                 painter.end()
 
-    def capture_explicit_export_pixmap(self):
+    def capture_explicit_export_pixmap(self, scale=_HIDPI_EXPORT_SCALE):
         """Presentation image shared by explicit save and copy.
 
         Time-domain split reuses the side-by-side pixmap. A single time pane
@@ -2552,10 +2557,10 @@ class ChartStack(QWidget):
         mode = self.current_mode()
         if mode == "time":
             if self.split_active():
-                return self._combined_split_pixmap()
+                return self._combined_split_pixmap(scale)
             return self.grab_presentation_pixmap(
                 self._time_card,
-                scale=_HIDPI_EXPORT_SCALE,
+                scale=scale,
                 cancel_page_transition=False,
             )
         page = self.page_for_mode.get(mode)
@@ -2564,14 +2569,18 @@ class ChartStack(QWidget):
             grab = getattr(page, "grab_combined_pixmap", None)
         if not callable(grab):
             return None
-        return grab()
+        return grab(scale=scale)
+
+    def _copy_scaled_image(self, factor):
+        # Manual factors refer to layout pixels, independent of monitor DPR.
+        self._copy_card_image(self.focused_card(), scale=factor / self.devicePixelRatioF())
 
     def set_copy_feedback(self, copied):
         host = self._shared_toolbar_host(self.current_mode())
         if host is not None:
             host.set_copy_feedback(copied)
 
-    def _copy_card_image(self, _card):
+    def _copy_card_image(self, _card, *, scale=None):
         """Capture the card's canvas for MainWindow to publish. For the
         time-domain card, the floating cursor chrome (live pill, pinned
         pills, Pn labels) overlapping the canvas is composited onto the
@@ -2584,34 +2593,16 @@ class ChartStack(QWidget):
         Explicit copy and save share :meth:`capture_explicit_export_pixmap`.
         """
         self.set_copy_feedback(False)
-        pix = self.capture_explicit_export_pixmap()
+        pix = (self.capture_explicit_export_pixmap() if scale is None
+               else self.capture_explicit_export_pixmap(scale=scale))
         if pix is not None and not pix.isNull():
             self.image_captured.emit(pix)
 
     def _grab_pill_scaled(self, scale, pill=None):
-        """Grab a stack floater at ``scale``× for crisp compositing.
-
-        At 1× this is a plain ``QPixmap`` grab; above 1× the widget is
-        re-rendered into a magnified QImage (sharp text, not an upscale)."""
+        """Repaint cursor text at the effective output density."""
         if pill is None:
             pill = self._pill
-        if scale <= 1.0:
-            return pill.grab()
-        w = max(1, int(pill.width()))
-        h = max(1, int(pill.height()))
-        tw = max(1, int(round(w * scale)))
-        th = max(1, int(round(h * scale)))
-        img = QImage(tw, th, QImage.Format_ARGB32_Premultiplied)
-        img.fill(Qt.transparent)
-        painter = QPainter(img)
-        try:
-            painter.setRenderHint(QPainter.Antialiasing, True)
-            painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
-            painter.scale(scale, scale)
-            pill.render(painter)
-        finally:
-            painter.end()
-        return QPixmap.fromImage(img)
+        return render_widget(pill, scale / pill.devicePixelRatioF())
 
     def _pill_for_canvas(self, canvas):
         """Return the CursorPill that should show readouts for ``canvas``."""

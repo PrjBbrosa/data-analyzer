@@ -315,7 +315,7 @@ _HINTS = (
     ),
     Hint(
         id="chart.copy_image",
-        text="点击蓝色双页图标复制图表，右键可导出",
+        text="点击蓝色双页图标高清复制，右键选清晰度",
         surface="discovery",
         retire_on="copy_image",
         priority=95,
@@ -1592,14 +1592,14 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.escape",
-        text="Esc 取消拖动、清选、退出聚焦与演示",
+        text="Esc 取消拖动、清选、退出聚焦",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=70,
     ),
     Hint(
         id="ultraview.export",
-        text="导出 PNG 按适应内容裁切，不含空白底板",
+        text="复制和导出可选原始清晰度、1×、2×、4×",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=60,
@@ -1619,8 +1619,8 @@ _HINTS = (
         priority=45,
     ),
     Hint(
-        id="ultraview.presentation",
-        text="右上浮岛进入演示并隐藏编辑控件，Esc 退出",
+        id="ultraview.copy",
+        text="复制高清图默认保留原始清晰度",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=40,

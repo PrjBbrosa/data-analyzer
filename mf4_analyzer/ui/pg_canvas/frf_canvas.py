@@ -35,6 +35,7 @@ from mf4_analyzer.signal.frf import (
     phase_wrapped_deg,
 )
 
+from ..export_render import render_widget
 from .empty_hint import EmptyHintOverlay
 from .analysis_axes import _apply_axis_tick_density, _tick_counts_to_density, _visual_padded_bounds
 from .context_menu import redesign_pg_context_menu
@@ -3313,21 +3314,12 @@ class PgFrfCanvas(QWidget):
 
     def grab_pixmap(self, scale: float = 2.0) -> QPixmap:
         with quiet_capture():
-            base = self.grab() if self._overlay else self._glw.grab()
-        if base.isNull() or base.width() <= 0 or base.height() <= 0:
+            base = render_widget(self if self._overlay else self._glw, scale)
+        if base.isNull():
             fallback = QPixmap(1, 1)
             fallback.fill(Qt.transparent)
             return fallback
-        if self._overlay:
-            return capture_overlay(self, base, scale)
-        if scale <= 1.0:
-            return base
-        return base.scaled(
-            int(round(base.width() * scale)),
-            int(round(base.height() * scale)),
-            Qt.KeepAspectRatio,
-            Qt.SmoothTransformation,
-        )
+        return capture_overlay(self, base) if self._overlay else base
 
     def closeEvent(self, event):
         self._stop_aa_timers()

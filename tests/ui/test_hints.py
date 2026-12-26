@@ -771,7 +771,7 @@ def test_analysis_view_scope_trails_the_section_headline_gesture():
     assert ids.index("order.slice") < ids.index("analysis.view_scope")
 
 
-def test_ultraview_hints_cover_add_menu_escape_presentation_and_export():
+def test_ultraview_hints_cover_add_menu_escape_copy_and_export():
     by_id = {hint.id: hint for hint in hints.all_hints() if hint.id.startswith("ultraview.")}
     required = {
         "ultraview.view_rail",
@@ -781,7 +781,7 @@ def test_ultraview_hints_cover_add_menu_escape_presentation_and_export():
         "ultraview.sync",
         "ultraview.sync_all",
         "ultraview.escape",
-        "ultraview.presentation",
+        "ultraview.copy",
         "ultraview.export",
         "ultraview.tray",
         "ultraview.statuses",
@@ -841,7 +841,7 @@ def test_ultraview_hints_cover_add_menu_escape_presentation_and_export():
         "ultraview.sync",
         "ultraview.sync_all",
         "ultraview.escape",
-        "ultraview.presentation",
+        "ultraview.copy",
         "ultraview.export",
         "ultraview.tray",
         "ultraview.statuses",

@@ -30,6 +30,7 @@ from PyQt5.QtWidgets import (
     QAbstractButton,
     QApplication,
     QFrame,
+    QHBoxLayout,
     QLabel,
     QMenu,
     QMessageBox,
@@ -111,6 +112,7 @@ from .viewport_feedback import BoardToViewportTransform
 from .free_grid import hit_handle, screen_grid_metrics
 from .viewport_router import ViewportGestureRouter
 from .viewport_controller import ViewportController
+from .compositor import EXPORT_SCALES, ORIGINAL_SCALE, export_label
 from .board_context_controller import (
     BOARD_MENU_ARRANGE,
     BOARD_MENU_COMPACT,
@@ -327,7 +329,7 @@ class UltraViewPage(QWidget):
     copy_board_requested = pyqtSignal()
     copy_card_image_requested = pyqtSignal(str, str)
     export_png_requested = pyqtSignal(int)
-    presentation_toggled = pyqtSignal(bool)
+    copy_scaled_requested = pyqtSignal(int)
     show_titles_toggled = pyqtSignal(bool)
     show_sources_toggled = pyqtSignal(bool)
     show_card_actions_toggled = pyqtSignal(bool)
@@ -388,7 +390,6 @@ class UltraViewPage(QWidget):
         self._board_widgets_dirty = False
         self._projection_batch_depth = 0
         self._projection_dirty = False
-        self._presentation = False
         self._floating_chrome: FloatingChromeController | None = None
         self._board_context: BoardContextController | None = None
         self._author_ui: AuthorUiController | None = None
@@ -398,7 +399,6 @@ class UltraViewPage(QWidget):
         # continuous canvas; the library is available from the rail on demand.
         self._library_visible = False
         self._active_panel: str | None = None
-        self._presentation_panel: str | None = None
         self._deferred_panel_close: str | None = None
         self._prev_unplaced_count: int | None = None
         self._prev_layout_fingerprint: tuple[str, str] | None = None
@@ -669,7 +669,6 @@ class UltraViewPage(QWidget):
             selection_bounds=self._selection_bounds_in_host,
             selection_capabilities=self._selection_capabilities,
             close_format_picker=self._close_format_picker,
-            is_presentation=self.is_presentation_active,
             page_size=self._chrome_page_size,
             draft_active=self._author_draft_active,
             sync_empty_board_cue=self._sync_empty_board_cue,
@@ -686,7 +685,6 @@ class UltraViewPage(QWidget):
             free_grid=self._free_grid,
             grid=self._grid,
             card_context=self._card_context,
-            is_presentation=self.is_presentation_active,
             overview_visible=self._overview.isVisible,
             focus_visible=self._focus.isVisible,
             drag_active=self._drag_is_active,
@@ -771,7 +769,6 @@ class UltraViewPage(QWidget):
         self._toolbar.show_titles_toggled.connect(self.show_titles_toggled)
         self._toolbar.show_sources_toggled.connect(self.show_sources_toggled)
         self._toolbar.show_card_actions_toggled.connect(self.show_card_actions_toggled)
-        self._toolbar.presentation_toggled.connect(self._on_presentation_button)
         self._toolbar.overview_requested.connect(self.show_overview)
         self._toolbar.board_name_changed.connect(self.board_name_changed)
         self._toolbar.free_grid_toggled.connect(self.free_grid_toggled)
@@ -821,7 +818,7 @@ class UltraViewPage(QWidget):
         self._board_popover.rename_requested.connect(self._rename_board)
         self._global_island.display_requested.connect(self._on_display_panel_requested)
         self._global_island.export_requested.connect(self._on_export_panel_requested)
-        self._global_island.presentation_toggled.connect(self._on_presentation_button)
+        self._global_island.copy_requested.connect(self.copy_board_requested)
         self._navigation_island.minimap_toggled.connect(self._on_minimap_toggled)
         self._navigation_island.zoom_out_requested.connect(self.zoom_out)
         self._navigation_island.zoom_in_requested.connect(self.zoom_in)
@@ -1413,28 +1410,29 @@ class UltraViewPage(QWidget):
         return frame
 
     def _build_export_popover(self, parent: QWidget) -> QFrame:
-        frame, layout = self._build_popover(parent, "ultraViewExportPopover", "导出")
-        copy = QPushButton("复制整板图", frame)
-        copy.setObjectName("ultraViewExportCopyBoardButton")
-        copy.clicked.connect(self.copy_board_requested)
-        png_1x = QPushButton("导出 PNG 1×", frame)
-        png_1x.setObjectName("ultraViewExportPng1xButton")
-        png_1x.clicked.connect(self._on_export_1x)
-        png_2x = QPushButton("导出 PNG 2×", frame)
-        png_2x.setObjectName("ultraViewExportPng2xButton")
-        png_2x.clicked.connect(self._on_export_2x)
-        for action in (copy, png_1x, png_2x):
-            action.setToolTip(action.text())
-            action.setAccessibleName(action.text())
-            action.setFixedHeight(32)
-            layout.addWidget(action, 0)
+        frame, layout = self._build_popover(parent, "ultraViewExportPopover", "复制或导出")
+        for scale in EXPORT_SCALES:
+            row = QHBoxLayout()
+            label = export_label(scale)
+            suffix = "Original" if scale == ORIGINAL_SCALE else f"{scale}x"
+            row.addWidget(QLabel(label, frame), 1)
+            for copy, name, text in ((True, "Copy", "复制"), (False, "Png", "导出 PNG")):
+                button = QPushButton(text, frame)
+                button.setObjectName(f"ultraViewExport{name}{suffix}Button")
+                button.setAccessibleName(f"{text} · {label}")
+                button.clicked.connect(partial(self._on_export_action, copy, scale))
+                row.addWidget(button)
+            layout.addLayout(row)
         return frame
 
-    def _on_export_1x(self) -> None:
-        self.export_png_requested.emit(1)
-
-    def _on_export_2x(self) -> None:
-        self.export_png_requested.emit(2)
+    def _on_export_action(self, copy: bool, scale: int, _checked: bool = False) -> None:
+        self._close_active_panel()
+        if not copy:
+            self.export_png_requested.emit(scale)
+        elif scale == ORIGINAL_SCALE:
+            self.copy_board_requested.emit()
+        else:
+            self.copy_scaled_requested.emit(scale)
 
     def _on_display_panel_requested(self) -> None:
         self._toggle_panel("display")
@@ -1450,7 +1448,7 @@ class UltraViewPage(QWidget):
             PANEL_UNPLACED: (360, 160),
             PANEL_BOARDS: (BOARD_POPOVER_WIDTH, board_popover_height(1)),
             "display": (224, 80),
-            "export": (200, 80),
+            "export": (268, 80),
         }
         min_width, min_height = minima.get(panel_id, (200, 80))
         widget = self._canvas_host.overlay(panel_id) if hasattr(self, "_canvas_host") else None
@@ -1491,10 +1489,8 @@ class UltraViewPage(QWidget):
         }
 
     def _content_fit_rect(self):
-        """Chrome-safe parking rect for 1×; full stage during 演示."""
+        """Chrome-safe parking rect for 1×."""
         layout = self._floating_layout()
-        if self._presentation:
-            return layout.board
         return layout.fit
 
     def _content_fill_rect(self):
@@ -1507,8 +1503,6 @@ class UltraViewPage(QWidget):
         vertical insets keeps the fill centre on the stage centre.
         """
         layout = self._floating_layout()
-        if self._presentation:
-            return layout.board
         fit = layout.fit
         top = SAFE_MARGIN
         bottom = max(int(fit.bottom), int(layout.board.height) - SAFE_MARGIN)
@@ -1626,7 +1620,6 @@ class UltraViewPage(QWidget):
             return
         show = (
             empty
-            and not self._presentation
             and self._active_panel != PANEL_LIBRARY
             and not self._overview.isVisible()
             and self._tool_rail.isVisible()
@@ -1651,7 +1644,7 @@ class UltraViewPage(QWidget):
         return QRect(x, y, width, height)
 
     def _open_panel(self, panel_id: str) -> bool:
-        if self._presentation or self._canvas_host.overlay(panel_id) is None:
+        if self._canvas_host.overlay(panel_id) is None:
             return False
         if self._interaction.active_tool() != TOOL_SELECT:
             self._close_author_flyouts()
@@ -1809,7 +1802,7 @@ class UltraViewPage(QWidget):
         self.free_grid_lock_requested.emit(section, view_id)
 
     def _position_card_context(self) -> None:
-        if self._presentation or self._overview.isVisible() or self._selected is None or not self._card_context.isVisible():
+        if self._overview.isVisible() or self._selected is None or not self._card_context.isVisible():
             return
         card = self.card_widget(self._selected.section, self._selected.view_id)
         if card is None or not card.isVisible():
@@ -2187,7 +2180,6 @@ class UltraViewPage(QWidget):
                 show_title=show_title,
                 show_source=show_source,
                 show_card_actions=show_card_actions,
-                presentation=self._presentation,
             )
 
     def note_space(self, down: bool) -> None:
@@ -2443,9 +2435,6 @@ class UltraViewPage(QWidget):
             return
         self._close_active_panel(restore_focus=False)
 
-    def is_presentation_active(self) -> bool:
-        return self._presentation
-
     def card_widget(self, section: str, view_id: str):
         if self._board.layout_mode == LAYOUT_MODE_FREE_GRID:
             return self._free_grid.card_for(section, view_id)
@@ -2478,55 +2467,6 @@ class UltraViewPage(QWidget):
         else:
             self._library_visible = False
             self._library.hide()
-
-    def set_presentation_active(self, active: bool) -> None:
-        wanted = bool(active)
-        if self._presentation == wanted:
-            return
-        self._presentation = wanted
-        self.setProperty("presentation", "true" if self._presentation else "false")
-        self.style().unpolish(self)
-        self.style().polish(self)
-        self._toolbar.set_presentation_checked(self._presentation)
-        self._global_island.set_presentation_checked(self._presentation)
-        self._toolbar.set_edit_visible(not self._presentation)
-        if self._presentation:
-            self._presentation_panel = self._active_panel
-            self._close_author_flyouts()
-            self._canvas_host.close_active_overlay(restore_focus=False)
-            self._library_visible = False
-            self._board_island.hide()
-            self._tool_rail.hide()
-            self._status_island.hide()
-            self._navigation_island.hide()
-            self._card_context.hide()
-            self._global_island.set_edit_visible(False)
-            self._global_island.show()
-            self._tray.body().setVisible(False)
-            if (
-                self._board.layout_mode == LAYOUT_MODE_FREE_GRID
-                or len(layout_slots(self._board.layout_id)) >= 9
-            ):
-                self.show_overview()
-        else:
-            self.hide_overview()
-            self._board_island.show()
-            self._tool_rail.show()
-            self._status_island.show()
-            self._navigation_island.show()
-            self._global_island.set_edit_visible(True)
-            self._tray.body().setVisible(self._tray.is_expanded())
-            restore_panel = self._presentation_panel
-            self._presentation_panel = None
-            if restore_panel is not None:
-                self._open_panel(restore_panel)
-            self._refresh_card_context()
-        self._sync_authoring_availability()
-        layout_size = self._board_layout_viewport_size()
-        self._grid.set_viewport_size(layout_size)
-        self._free_grid.set_viewport_size(layout_size)
-        self._apply_lod_chrome()
-        self._apply_floating_layout()
 
     def set_preview_lookup(self, lookup: Callable[[UltraViewRef], Any] | None) -> None:
         self._preview_lookup = lookup
@@ -2751,14 +2691,14 @@ class UltraViewPage(QWidget):
 
     def open_unplaced_tray(self) -> None:
         """Public entry: open the unplaced tray and focus the first card."""
-        if self._presentation or not self._board.unplaced:
+        if not self._board.unplaced:
             self._open_panel(PANEL_UNPLACED)
             return
         self._open_panel(PANEL_UNPLACED)
         self._tray.focus_first_item()
 
     def _open_unplaced_after_layout_overflow(self) -> None:
-        if self._presentation or not self._board.unplaced:
+        if not self._board.unplaced:
             return
         self._open_panel(PANEL_UNPLACED)
         self._tray.focus_first_item()
@@ -2800,7 +2740,7 @@ class UltraViewPage(QWidget):
         self._close_author_flyouts()
         self._close_active_panel(restore_focus=False)
         self._card_context.clear_ref()
-        self.reset_sheet_session(emit_presentation=False)
+        self.reset_sheet_session()
         self.select_board_requested.emit(board_id)
 
     def request_add(self, section: str, view_id: str) -> None:
@@ -2826,8 +2766,8 @@ class UltraViewPage(QWidget):
         self._replacement_ref = None
         self._refresh_projection()
 
-    def reset_sheet_session(self, *, emit_presentation: bool = True) -> None:
-        """Leave focus / replacement / presentation before the tool window closes."""
+    def reset_sheet_session(self) -> None:
+        """Leave focus / replacement before the tool window closes."""
         self.set_compare_filter(COMPARE_FILTER_ALL)
         self._library.set_pinned(False)
         if self._focus.isVisible():
@@ -2842,10 +2782,6 @@ class UltraViewPage(QWidget):
         self._viewport_ctrl.reset()
         if self._floating_chrome is not None:
             self._floating_chrome.reset()
-        if self._presentation:
-            self.set_presentation_active(False)
-            if emit_presentation:
-                self.presentation_toggled.emit(False)
         self.fit_on_open()
 
     def shutdown(self) -> None:
@@ -3054,10 +2990,6 @@ class UltraViewPage(QWidget):
             return True
         if self._replacement_slot is not None or self._replacement_ref is not None:
             self.clear_replacement_arm()
-            return True
-        if self._presentation:
-            self.set_presentation_active(False)
-            self.presentation_toggled.emit(False)
             return True
         popup = QApplication.activePopupWidget()
         if isinstance(popup, QMenu) and popup.isVisible():
@@ -3307,8 +3239,6 @@ class UltraViewPage(QWidget):
         self.feedback_requested.emit(message)
 
     def _open_library_for_pick(self) -> None:
-        if self._presentation:
-            return
         self._open_panel(PANEL_LIBRARY)
         self._library.focus_search()
 
@@ -3355,10 +3285,6 @@ class UltraViewPage(QWidget):
 
     def _on_rebind_arm(self, section: str, view_id: str) -> None:
         self.arm_replacement(section, view_id)
-
-    def _on_presentation_button(self, checked: bool) -> None:
-        self.set_presentation_active(checked)
-        self.presentation_toggled.emit(checked)
 
     def _on_compare_filter(self, filter_id: str) -> None:
         self._compare_filter = filter_id
@@ -4241,9 +4167,6 @@ class UltraViewPage(QWidget):
         if not self._tool_rail.visible_author_tools():
             self._disable_authoring("创作工具尚未启用")
             return
-        if self._presentation:
-            self._disable_authoring("演示模式中不能创建")
-            return
         if self._overview.isVisible():
             self._disable_authoring("整板概览中不能创建")
             return
@@ -4445,7 +4368,6 @@ class UltraViewPage(QWidget):
     def _minimap_should_show(self) -> bool:
         return (
             self._minimap_enabled()
-            and not self._presentation
             and not self._overview.isVisible()
             and self._active_panel is None
         )

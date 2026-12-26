@@ -220,7 +220,7 @@ FROZEN_PAGE_SIGNALS = (
     "copy_board_requested",
     "copy_card_image_requested",
     "export_png_requested",
-    "presentation_toggled",
+    "copy_scaled_requested",
     "show_titles_toggled",
     "show_sources_toggled",
     "show_card_actions_toggled",
@@ -271,7 +271,7 @@ FROZEN_CONNECT_PAGE_SIGNALS = (
     "focus_requested",
     "layout_changed",
     "ratio_nudge_requested",
-    "presentation_toggled",
+    "copy_scaled_requested",
     "compare_filter_changed",
     "copy_board_requested",
     "copy_card_image_requested",
@@ -359,7 +359,6 @@ FROZEN_PAGE_LIFECYCLE_METHODS = (
     "showEvent",
     "hideEvent",
     "set_board",
-    "set_presentation_active",
 )
 
 FROZEN_FEEDBACK_PIPELINE_KEYS = (
@@ -807,10 +806,10 @@ def test_coordinator_connect_page_pairs_are_frozen():
 
 def test_page_lifecycle_public_methods_exist():
     # Full controller-order ledger skipped: hide/show call private
-    # ``_viewport_router``; a true show/hide/reset/Board-switch/presentation
+    # ``_viewport_router``; a true show/hide/reset/Board-switch
     # sequence would need new production hooks. Owner coverage stays in
     # ``test_reset_sheet_session_clears_compare_filter_and_library_pin`` and
-    # ``test_presentation_restores_visible_global_edit_controls``.
+    # ``test_global_copy_and_export_choices_share_resolution_options``.
     for name in FROZEN_PAGE_LIFECYCLE_METHODS:
         assert hasattr(UltraViewPage, name)
 

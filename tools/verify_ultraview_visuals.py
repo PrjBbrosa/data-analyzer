@@ -39,7 +39,6 @@ REQUIRED_SHOTS = (
     "card_context_1280",
     "board_context_1280",
     "board_context_800",
-    "presentation_1280",
     "pointer_popup_800",
     "pointer_popup_1280",
     "selected_bottom_right_with_minimap",
@@ -250,7 +249,6 @@ def _reset_board(page, layout_id: str = "hero_left_4"):
     set_layout(board, layout_id)
     page.set_library_rows(_library_rows())
     page.set_board(board)
-    page.set_presentation_active(False)
     page.set_library_visible(False)
     return board
 
@@ -867,7 +865,6 @@ def _page_snapshot(page, extra: dict[str, Any] | None = None) -> dict[str, Any]:
     payload = {
         "size": {"w": int(page.width()), "h": int(page.height())},
         "library_visible": bool(page.library_panel().isVisible()),
-        "presentation": bool(page.is_presentation_active()),
         "focus_visible": bool(page.focus_layer().isVisible()),
         "tray_expanded": bool(page.unplaced_tray().is_expanded()),
         "tray_body_visible": bool(page.unplaced_tray().body().isVisible()),
@@ -1255,11 +1252,6 @@ def generate(output_dir: Path | None = None) -> dict[str, Any]:
         _pump(app, page)
         snap("focus_1440", page, _page_snapshot(page))
         page.focus_layer().close_layer()
-
-        page.set_presentation_active(True)
-        _pump(app, page)
-        snap("presentation_1280", page, _page_snapshot(page))
-        page.set_presentation_active(False)
 
         from mf4_analyzer.ui.chart_stack.ultraview.page import (
             BOARD_MENU_ARRANGE,
@@ -1722,11 +1714,6 @@ def assert_geometry(manifest: dict[str, Any]) -> None:
 
     if (geometry.get("focus_1440") or {}).get("focus_visible") is not True:
         errors.append("focus layer not visible")
-    presentation = geometry.get("presentation_1280") or {}
-    if presentation.get("presentation") is not True:
-        errors.append("presentation flag off")
-    if presentation.get("library_visible") is True:
-        errors.append("presentation still shows library")
 
     board_menu = geometry.get("board_context_1280") or {}
     if board_menu.get("object_name") != "ultraViewBoardContextMenu":

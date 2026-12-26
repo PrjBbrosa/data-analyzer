@@ -109,7 +109,7 @@ def test_reset_sheet_session_clears_selection_and_open_author_transient(qtbot):
     qtbot.waitExposed(page)
     page._author_ui.show_pointer_popover()
     qtbot.wait(20)
-    page.reset_sheet_session(emit_presentation=False)
+    page.reset_sheet_session()
     QApplication.processEvents()
     assert page._author_ui.active_transient_facts() is None
     assert not page.pointer_popover().isVisible()

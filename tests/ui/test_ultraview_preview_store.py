@@ -450,3 +450,22 @@ def test_focus_requests_cannot_break_pixel_budget(qapp):
             meta=_meta(ref),
         )
     assert store.stats().raw_pixels <= MAX_PREVIEW_PIXELS
+
+
+def test_export_originals_yield_to_previews_and_never_survive_replacement(qapp, monkeypatch):
+    from mf4_analyzer.ui.chart_stack.ultraview import preview_store
+
+    store = PreviewStore()
+    ref, other = _ref("first"), _ref("second")
+    monkeypatch.setattr(preview_store, "MAX_PREVIEW_PIXELS", 4_000_000)
+    for key in (ref, other):
+        store.publish(key, _image(2000, 1000), digest="a", meta=_meta(key))
+        assert store.stats().raw_pixels <= 4_000_000
+        if key == ref:
+            assert store.export_image(ref).width() == 2000
+    assert store.export_image(ref).width() == 1600
+    assert store.export_image(other).width() == 1600
+    store.publish(ref, _image(320, 200), digest="b", meta=_meta(ref))
+    assert store.export_image(ref).width() == 320
+    store.clear()
+    assert store.export_image(ref) is None

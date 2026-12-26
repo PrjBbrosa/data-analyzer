@@ -211,11 +211,11 @@ def _warning_ink():
 
 
 class GlobalIsland(QFrame):
-    """Right-top Board-wide display, export and presentation controls."""
+    """Right-top Board-wide display, export and copy controls."""
 
     display_requested = pyqtSignal()
     export_requested = pyqtSignal()
-    presentation_toggled = pyqtSignal(bool)
+    copy_requested = pyqtSignal()
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -246,19 +246,32 @@ class GlobalIsland(QFrame):
         self._export.setCheckable(True)
         self._export.clicked.connect(self.export_requested)
         layout.addWidget(self._export, 0)
-        self._presentation = _icon_button(
+        self._copy = _icon_button(
             self,
-            object_name="ultraViewGlobalPresentationButton",
-            icon=themed_glyph(Icons.ultraview_presentation, uv_muted),
-            tooltip="进入演示",
-            accessible_name="进入演示",
+            object_name="ultraViewGlobalCopyButton",
+            icon=themed_glyph(Icons.ultraview_copy, _on_accent),
+            tooltip="按原始清晰度复制整板图",
+            accessible_name="复制高清图",
         )
-        self._presentation.setCheckable(True)
-        self._presentation.setText("演示")
-        self._presentation.setProperty("presentationPrimary", "true")
-        self._sync_presentation(False)
-        self._presentation.toggled.connect(self._on_presentation_toggled)
-        layout.addWidget(self._presentation, 0)
+        self._copy.setText("复制高清图")
+        self._copy.setProperty("copyPrimary", "true")
+        self._copy.setToolButtonStyle(Qt.ToolButtonTextBesideIcon)
+        self._copy.clicked.connect(self.copy_requested)
+        self._copy.installEventFilter(self)
+        layout.addWidget(self._copy, 0)
+        self._size_copy_button()
+
+    def eventFilter(self, watched, event) -> bool:  # noqa: N802
+        # Reparenting the page into its tool window can change the CJK font.
+        if watched is self._copy and event.type() in (QEvent.FontChange, QEvent.Show):
+            self._size_copy_button()
+        return super().eventFilter(watched, event)
+
+    def _size_copy_button(self) -> None:
+        button = self._copy
+        button.ensurePolished()
+        text_width = button.fontMetrics().horizontalAdvance(button.text())
+        button.setFixedWidth(button.iconSize().width() + text_width + 15)
 
     def display_button(self) -> QToolButton:
         return self._display
@@ -266,26 +279,15 @@ class GlobalIsland(QFrame):
     def export_button(self) -> QToolButton:
         return self._export
 
-    def presentation_button(self) -> QToolButton:
-        return self._presentation
-
-    def set_presentation_checked(self, checked: bool) -> None:
-        blocked = self._presentation.blockSignals(True)
-        self._presentation.setChecked(bool(checked))
-        self._presentation.blockSignals(blocked)
-        self._sync_presentation(bool(checked))
-
-    def set_edit_visible(self, visible: bool) -> None:
-        self._display.setVisible(bool(visible))
-        self._export.setVisible(bool(visible))
-        self._sync_presentation(self._presentation.isChecked())
-        self.updateGeometry()
+    def copy_button(self) -> QToolButton:
+        return self._copy
 
     def refresh_theme(self):
         active = next((name for name, button in (("display", self._display),
                                                 ("export", self._export)) if button.isChecked()), None)
         self.set_active_panel(active)
-        self._sync_presentation(self._presentation.isChecked())
+        self._copy.setIcon(themed_glyph(Icons.ultraview_copy, _on_accent))
+        self._size_copy_button()
 
     def set_active_panel(self, panel_id: str | None) -> None:
         key = str(panel_id or "")
@@ -307,7 +309,7 @@ class GlobalIsland(QFrame):
     def sizeHint(self) -> QSize:  # noqa: N802
         visible = [
             button
-            for button in (self._display, self._export, self._presentation)
+            for button in (self._display, self._export, self._copy)
             if not button.isHidden()
         ]
         count = max(1, len(visible))
@@ -319,35 +321,6 @@ class GlobalIsland(QFrame):
     def minimumSizeHint(self) -> QSize:  # noqa: N802
         return self.sizeHint()
 
-    def _on_presentation_toggled(self, checked: bool) -> None:
-        self._sync_presentation(bool(checked))
-        self.presentation_toggled.emit(bool(checked))
-
-    def _sync_presentation(self, checked: bool) -> None:
-        _set_flag(self._presentation, "active", checked)
-        _set_flag(self, "presentation", checked)
-        role = "presentationExit" if checked else "icon"
-        if self._presentation.property("role") != role:
-            self._presentation.setProperty("role", role)
-            _repolish(self._presentation)
-        compact = checked or self._display.isHidden()
-        _set_flag(self._presentation, "presentationPrimary", not compact)
-        self._presentation.setToolButtonStyle(Qt.ToolButtonIconOnly if compact else Qt.ToolButtonTextBesideIcon)
-        width = ISLAND_BUTTON_SIZE
-        if not compact:
-            # Qt draws the icon beside the text from the leading edge.
-            # Allow 4 px between them and balance the styled button's insets.
-            button = self._presentation
-            button.ensurePolished()
-            width = button.iconSize().width() + button.fontMetrics().horizontalAdvance(button.text()) + 15
-        self._presentation.setFixedWidth(width)
-        self._presentation.setIcon(themed_glyph(
-            Icons.ultraview_presentation, uv_presentation_icon if checked else _on_accent,
-        ))
-        if not checked:
-            self._presentation.setDown(False)
-        self._presentation.setToolTip("退出演示" if checked else "进入演示")
-        self._presentation.setAccessibleName("退出演示" if checked else "进入演示")
 
 class NavigationIsland(QFrame):
     """Right-bottom navigation actions; zoom state remains page-owned."""

@@ -1,5 +1,6 @@
 """Pixmap/HTML helpers, toolbar-icon helpers, and shared module-level constants."""
 from functools import partial
+import logging
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QKeySequence, QPainter
@@ -8,6 +9,7 @@ from PyQt5.QtWidgets import QFrame, QToolButton
 import qtawesome as qta
 
 from .. import hints
+from ..export_render import render_widget
 from ..image_utils import pixmap_as_device_pixels
 from ...ui_kit.page_accent import set_page_accent
 from ...ui_kit.themed_icon import themed_icon
@@ -17,10 +19,7 @@ from ...ui_kit.themes.active import WORKSPACE_COLORS
 # Module-level constants (shared across sub-modules)
 # ---------------------------------------------------------------------------
 
-# Hi-DPI copy/save scale (spec §E). The TimeDomainCanvasPG caps the
-# effective magnification internally (floor 1×, width ceiling 2560px) so
-# both the toolbar 保存图片 and 复制为图片 paths request the same factor and
-# export stays fast.
+# Explicit chart copy and save request twice the native screen density.
 _HIDPI_EXPORT_SCALE = 2.0
 
 # Icon colour tokens (match Precision Light palette)
@@ -102,36 +101,25 @@ def _pixmap_as_device_pixels(pixmap):
 
 
 def _grab_pixmap_hidpi(canvas, requested=_HIDPI_EXPORT_SCALE):
-    """Grab a hi-DPI pixmap from ``canvas``.
-
-    Preference order, each step guarded by ``isNull()``:
-    1. ``grab_pixmap(scale=requested)`` — the pyqtgraph time canvas's
-       capped hi-DPI render.
-    2. ``grab_pixmap()`` — a ``grab_pixmap`` without the scale kwarg.
-    3. ``canvas.grab()`` — every ``QWidget`` (matplotlib fft/order
-       canvases lack ``grab_pixmap`` entirely; this preserves their
-       pre-existing 1× copy behavior).
-    Returns ``None`` only when no path yields a non-null pixmap.
-    """
+    """Use the chart renderer, including for widgets without a capture API."""
     grab_px = getattr(canvas, "grab_pixmap", None)
-    if grab_px is not None:
-        try:
-            pix = grab_px(scale=requested)
-        except TypeError:
-            pix = grab_px()
-        except Exception:
-            pix = None
-        if pix is not None and not pix.isNull():
-            return _pixmap_as_device_pixels(pix)
-    # Fallback for canvases without grab_pixmap (matplotlib) or a null
-    # grab_pixmap result: plain QWidget grab.
     try:
-        pix = canvas.grab()
-        if pix is not None and not pix.isNull():
-            return _pixmap_as_device_pixels(pix)
-    except Exception:
-        pass
-    return None
+        if callable(grab_px):
+            try:
+                pix = grab_px(scale=requested)
+            except TypeError as exc:
+                # Older canvas adapters expose only grab_pixmap().
+                if "unexpected keyword argument 'scale'" not in str(exc):
+                    raise
+                pix = grab_px()
+        else:
+            pix = render_widget(canvas, requested)
+    except RuntimeError:
+        logging.getLogger(__name__).warning("Chart render failed for %r", canvas, exc_info=True)
+        return None
+    if pix is None or pix.isNull():
+        return None
+    return _pixmap_as_device_pixels(pix)
 
 
 def _format_mini_html(rows):

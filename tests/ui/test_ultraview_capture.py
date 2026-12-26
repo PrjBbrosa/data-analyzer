@@ -2976,12 +2976,10 @@ def test_restore_resets_sheet_session(qapp):
     coord.refresh_page()
     page.show_focus("time", "view-a")
     page.arm_replacement("time", "view-a")
-    page.set_presentation_active(True)
     assert page.focus_layer().isVisible()
     coord.restore_project_state(None)
     assert page.focus_layer().isVisible() is False
     assert page.replacement_ref() is None
-    assert page.is_presentation_active() is False
     assert page._previews == {}
     page.deleteLater()
     coord.clear()

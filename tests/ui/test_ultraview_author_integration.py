@@ -189,8 +189,7 @@ def test_creation_rail_tracks_editable_free_grid_state(qapp, qtbot):
     page.show_overview()
     assert rail.visible_enabled_author_tools() == ()
     page.hide_overview()
-    page.set_presentation_active(True)
-    assert rail.visible_enabled_author_tools() == ()
+    assert rail.visible_enabled_author_tools()
 
 
 def test_group_nudge_is_one_undo_on_the_real_coordinator(qapp):

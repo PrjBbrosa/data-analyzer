@@ -261,7 +261,7 @@ def test_ultraview_board_actions_stay_in_the_tool_window(qapp, qtbot):
     assert rows
     page.request_add(rows[0].section, rows[0].view_id)
     qapp.processEvents()
-    page.presentation_toggled.emit(True)
+    page.global_island().export_button().click()
     qapp.processEvents()
 
     assert sheet.isVisible()
@@ -680,19 +680,17 @@ def test_close_all_without_files_keeps_restored_board(qapp, qtbot):
     assert UltraViewRef("time", view_id) in membership_set(uv.board)
 
 
-def test_reset_during_presentation_keeps_analyzer_inspector(qapp, qtbot):
+def test_ultraview_reset_keeps_analyzer_inspector(qapp, qtbot):
     win = MainWindow()
     qtbot.addWidget(win)
     uv = win._ultraview
     right = win._panel_ctrl_right
     before = right.snapshot_persistent_state()
-    uv._on_presentation(True)
-    assert right.snapshot_persistent_state()["state"] == before["state"]
-
+    win.open_ultraview()
+    win.chart_stack.page_ultraview.global_island().export_button().click()
     uv.reset_project_state()
 
     assert right.snapshot_persistent_state()["state"] == before["state"]
-    assert win.chart_stack.page_ultraview.is_presentation_active() is False
 
 
 def test_inspector_unknown_mode_falls_back_to_time(qapp):
@@ -745,47 +743,39 @@ def test_closing_ultraview_panel_restores_page_to_chart_stack(qapp, qtbot):
     assert stack.currentWidget() is not page
 
 
-def test_presentation_does_not_hide_main_inspector(qapp, qtbot):
+def test_ultraview_export_menu_does_not_hide_main_inspector(qapp, qtbot):
     win = MainWindow()
     qtbot.addWidget(win)
-    uv = win._ultraview
     right = win._panel_ctrl_right
     left = win._panel_ctrl_left
     right_before = right.snapshot_persistent_state()
     left_before = left.snapshot_persistent_state()
     win.open_ultraview()
     QCoreApplication.processEvents()
-    uv._on_presentation(True)
+    page = win.chart_stack.page_ultraview
+    page.global_island().export_button().click()
+    assert page.active_panel() == "export"
+    button = page.global_island().copy_button()
+    assert button.width() >= button.iconSize().width() + button.fontMetrics().horizontalAdvance(button.text()) + 12
     assert right.snapshot_persistent_state()["state"] == right_before["state"]
     assert left.snapshot_persistent_state()["state"] == left_before["state"]
-    page = win.chart_stack.page_ultraview
-    assert page.is_presentation_active() is True
-    assert page.tool_rail().isVisible() is False
-    assert page.global_island().display_button().isVisible() is False
-    uv._on_presentation(False)
-    assert right.snapshot_persistent_state()["state"] == right_before["state"]
-    assert page.is_presentation_active() is False
+    page.handle_escape()
     assert page.is_library_visible() is False
     assert page.tool_rail().isVisible() is True
 
 
-def test_closing_ultraview_exits_presentation_and_reopens_in_edit(qapp, qtbot):
+def test_ultraview_reopens_in_edit(qapp, qtbot):
     win = MainWindow()
     qtbot.addWidget(win)
-    uv = win._ultraview
     win.open_ultraview()
     QCoreApplication.processEvents()
     page = win.chart_stack.page_ultraview
-    uv._on_presentation(True)
-    assert page.is_presentation_active() is True
     sheet = win._ultraview_sheet
     sheet.close()
     QCoreApplication.processEvents()
-    assert page.is_presentation_active() is False
     win.open_ultraview()
     QCoreApplication.processEvents()
     assert win._ultraview_sheet is not None
-    assert page.is_presentation_active() is False
     assert page.global_island().display_button().isVisible() is True
     assert page.tool_rail().isVisible() is True
     assert page.is_library_visible() is False

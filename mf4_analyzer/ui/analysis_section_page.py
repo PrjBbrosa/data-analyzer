@@ -32,6 +32,7 @@ from PyQt5.QtWidgets import (
     QWidget,
 )
 
+from .export_render import combined_scale
 from .image_utils import pixmap_as_device_pixels
 from .view_tabbar import ViewTabBar
 from .widgets.ultraview_entry import (
@@ -772,6 +773,10 @@ class AnalysisSectionPage(QWidget):
 
     def grab_export_pixmap(self, scale: float = 2.0):
         """Combined export. An open comparison composites host and peer."""
+        cards = list(self._cards)
+        if self._peer_host is not None:
+            cards.extend(self.peer_cards())
+        scale = combined_scale([card.canvas for card in cards], scale)
         host = self.grab_combined_pixmap(scale)
         if self._peer_host is None:
             return host

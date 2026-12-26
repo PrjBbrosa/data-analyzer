@@ -19,6 +19,7 @@ from mf4_analyzer.ui._color_utils import FFT_CURVE_FALLBACK_COLOR, REMARK_FALLBA
 from PyQt5.QtGui import QColor
 from mf4_analyzer.ui.data_color import display_data_color
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
+from ..export_render import export_density, render_widget
 from .theme_refresh import recolor_axis_frame, recolor_curve, recolor_lines
 import logging
 import math
@@ -3099,50 +3100,19 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
 
     # ------------------------------------------------------------------
     def grab_pixmap(self, scale: float = 2.0) -> QPixmap:
-        """Snapshot of the canvas for copy/export.
-
-        Consumed by ``chart_stack._grab_pixmap_hidpi`` (chart_stack.py:30)
-        as its first-preference branch. Grabs the whole canvas widget (not just
-        ``_glw``) so QWidget overlays such as the lower-right slice info panel
-        are included in copy/export. Uses ``QWidget.grab()`` + smooth
-        magnification rather than ``QWidget.render(QPainter)`` with a scale
-        transform: a scaled render() clips to the widget rect in device pixels,
-        exporting only the top-left quadrant at 2x (verified offscreen, Qt
-        5.15.14). grab() is also the
-        realizability probe (lesson
-        2026-04-25-tightbbox-survives-offscreen-qt); pattern mirrors
-        PgLineCanvas.grab_pixmap (line_canvas.py:209) and
-        Renderer.grab_pixmap / _grab_widget_scaled (renderer.py:283).
-        Callers must check ``pix.isNull()`` — the degenerate 1x1
-        fallback is never scaled up.
-        """
-        base = self.grab()
-        if base.isNull() or base.width() <= 0 or base.height() <= 0:
-            fallback = QPixmap(1, 1)
-            fallback.fill(Qt.transparent)
-            return fallback
-        if scale <= 1.0:
-            return base
-        return base.scaled(
-            int(round(base.width() * scale)),
-            int(round(base.height() * scale)),
-            Qt.KeepAspectRatio, Qt.SmoothTransformation,
-        )
+        """Paint the complete chart, including the sibling slice readout."""
+        pix = render_widget(self, scale)
+        if not pix.isNull():
+            return pix
+        fallback = QPixmap(1, 1)
+        fallback.fill(Qt.transparent)
+        return fallback
 
     # ------------------------------------------------------------------
     # full/main export modes (FFT-vs-Time copy command, M9 wires the modes)
     # ------------------------------------------------------------------
     def grab_full_view(self) -> QPixmap:
-        """Snapshot of the entire widget (heatmap + slice row).
-
-        Phase-1 export contract consumed by
-        ``MainWindow._copy_fft_time_image`` with ``mode='full'`` (M9
-        wiring). Mirrors ``SpectrogramCanvas.grab_full_view``
-        (canvases.py:2053 → ``self.grab()``); here the grab targets the
-        inner GraphicsLayoutWidget via the shared ``grab_pixmap`` so the
-        hi-DPI 2× scaling and the un-scaled 1×1 degenerate fallback stay
-        identical to the plain copy/export path.
-        """
+        """Render the heatmap, colorbar and visible slice widgets together."""
         return self.grab_pixmap(scale=2.0)
 
     def grab_main_chart(self) -> QPixmap:
@@ -3162,7 +3132,6 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
         With ``with_slice=False`` (Order map) there is no row 1, so the
         row-0 region already spans the whole map and ``main ≈ full``.
         """
-        scale = 2.0
         scene = self._glw.scene()
         rect = self._plot.sceneBoundingRect()
         if self._cbar is not None:
@@ -3173,7 +3142,8 @@ class PgHeatmapCanvas(_StackedSplitMixin, QWidget):
             rect = rect.united(self._cbar.sceneBoundingRect())
         if rect.width() < 2 or rect.height() < 2:
             return self.grab_full_view()
-        target = QPixmap(int(rect.width() * scale), int(rect.height() * scale))
+        scale = export_density(rect.width(), rect.height(), 2.0 * self.devicePixelRatioF())
+        target = QPixmap(round(rect.width() * scale), round(rect.height() * scale))
         target.fill(QColor(PLOT_COLORS["PLOT_BG"]))
         painter = QPainter(target)
         painter.setRenderHint(QPainter.Antialiasing)

@@ -66,7 +66,7 @@ def _draw_header(painter, rect, rows, input_text, status):
                      QColor(PLOT_COLORS["PLOT_READOUT_SEPARATOR"]))
 
 
-def capture_overlay(canvas, base: QPixmap, scale: float) -> QPixmap:
+def capture_overlay(canvas, base: QPixmap) -> QPixmap:
     """Preserve the original canvas rectangle, adding the key below it."""
     legend = canvas._legend
     rows = legend.rows()
@@ -74,17 +74,13 @@ def capture_overlay(canvas, base: QPixmap, scale: float) -> QPixmap:
     items, extra = _footer_layout(
         rows, legend.fontMetrics(), width, canvas.hidden_outputs(), canvas.focus_output(),
     )
-    scale = max(1.0, scale)
-    dpr = base.devicePixelRatioF()
-    image = QPixmap(round(base.width() * scale),
-                    round((base.height() + extra * dpr) * scale))
-    image.setDevicePixelRatio(dpr)
+    scale = base.width() / width
+    image = QPixmap(base.width(), base.height() + round(extra * scale))
     image.fill(QColor(PLOT_COLORS["PLOT_BG"]))
     painter = QPainter(image)
     try:
-        painter.scale(scale, scale)
-        painter.setRenderHint(QPainter.SmoothPixmapTransform)
         painter.drawPixmap(0, 0, base)
+        painter.scale(scale, scale)
         painter.setFont(legend.font())
         _draw_header(painter, legend.geometry(), rows, canvas._overlay_input_text,
                      canvas.overlay_status()[0])

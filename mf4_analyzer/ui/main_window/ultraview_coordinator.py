@@ -55,6 +55,8 @@ from ..chart_stack.ultraview.card_fit import CardFitFacts
 from ..chart_stack.ultraview.widgets import LibraryRow
 from ..chart_stack.ultraview.compositor import (
     ComposeError,
+    ORIGINAL_SCALE,
+    export_label,
     compose_board,
     save_composed_png,
 )
@@ -506,8 +508,8 @@ class UltraViewCoordinator(QObject):
             self._capture.invalidate_preview(ref)
             self._push_preview(ref, usable=False)
 
-    def copy_board_to_clipboard(self) -> bool:
-        image = self._compose_or_toast(scale=1, action="复制整板图")
+    def copy_board_to_clipboard(self, scale: int = ORIGINAL_SCALE) -> bool:
+        image = self._compose_or_toast(scale=scale, action="复制高清图")
         if image is None:
             return False
         clipboard = QApplication.clipboard()
@@ -515,14 +517,15 @@ class UltraViewCoordinator(QObject):
             self._export_failed("clipboard_failed", "无法访问剪贴板")
             return False
         clipboard.setImage(image)
-        self._toast("已复制整板图", "success")
+        self._report_image("已复制整板图", image)
         return True
 
     def copy_card_to_clipboard(self, ref: UltraViewRef) -> bool:
         if self._inactive():
             return False
         record = self.store.get(ref)
-        image = getattr(record, "image", None) if record is not None else None
+        _, _, status = self._card_preview_status(ref, record)
+        image = self._capture.export_image(ref, fresh=status == "fresh")
         if not PreviewStore.image_valid(image):
             self._export_failed("missing_preview", "该卡片尚无可用预览")
             return False
@@ -535,13 +538,12 @@ class UltraViewCoordinator(QObject):
         self._toast("已复制卡片图", "success")
         return True
 
-    def choose_and_export_png(self, scale: int = 1) -> bool:
+    def choose_and_export_png(self, scale: int = ORIGINAL_SCALE) -> bool:
         if self._inactive():
             return False
-        factor = 1 if int(scale) <= 1 else 2
         path, _filter = QFileDialog.getSaveFileName(
             self._feedback_host(),
-            f"导出 PNG {factor}×",
+            f"导出 PNG · {export_label(scale)}",
             "",
             "PNG (*.png)",
         )
@@ -549,9 +551,9 @@ class UltraViewCoordinator(QObject):
             return False
         if not str(path).lower().endswith(".png"):
             path = str(path) + ".png"
-        return self.export_png_to_path(path, scale=factor)
+        return self.export_png_to_path(path, scale=scale)
 
-    def export_png_to_path(self, path, *, scale: int = 1) -> bool:
+    def export_png_to_path(self, path, *, scale: int = ORIGINAL_SCALE) -> bool:
         image = self._compose_or_toast(scale=scale, action="导出 PNG")
         if image is None:
             return False
@@ -560,10 +562,17 @@ class UltraViewCoordinator(QObject):
         except ComposeError as exc:
             self._export_failed(exc.code, exc.message)
             return False
-        self._toast(f"已导出 PNG {1 if int(scale) <= 1 else 2}×", "success")
+        self._report_image(f"已导出 PNG · {export_label(scale)}", image)
         return True
 
-    def compose_board_image(self, scale: int = 1) -> QImage:
+    def _report_image(self, message: str, image: QImage) -> None:
+        size = f"{image.width()}×{image.height()}"
+        if image.text("UltraViewLimited"):
+            self._toast(f"{message} · 已按尺寸上限缩至 {size}", "warning")
+        else:
+            self._toast(f"{message} · {size}", "success")
+
+    def compose_board_image(self, scale: int = ORIGINAL_SCALE) -> QImage:
         return self._compose_board(scale)
 
     def shutdown(self) -> None:
@@ -874,7 +883,7 @@ class UltraViewCoordinator(QObject):
             (page.focus_requested, self._on_focus),
             (page.layout_changed, self._on_layout),
             (page.ratio_nudge_requested, self._on_ratio_nudge),
-            (page.presentation_toggled, self._on_presentation),
+            (page.copy_scaled_requested, self.copy_board_to_clipboard),
             (page.compare_filter_changed, self._on_compare_filter),
             (page.copy_board_requested, self.copy_board_to_clipboard),
             (page.copy_card_image_requested, self._on_copy_card),
@@ -1805,6 +1814,10 @@ class UltraViewCoordinator(QObject):
                 show_source=board.show_sources, show_card_actions=False,
                 locked=ref in board.locked_refs,
             )
+            if image_valid:
+                records[ref].image = self._capture.export_image(
+                    ref, fresh=statuses[ref] == "fresh", board_scale=scale,
+                )
         return compose_board(board, records, statuses, scale=scale)
 
     def _compose_or_toast(self, *, scale: int, action: str) -> QImage | None:
@@ -1878,13 +1891,6 @@ class UltraViewCoordinator(QObject):
 
     def _on_set_primary(self, section: str, view_id: str) -> None:
         return self._workspace_controller._on_set_primary(section, view_id)
-
-    def _on_presentation(self, active: bool) -> None:
-        if self._inactive():
-            return
-        page = self.page()
-        if page is not None:
-            page.set_presentation_active(bool(active))
 
     def _index_for_view_id(self, section: str, view_id: str) -> int | None:
         window = self._window

@@ -826,3 +826,99 @@ def test_export_narrow_header_shortens_status_to_a_mark(qapp):
     assert header(128, "updating") != header(128, STATUS_STALE)
     for status in ("fresh", "updating", STATUS_MISSING):
         assert not warning_columns(header(128, status))
+
+
+def test_original_copy_and_png_use_retained_pixels_without_changing_preview(qapp, qtbot, tmp_path):
+    win = MainWindow()
+    qtbot.addWidget(win)
+    uv = win._ultraview
+    set_layout(uv.board, "grid_2x2")
+    ref = make_ref("time", str(win.view_manager.get(0).view_id))
+    add_ref(uv.board, ref)
+    source = _image(1920, 1080, color="#ff00aa")
+    uv.store.publish(ref, source, digest="clip", meta=_meta(ref))
+    preview = uv.store.get(ref).image
+    assert preview.width() == 1600
+    assert uv.copy_board_to_clipboard()
+    clip = QApplication.clipboard().image()
+    assert clip.width() > 3200
+    path = tmp_path / "native.png"
+    assert uv.export_png_to_path(path)
+    assert image_sha256(QImage(str(path))) == image_sha256(clip)
+    import numpy as np
+
+    pixels = np.frombuffer(clip.constBits().asstring(clip.byteCount()), dtype=np.uint32)
+    yy, xx = np.where(pixels.reshape(clip.height(), clip.width()) == 0xffff00aa)
+    assert np.ptp(xx) + 1 == source.width()
+    assert np.ptp(yy) + 1 == source.height()
+    assert uv.copy_card_to_clipboard(ref)
+    assert QApplication.clipboard().image().size() == source.size()
+    assert uv.store.get(ref).image is preview
+    assert uv.compose_board_image(4).size().width() == 6400
+
+
+def test_original_free_grid_uses_source_resolution_with_bounded_output(qapp, monkeypatch):
+    board = default_board()
+    ref = make_ref("time", "native")
+    add_ref(board, ref)
+    template_to_free_grid(board)
+    store = PreviewStore()
+    store.publish(ref, _image(1600, 900), digest="a", meta=_meta(ref))
+    image = compose_board(board, {ref: store.get(ref)}, {ref: "fresh"}, scale=0)
+    assert image.width() >= 1600
+    assert image.width() * image.height() <= MAX_EXPORT_PIXELS
+    assert max(image.width(), image.height()) <= MAX_EXPORT_EDGE
+    assert not image.text("UltraViewLimited")
+    monkeypatch.setattr("mf4_analyzer.ui.chart_stack.ultraview.compositor.MAX_EXPORT_EDGE", 900)
+    limited = compose_board(board, {ref: store.get(ref)}, {ref: "fresh"}, scale=0)
+    assert max(limited.width(), limited.height()) == 900
+    assert limited.text("UltraViewLimited") == "1"
+
+
+def test_original_can_render_live_chart_without_publishing_or_switching(qapp, qtbot):
+    from types import SimpleNamespace
+    from tests.ui.test_ultraview_capture import FakeCanvas, _make_coord
+
+    window, uv = _make_coord()
+    window.view_manager.get(0).view_id = "live"
+    canvas = FakeCanvas()
+    qtbot.addWidget(canvas)
+    ref = make_ref("time", "live")
+    uv.bind_canvas(canvas, ref)
+    calls = []
+
+    def grab(target, *, scale, cancel_page_transition):
+        calls.append((target, scale, cancel_page_transition))
+        return target.grab_pixmap(scale=scale)
+
+    window.chart_stack = SimpleNamespace(grab_presentation_pixmap=grab)
+    uv.store.publish(ref, _image(64, 48), digest=uv.current_digest_for(ref), meta=_meta(ref),
+                     revision=uv.presentation_revision_for(ref))
+    cached = uv.store.get(ref).image
+    assert uv._capture.export_image(ref, fresh=True).width() == 128
+    assert calls == [(canvas, 2.0, False)]
+    assert uv.store.get(ref).image is cached
+    assert uv._capture.export_image(ref, fresh=False) is cached
+    canvas.has_result = lambda: False
+    assert uv._capture.export_image(ref, fresh=True) is cached
+    canvas.has_result = lambda: True
+    uv.bind_canvas(canvas, make_ref("time", "different"))
+    assert uv._capture.export_image(ref, fresh=True) is cached
+    assert len(calls) == 1
+    uv.shutdown()
+
+
+def test_original_frf_uses_live_render_and_keeps_displayed_ranges(qtbot):
+    from tests.ui.test_ultraview_capture import _shown_frf_window, _wait_frf_interaction_idle
+
+    win, page, canvas, capture, ref, _ = _shown_frf_window(qtbot)
+    _wait_frf_interaction_idle(canvas, qtbot)
+    assert capture._try_publish_now(ref, page, "idle")
+    before = canvas.get_visible_xlim()
+    preview = capture.store.get(ref).image
+    image = capture.export_image(ref, fresh=True)
+    assert image.width() > preview.width()
+    assert image.height() > preview.height()
+    assert capture.store.get(ref).image is preview
+    assert canvas.get_visible_xlim() == before
+    assert win.chart_stack.current_mode() == "frf"

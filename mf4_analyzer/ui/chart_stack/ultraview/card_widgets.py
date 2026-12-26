@@ -363,7 +363,6 @@ class UltraViewCard(QFrame):
         self._lod_level = LOD_FULL
         self._lod_show_title = True
         self._lod_show_source = True
-        self._lod_presentation = False
         self._show_card_actions = bool(model.show_card_actions)
         self._card_hovered = False
         self._action_focus_revealed = False
@@ -512,7 +511,7 @@ class UltraViewCard(QFrame):
         return False
 
     def _sync_action_bar(self) -> None:
-        show = not self._model.selected and not self._lod_presentation and (
+        show = not self._model.selected and (
             self._show_card_actions
             or self._card_hovered
             or self.hasFocus()
@@ -734,14 +733,12 @@ class UltraViewCard(QFrame):
         show_title: bool,
         show_source: bool,
         show_card_actions: bool | None = None,
-        presentation: bool = False,
     ) -> None:
         self._lod_level = level if level in {LOD_FULL, LOD_NO_FOOTER, LOD_TITLE_ONLY} else LOD_FULL
         self._lod_show_title = bool(show_title)
         self._lod_show_source = bool(show_source)
         if show_card_actions is not None:
             self._show_card_actions = bool(show_card_actions)
-        self._lod_presentation = bool(presentation)
         self._apply_lod_visibility()
 
     def _apply_lod_visibility(self) -> None:
@@ -749,7 +746,7 @@ class UltraViewCard(QFrame):
         self.setProperty("lod", self._lod_level)
         self._layout_header()
         orphaned = self._model is not None and self._model.status == STATUS_ORPHANED
-        self._orphan_bar.setVisible(bool(vis.body_actions and orphaned and not self._lod_presentation))
+        self._orphan_bar.setVisible(bool(vis.body_actions and orphaned))
         self._set_preview_visible(bool(vis.preview))
         self._position_open_button()
         _repolish(self)
@@ -782,7 +779,7 @@ class UltraViewCard(QFrame):
     def _position_open_button(self) -> None:
         image = self._image
         missing = self._model.status in (STATUS_MISSING, "no_result")
-        show = missing and not self._lod_presentation and not image.isHidden() and self._raw_image is None
+        show = missing and not image.isHidden() and self._raw_image is None
         if show:
             size = self._open_btn.sizeHint()
             y = image.height() // 2 + 10

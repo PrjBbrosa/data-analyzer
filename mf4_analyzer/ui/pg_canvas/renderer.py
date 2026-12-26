@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import logging
 import sys
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 from contextvars import ContextVar
 
 import numpy as np
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap
 
+from ..export_render import export_density, render_widget
 from . import _binding  # noqa: F401
 from ._backref import _CanvasBackref
 from .render_profile import (
@@ -32,20 +33,7 @@ _log = logging.getLogger("mf4_analyzer.ui.pg_canvases")
 
 
 # ---------------------------------------------------------------------------
-# Hi-DPI copy/save render (spec §E).
-#
-# The toolbar 复制为图片 / 保存图片 buttons render the scene at a HIGHER
-# scale so the bitmap is DPI-independent and crisp (matplotlib was sharp
-# because it rendered at figure DPI, not screen pixels). To keep export
-# fast and not slow normal use, the magnification is CAPPED:
-#
-#   effective_scale = clamp(requested, 1.0, _HIDPI_MAX_WIDTH / base_width)
-#
-# i.e. we never downscale (floor 1×) and we never let the output width
-# exceed _HIDPI_MAX_WIDTH px. For a typical ~1200px workspace a 2× request
-# yields ~2400px; a very wide canvas is throttled so width tops out near
-# 2560px. One consistent rule, applied in both copy and save paths.
-# ---------------------------------------------------------------------------
+# Legacy preview bound. Explicit exports use the shared output budget.
 _HIDPI_COPY_SCALE = 2.0
 _HIDPI_MAX_WIDTH = 2560
 
@@ -292,6 +280,50 @@ def _legacy_positions_envelope():
     from mf4_analyzer.signal._envelope_cutils import positions_envelope
 
     return positions_envelope
+
+
+def _display_arrays(query):
+    display_x = getattr(query, "display_x", None)
+    if display_x is not None:
+        return np.asarray(display_x), np.asarray(query.display_y)
+    return np.asarray(query.display_time), np.asarray(query.display_values)
+
+
+@contextmanager
+def _export_dense_curves(canvas, scale):
+    """Replace screen-only raster layers with fresh strokes for one paint."""
+    density = export_density(canvas.width(), canvas.height(), canvas.devicePixelRatioF() * scale)
+    with ExitStack() as cleanup:
+        for ck, entry in canvas._dense_raster.entries.items():
+            if not entry.item.isVisible():
+                continue
+            axis, line = canvas._channel_lines[ck]
+            pdi = line.plot_data_item
+            if not pdi.isVisible():
+                continue
+            x, y, _, _ = canvas.channel_data[ck]
+            query = canvas._native_queries.get(ck)
+            if query is not None and not query.is_closed():
+                x, y = _display_arrays(query)
+            xlim = axis.get_xlim()
+            width = max(1, round(axis.view_box.sceneBoundingRect().width() * density))
+            tx, ty = _legacy_positions_envelope()(
+                x, y, xlim=xlim, pixel_width=width,
+                is_monotonic=canvas._channel_is_monotonic.get(ck),
+            )
+            if len(tx) < 2:
+                tx, ty = straddling_segment(x, y, xlim)
+            pen = canvas._dense_raster.native_pen_for(ck, pdi) or pg.mkPen(entry.color)
+            # Keep the dense polyline on Qt's fast one-device-pixel path.
+            pen.setCosmetic(True)
+            pen.setWidth(1)
+            stroke = pg.PlotCurveItem(tx, ty, pen=pen, connect="finite", antialias=False)
+            stroke.setParentItem(entry.item.parentItem())
+            stroke.setZValue(entry.item.zValue())
+            cleanup.callback(entry.item.scene().removeItem, stroke)
+            cleanup.callback(entry.item.setOpacity, entry.item.opacity())
+            entry.item.setOpacity(0)
+        yield
 
 
 class Renderer(_CanvasBackref):
@@ -560,13 +592,7 @@ class Renderer(_CanvasBackref):
                 except Exception:
                     closed = True
                 if not closed:
-                    display_x = getattr(query, "display_x", None)
-                    if display_x is not None:
-                        t = np.asarray(display_x)
-                        sig = np.asarray(query.display_y)
-                    else:
-                        t = np.asarray(query.display_time)
-                        sig = np.asarray(query.display_values)
+                    t, sig = _display_arrays(query)
                     explicit_revision = getattr(query, "revision", None)
             source_revision = source_revision_for(
                 t, sig, explicit_revision=explicit_revision,
@@ -993,41 +1019,10 @@ class Renderer(_CanvasBackref):
         return pix
 
     def grab_pixmap(self, scale: float = 1.0, *, auto_preview: bool = False) -> QPixmap:
-        """Return a ``QPixmap`` snapshot of the canvas.
-
-        ``scale`` (spec §E) renders the scene at a HIGHER resolution for
-        crisp, DPI-independent copy/save output. The effective factor is
-        capped by ``_capped_hidpi_scale`` (floor 1×, width ceiling
-        ``_HIDPI_MAX_WIDTH``) so export stays fast.
-
-        ``auto_preview=True`` (also implied by :func:`auto_preview_grab_scope`)
-        keeps each curve's current antialiasing. Explicit copy, export, and
-        save-image keep the default and still force AA when it is affordable.
-        During vertical scrolling only the plotting widget is captured: its
-        foreground contains the fixed X axis, its sibling rail is navigation.
-
-        Order of attempts:
-        1. ``QWidget.grab()`` on the outer widget (covers GraphicsLayoutWidget
-           + any sibling overlays MainWindow may add later). For ``scale`` > 1
-           the grabbed bitmap is smoothly magnified to the capped target size.
-           This keeps interactive copy to one widget paint instead of a
-           screen-size grab plus a second high-DPI render in the click handler.
-        2. Direct ``self._glw.grab()`` if the outer grab returned null.
-        3. A 1×1 transparent fallback pixmap if both fail.
-
-        Step 3 is the degenerate-rect fallback the
-        ``2026-04-25-tightbbox-survives-offscreen-qt`` lesson prescribes:
-        callers MUST check ``pix.isNull()`` rather than assuming a
-        well-formed image. The degenerate fallback (and the isNull guard
-        on every primary attempt) is preserved at ``scale`` > 1 too — we
-        never default to a full-canvas-sized guess on a failed grab.
-        """
-        # Resolve the effective (capped) factor from the OUTER widget's
-        # current width — the same surface step 1 grabs. Dense exports keep
-        # the current screen rendering state and skip 2× magnification.
-        base_w = max(1, int(self.width()))
+        """Paint exports at target density, independently of the live AA gate."""
+        screen_aa = bool(auto_preview) or bool(_AUTO_PREVIEW_GRAB.get())
         affordable = self._quality._export_aa_affordable()
-        eff_scale = _capped_hidpi_scale(base_w, scale) if affordable else 1.0
+        eff_scale = _capped_hidpi_scale(self.width(), scale) if screen_aa else scale
 
         def _grab_first_good():
             # Never hide the rail for a grab: hideEvent would release an
@@ -1042,22 +1037,21 @@ class Renderer(_CanvasBackref):
                     continue
                 try:
                     pix = self._grab_widget_scaled(target, eff_scale)
-                except Exception:
+                except RuntimeError:
+                    _log.warning("Time chart render failed for %r", target, exc_info=True)
                     pix = None
                 if pix is not None and not pix.isNull() and pix.width() > 0 and pix.height() > 0:
                     return pix
             return None
 
-        # Few-channel exports keep the crisp forced-AA path. Dense exports
-        # and UltraView automatic previews are what-you-see-is-what-you-get
-        # and do not re-enable AA.
-        screen_aa = bool(auto_preview) or bool(_AUTO_PREVIEW_GRAB.get())
         token = _TIME_CAPTURE.set(True)
         try:
-            if affordable and not screen_aa:
-                with self._quality._curves_antialiased():
-                    pix = _grab_first_good()
-            else:
+            with ExitStack() as capture:
+                if not screen_aa:
+                    if affordable:
+                        capture.enter_context(self._quality._curves_antialiased())
+                    if getattr(self._c, "_dense_raster", None) is not None:
+                        capture.enter_context(_export_dense_curves(self._c, eff_scale))
                 pix = _grab_first_good()
         finally:
             _TIME_CAPTURE.reset(token)
@@ -1074,30 +1068,4 @@ class Renderer(_CanvasBackref):
 
     @staticmethod
     def _grab_widget_scaled(widget, eff_scale: float) -> QPixmap:
-        """Grab ``widget`` at ``eff_scale``×.
-
-        At 1× this is exactly ``widget.grab()`` (unchanged legacy path).
-        Above 1× the same grabbed bitmap is smoothly scaled to
-        ``round(w*scale) × round(h*scale)`` so the copy path avoids a second
-        synchronous widget render. Returns a null pixmap when the widget has
-        no realizable geometry (caller guards on ``isNull()``).
-        """
-        # Always grab once first. This is the legacy capture primitive and
-        # the realizability probe: if the widget cannot be grabbed (null /
-        # zero-size — e.g. offscreen Qt could not realize it), we return
-        # that null result so grab_pixmap cascades to its 1×1 degenerate
-        # fallback instead of synthesizing a blank full-canvas QImage.
-        base = widget.grab()
-        if eff_scale <= 1.0:
-            return base
-        if base is None or base.isNull() or base.width() <= 0 or base.height() <= 0:
-            return base
-        w = int(widget.width())
-        h = int(widget.height())
-        if w <= 0 or h <= 0:
-            # No geometry to magnify — return the plain grab so the
-            # caller's null/size guard runs against the real result.
-            return base
-        tw = max(1, int(round(w * eff_scale)))
-        th = max(1, int(round(h * eff_scale)))
-        return base.scaled(tw, th, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+        return render_widget(widget, eff_scale)

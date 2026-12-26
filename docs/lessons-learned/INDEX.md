@@ -432,6 +432,7 @@ lesson by default.
 | [Keep Scrollable Flyout Backgrounds Visible](ultraview-scroll-flyout-background.md) | Installing or replacing transparent scroll content over a painted rounded surface. | See lesson |
 | [Match UltraView editor and painted text scaling](ultraview-author-text-scale.md) | Editing the placement or styling of text on a zoomable Board. | See lesson |
 | [Test UltraView Overlap Through the Card Image](ultraview-test-overlap-on-card-child.md) | Changing component selection, hover, or drag over a free-grid card. | See lesson |
+| [Repaint chart strokes at the export density](qt-chart-export-bypass-screen-caches.md) | Changing chart copy, PNG export, render density or screen curve caches. | See lesson |
 
 ## Selection Rules
 
