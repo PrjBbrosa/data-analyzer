@@ -126,6 +126,8 @@ _CAPTURE_SKIP_LEVELS = {
     # Expected: a multi-output FRF round keeps its previous preview.
     "frf-round-in-flight": logging.DEBUG,
     "over-ink-budget": logging.DEBUG,
+    # Expected: a deleted View has no content left to describe.
+    "view-deleted": logging.DEBUG,
 }
 _SECTION_X_UNIT = {
     "time": "s",
@@ -661,6 +663,10 @@ class UltraViewCaptureCoordinator(QObject):
         if ref is None:
             return
         if incoming_ref is not None and ref == incoming_ref:
+            return
+        if not self._ref_exists(ref):
+            # Deleting the shown View rebinds its canvas after the View is gone.
+            self._warn_capture(ref, canvas, "leaving-bound-canvas", "view-deleted")
             return
         if not self._try_publish_now(ref, canvas, "leaving-bound-canvas"):
             self._defer_missed_frame(ref)

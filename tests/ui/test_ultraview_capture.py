@@ -884,6 +884,29 @@ def test_leaving_capture_fault_and_other_unstable_reason_keep_warning(qapp, monk
     coord.deleteLater()
 
 
+def test_leaving_a_deleted_view_is_not_reported_as_a_fault(qapp, monkeypatch, caplog):
+    """Deleting the shown View rebinds its canvas after the View is gone."""
+    monkeypatch.setattr(diagnostics, "_THROTTLE_STATE", OrderedDict())
+    window, coord = _make_coord()
+    manager = window.view_manager
+    manager.get(0).view_id = "view-a"
+    manager.new_view(activate=False)
+    canvas = FakeCanvas()
+    ref = _ref("view-a")
+    coord.bind_canvas(canvas, ref)
+    manager.delete_view(0)
+    with caplog.at_level(logging.DEBUG, logger=_CAPTURE_LOGGER):
+        coord.offer_capture_bound_canvas(canvas, _ref(manager.get(0).view_id))
+    records = [r for r in caplog.records if r.name == _CAPTURE_LOGGER]
+    assert [r.levelno for r in records] == [logging.DEBUG]
+    assert "leaving-bound-canvas/view-deleted" in records[0].getMessage()
+    assert canvas.grab_calls == 0
+    assert ref not in coord._capture._deferred_preview_refs
+    canvas.deleteLater()
+    coord.clear()
+    coord.deleteLater()
+
+
 def test_replot_same_view_does_not_publish_under_another_ref(qapp):
     window, coord = _make_coord()
     manager = window.view_manager
