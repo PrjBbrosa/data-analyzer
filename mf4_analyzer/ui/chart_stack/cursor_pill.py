@@ -1674,8 +1674,11 @@ class CursorPill(QFrame):
         )
         signature = self._layout_signature_for(projection)
         if live_value:
+            # Native record numbers and timestamps change on every sample.
+            # Only the detail row's presence is structural. The live update
+            # checks the painted height in case the new text wraps.
             signature += (tuple(
-                tuple((row.branch_label, row.diagnostic, row.detail) for row in block.table_rows)
+                tuple((row.branch_label, row.diagnostic, bool(row.detail)) for row in block.table_rows)
                 for block in projection.blocks
             ),)
         if signature != self._layout_signature:
@@ -1728,10 +1731,17 @@ class CursorPill(QFrame):
             # Reserve the sign and approximate marker where the current
             # structure can fit them. Use surplus title width for the value
             # column so its right edge follows the pane, not token length.
-            marker_width = self._measure_mono_text("≈ -")
+            if any(row.detail for block in projection.blocks for row in block.table_rows):
+                # Budget a signed .4g sample with its optional approximation
+                # marker from the first record. HTML cells use integer widths.
+                sample_width = ceil(self._measure_mono_text("≈ -1.234e-308"))
+                reserve = sample_width + _VALUE_CELL_PAD_RIGHT - int(plan.column_width)
+            else:
+                spare = max(0, plan.column_width - _VALUE_CELL_PAD_RIGHT - envelope)
+                reserve = self._measure_mono_text("≈ -") - spare
             used = max(0, floor(min(content, title_width) - _TABLE_EDGE_CLEARANCE))
             extra = floor(min(content - plan.required_width, max(
-                marker_width - max(0, plan.column_width - _VALUE_CELL_PAD_RIGHT - envelope),
+                reserve,
                 used - plan.required_width,
             )))
             if extra > 0:
@@ -1845,6 +1855,12 @@ class CursorPill(QFrame):
         if self._primary_doc_size().height() > self._primary_envelope_height:
             return False
         chosen = self._visible_channel_count
+        # A shorter note on the first hidden channel can make it fit again.
+        # The document below only measures visible rows.
+        if chosen < len(projection.blocks) and any(
+            row.detail for row in projection.blocks[chosen].table_rows
+        ):
+            return False
         self._apply_table_html(
             projection, chosen, self._table_html_for_count(projection, chosen),
             settle_geometry=False,

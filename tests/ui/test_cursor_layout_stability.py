@@ -149,6 +149,32 @@ def test_live_values_reuse_painted_grid(card, qapp, monkeypatch, mini):
     assert changes == []
 
 
+def test_live_full_native_records_update_without_repacking(card, qapp):
+    _host, pill = card
+    pill.set_pin_role("live")
+    pill.set_live_hint("按 P 固定当前 View 的测量")
+    geometries = []
+    for index, value in enumerate([-0.0332, 0.0332, 0, -0.0009766] * 3):
+        t = 23.6017 + index * .01
+        record = 2359 + index
+        channels = tuple(CursorDisplayChannel(
+            identity=str(i), source_label="", channel_label=f"FrictionCompensation_MotorTorque_xds16_{i}",
+            color="#00aa9b", unit_suffix="Nm", current_value=value,
+            sample_time=t, sample_delta_s=0., record_indices=(record,), read_mode="nearest",
+        ) for i in range(5))
+        pill._primary_original = f"t={t:.4f}s"
+        pill.set_display_projection(build_cursor_presentation(
+            channels, CursorDisplayOptions(), cursor_mode="single", x_mode="time", mini=False))
+        pill.show()
+        qapp.processEvents()
+        doc = pill._detail.document
+        assert doc.toPlainText().count(f"记录 #{record} · {t:.4f} s") == 5
+        assert doc.toPlainText().splitlines().count(f"{value:.4g}") == 5
+        assert doc.size().height() <= pill._detail.contentsRect().height()
+        geometries.append(pill.geometry().getRect())
+    assert len(set(geometries)) == 1, geometries
+
+
 def test_measure_span_cache_is_bounded_and_structural_change_drops_it(card, qapp):
     _host, pill = card
     render(pill, 31.581)
