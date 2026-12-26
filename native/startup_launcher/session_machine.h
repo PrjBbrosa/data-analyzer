@@ -9,8 +9,10 @@ enum class SessionApply {
 };
 
 struct SessionState {
+    // Position inside the weekly batch, not in the full tip table.
     int opening_index = 0;
-    int tip_count = 26;
+    int tip_count = 20;
+    int tip_batch = 0;
     bool presented = false;
     bool hidden = false;
     bool finish_requested = false;

@@ -1,14 +1,17 @@
 ---
 id: native-glass-needs-backdrop-and-opaque-fallback
-status: active
+status: superseded
 owners: [codex]
 keywords: [glass, blur, Cocoa, Acrylic, splash, material]
-paths: [mf4_analyzer/qt_panel_style.py, mf4_analyzer/qt_panel_cocoa.py, mf4_analyzer/ui/startup_splash.py]
+paths: [mf4_analyzer/ui/startup_splash.py]
 checks: []
-tests: [tests/ui/test_qt_panel_style.py, tests/ui/test_startup_splash.py]
+tests: [tests/ui/test_startup_splash.py]
 ---
 
 # Native glass needs a real backdrop and an opaque fallback
+
+Superseded 2026-12-26: the splash is now one opaque painted card per theme, and
+the native backdrop code was removed. Read this only before adding glass again.
 
 Trigger: Translating an HTML glass prototype to Qt translucent panels.
 

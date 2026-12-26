@@ -555,6 +555,7 @@ def child_main(argv: list[str] | None = None) -> int:
     from PyQt5.QtCore import QTimer
     from PyQt5.QtWidgets import QApplication
 
+    from mf4_analyzer.theme_choice import read_theme_preference, select_theme
     from mf4_analyzer.ui.startup_splash import StartupSplash
 
     app_preexisting = QApplication.instance()
@@ -568,6 +569,8 @@ def child_main(argv: list[str] | None = None) -> int:
         session.shutdown(reason=HIDDEN_NEVER_SHOWN)
         return 0
 
+    # The parent picks its theme later in its own process; read the same setting.
+    select_theme(read_theme_preference())
     splash = StartupSplash()
     # The widget already read the single cross-platform detector. A second
     # Windows-only probe returned False elsewhere and cleared macOS reduceMotion.

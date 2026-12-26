@@ -1,19 +1,20 @@
 ---
 id: windows-dwm-backdrop-can-fill-rounded-splash-corners
-status: active
+status: superseded
 owners: [codex]
 keywords: [windows, dwm, acrylic, splash, rounded-corners, qt]
 paths:
   - mf4_analyzer/ui/startup_splash.py
-  - mf4_analyzer/qt_panel_style.py
 checks:
   - git diff --check
 tests:
-  - tests/ui/test_startup_splash.py::test_windows_splash_keeps_the_rounded_shell_without_dwm_backdrop
   - tests/ui/test_startup_splash.py::test_screenshot_saved_and_geometry_asserted
 ---
 
 # Windows DWM Backdrop Can Fill Rounded Splash Corners
+
+Superseded 2026-12-26: the splash is now one opaque painted card per theme, and
+the native backdrop code was removed. Read this only before adding glass again.
 
 Trigger: Adding a Windows system backdrop to a translucent, frameless Qt panel whose visible card is painted with rounded corners.
 

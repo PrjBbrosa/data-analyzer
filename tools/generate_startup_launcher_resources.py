@@ -18,8 +18,10 @@ if str(ROOT) not in sys.path:
 from mf4_analyzer.app_meta import APP_VERSION
 from mf4_analyzer.startup_feedback import HANDOVER_FALLBACK_TIMEOUT_S
 from mf4_analyzer.startup_launch_policy import PASSTHROUGH_FLAGS
+from mf4_analyzer.theme_choice import DEFAULT_THEME
 from mf4_analyzer.startup_visual_contract import (
     SPECTRUM_LAYERS,
+    TIP_BATCH_SIZE,
     TIP_RECORDS,
     content_hash,
     validate_tip_records,
@@ -47,6 +49,40 @@ def cpp_string(text: str) -> str:
     return "".join(parts)
 
 
+def _camel(name: str) -> str:
+    return "".join(part.capitalize() for part in name.split("_"))
+
+
+def _theme_lines(payload: dict) -> list[str]:
+    """Theme table plus where the running app saves the choice.
+
+    The first row is the default. QSettings stores ``group/name`` as a
+    registry subkey and value under HKCU.
+    """
+
+    themes = payload["themes"]
+    names = [DEFAULT_THEME, *(name for name in themes if name != DEFAULT_THEME)]
+    roles = list(themes[DEFAULT_THEME])
+    lines = ["struct StartupTheme {"]
+    lines.extend(f"    unsigned int {role};" for role in roles)
+    lines.append("};")
+    lines.append(f"static const int kStartupThemeCount = {len(names)};")
+    lines.append(
+        "static const char* kStartupThemeIds[] = {" + ", ".join(map(cpp_string, names)) + "};"
+    )
+    lines.append("static const StartupTheme kStartupThemes[] = {")
+    for name in names:
+        values = ", ".join(f"0xFF{themes[name][role][1:].upper()}u" for role in roles)
+        lines.append(f"    {{{values}}},")
+    lines.append("};")
+    setting = payload["theme_setting"]
+    group, value = setting["key"].rsplit("/", 1)
+    key = "\\".join(("Software", setting["org"], setting["app"], *group.split("/")))
+    lines.append(f"static const char kStartupThemeRegistryKey[] = {cpp_string(key)};")
+    lines.append(f"static const char kStartupThemeRegistryValue[] = {cpp_string(value)};")
+    return lines
+
+
 def render_header(payload: dict, digest: str) -> str:
     lines = [
         "#pragma once",
@@ -59,14 +95,26 @@ def render_header(payload: dict, digest: str) -> str:
         f"static const int kStartupFrameIntervalMs = {int(payload['motion']['frame_interval_ms'])};",
         f"static const int kStartupTipIntervalMs = {int(payload['motion']['tip_interval_ms'])};",
         f"static const int kStartupSlowAfterMs = {int(payload['motion']['slow_after_ms'])};",
-        f"static const int kStartupBreathePeriodMs = {int(payload['motion']['breathe_period_ms'])};",
         f"static const int kStartupRailPeriodMs = {int(payload['motion']['rail_period_ms'])};",
+        f"static const float kStartupRailFraction = {float(payload['motion']['rail_fraction'])}f;",
+        f"static const float kStartupRailRest = {float(payload['motion']['rail_rest'])}f;",
+        f"static const float kStartupCornerRadius = {float(payload['geometry']['corner_radius'])}f;",
+        f"static const float kStartupContentPadX = {float(payload['geometry']['content_pad_x'])}f;",
+        *(
+            f"static const float kStartupY{_camel(name)} = {float(value)}f;"
+            for name, value in payload["layout_y"].items()
+        ),
+        *(
+            f"static const float kStartupPx{_camel(name)} = {float(value)}f;"
+            for name, value in payload["font_sizes_px"].items()
+        ),
         f"static const int kStartupLargeMinHeight = {int(payload['geometry']['large_scale_min_available_height'])};",
         f"static const int kStartupWorkAreaMargin = {int(payload['geometry']['work_area_margin'])};",
         f"static const double kStartupShadowPad = {float(payload['geometry']['shadow_pad'])};",
         f"static const double kStartupDisplayScaleLarge = {float(payload['geometry']['display_scale_large'])};",
         f"static const int kStartupHandoverFallbackTimeoutMs = {int(round(float(HANDOVER_FALLBACK_TIMEOUT_S) * 1000))};",
         f"static const int kStartupTipCount = {len(TIP_RECORDS)};",
+        f"static const int kStartupTipBatchSize = {TIP_BATCH_SIZE};",
         "static const char* kStartupTipIds[] = {",
     ]
     for tip in TIP_RECORDS:
@@ -80,8 +128,12 @@ def render_header(payload: dict, digest: str) -> str:
     for tip in TIP_RECORDS:
         lines.append(f"    {cpp_string(tip.body)},")
     lines.append("};")
-    lines.append("static const int kStartupSpectrumRows = 16;")
-    lines.append("static const int kStartupSpectrumSamples = 461;")
+    lines.append(f"static const int kStartupSpectrumRows = {len(SPECTRUM_LAYERS)};")
+    lines.append(f"static const int kStartupSpectrumSamples = {len(SPECTRUM_LAYERS[0].points)};")
+    widths = ", ".join(f"{layer.stroke_width:.4f}f" for layer in SPECTRUM_LAYERS)
+    lines.append(f"static const float kStartupSpectrumStroke[] = {{{widths}}};")
+    opacities = ", ".join(f"{layer.opacity:.4f}f" for layer in SPECTRUM_LAYERS)
+    lines.append(f"static const float kStartupSpectrumOpacity[] = {{{opacities}}};")
     lines.append("static const float kStartupSpectrumX[] = {")
     for layer in SPECTRUM_LAYERS:
         coords = ", ".join(f"{point[0]:.6f}f" for point in layer.points)
@@ -92,8 +144,12 @@ def render_header(payload: dict, digest: str) -> str:
         coords = ", ".join(f"{point[1]:.6f}f" for point in layer.points)
         lines.append(f"    {coords},")
     lines.append("};")
+    lines.extend(_theme_lines(payload))
+    lines.append(
+        f"static const char kStartupWordmarkFont[] = {cpp_string(payload['fonts']['wordmark_family'])};"
+    )
     lines.append("static const char* kStartupFontCandidates[] = {")
-    for family in payload["palette"]["windows_font_candidates"]:
+    for family in payload["fonts"]["windows_candidates"]:
         lines.append(f"    {cpp_string(family)},")
     lines.append("    nullptr,")
     lines.append("};")

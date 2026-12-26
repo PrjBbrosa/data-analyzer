@@ -1,15 +1,15 @@
-"""Independent B-view startup splash: 「晴空蓝白」.
+"""Startup splash: waterfall spectrum line art in the selected theme's colors.
 
 Display-only widget. No MainWindow / ui_kit / pyqtgraph / widgets imports.
-Controller / child-process wiring lives elsewhere (Task 2+).
-May import the lightweight ``mf4_analyzer.qt_panel_style`` helper (no numpy).
+Controller / child-process wiring lives in ``startup_splash_child``.
+Colors and positions come from ``startup_visual_contract``.
 """
 from __future__ import annotations
 
-import math
 import platform
 import random
 import subprocess
+from datetime import date
 from typing import Callable, Optional, Sequence, Tuple
 
 from PyQt5.QtCore import (
@@ -24,7 +24,6 @@ from PyQt5.QtGui import (
     QCursor,
     QGuiApplication,
     QImage,
-    QLinearGradient,
     QPainter,
     QPainterPath,
     QPen,
@@ -34,43 +33,36 @@ from PyQt5.QtWidgets import QWidget
 
 from mf4_analyzer.app_meta import APP_CREDIT, APP_NAME, APP_VERSION, asset_path
 from mf4_analyzer.startup_visual_contract import (
-    BREATHE_PERIOD_MS as _BREATHE_PERIOD_MS,
     CARD_HEIGHT,
     CARD_WIDTH,
     CONTENT_PAD_X,
     CORNER_RADIUS,
-    CREDIT_BG_RGBA,
-    CREDIT_FG_HEX,
     CREDIT_LEFT as _CREDIT_LEFT,
     DISPLAY_SCALE_COMPACT,
     DISPLAY_SCALE_LARGE,
+    FONT_SIZES_PX,
     FRAME_INTERVAL_MS as _FPS_INTERVAL_MS,
-    MAX_STROKE_REF as _MAX_STROKE_REF,
-    MODE_CAPTIONS as _MODE_CAPTIONS,
+    ICON_LOGICAL_PX,
+    LAYOUT_Y,
     RAIL_FRACTION as _RAIL_FRACTION,
     RAIL_PERIOD_MS as _RAIL_PERIOD_MS,
-    RAIL_TRACK_RGBA,
+    RAIL_REST as _RAIL_REST,
     RIGHT_LABEL as _RIGHT_LABEL,
     SHADOW_PAD,
-    SLOW_AFTER_MS as _SLOW_AFTER_MS,
-    SLOW_STATUS as _SLOW_STATUS,
     SPECTRUM_LAYERS as _SPECTRUM_LAYERS,
     SPECTRUM_REF_H,
-    SPECTRUM_REF_W,
-    SPINNER_TRACK_RGBA,
-    STAGE_LABELS as _STAGE_LABELS,
     STAGE_LOADING_COMPONENTS,
     STAGE_PREPARING,
     STAGE_PREPARING_WORKSPACE,
-    TIP_BORDER_RGBA,
-    TIP_INTERVAL_MS as _TIP_INTERVAL_MS,
-    TIP_WASH_RGBA,
-    TIPS,
-    CAPTION_DOT_HEX,
+    THEME_COLORS,
+    TIP_BATCH_SIZE,
     choose_opening_index,
     display_scale_for_work_area,
+    rail_segment_offset,
     spectrum_reference_bounds,
     status_label,
+    tip_batch,
+    tip_batch_for_date,
     tip_by_id,
     tip_index_for_elapsed,
 )
@@ -81,38 +73,16 @@ from mf4_analyzer.qt_panel_style import (
     FONT_ROLE_EMPHASIS,
     FONT_ROLE_TITLE,
     FONT_ROLE_WORDMARK,
-    apply_native_panel_surface,
-    paint_panel_fill,
-    panel_color,
     panel_font,
     panel_font_metrics,
-    release_native_panel_surface,
-    spectrum_stop_colors,
-    uses_opaque_fallback,
 )
+from mf4_analyzer.theme_choice import startup_theme_name
 
 # Stage copy, geometry, tips, and spectrum points live in
 # startup_visual_contract. Names below stay as the splash's public aliases.
 
 _VALID_STAGES = frozenset(
     {STAGE_PREPARING, STAGE_LOADING_COMPONENTS, STAGE_PREPARING_WORKSPACE}
-)
-_INK = panel_color("ink")
-_SECONDARY = panel_color("secondary")
-_ACCENT = panel_color("accent")
-_TIP_TITLE = panel_color("tip_title")
-_TIP_BODY = panel_color("tip_body")
-_CAPTION_FG = panel_color("secondary")
-_TIP_BG = QColor(*TIP_WASH_RGBA)
-_TIP_BORDER = QColor(*TIP_BORDER_RGBA)
-_CREDIT_BG = QColor(*CREDIT_BG_RGBA)
-_CREDIT_FG = QColor(CREDIT_FG_HEX)
-_RAIL_TRACK = QColor(*RAIL_TRACK_RGBA)
-_CAPTION_DOT = QColor(CAPTION_DOT_HEX)
-_SPINNER_TRACK = QColor(*SPINNER_TRACK_RGBA)
-_SPECTRUM_STOPS = tuple(
-    (stop, color)
-    for stop, color in zip((0.0, 0.4, 0.67, 1.0), spectrum_stop_colors())
 )
 
 
@@ -167,7 +137,7 @@ def _load_brand_pixmap(logical_size: int, dpr: float) -> QPixmap:
 
 
 class StartupSplash(QWidget):
-    """Frameless B-view splash: brand, spectrum, status, tips, credit."""
+    """Frameless splash: brand, spectrum, status, tips, credit."""
 
     def __init__(
         self,
@@ -175,13 +145,15 @@ class StartupSplash(QWidget):
         *,
         initial_tip_id: Optional[str] = None,
         elapsed_ms: Optional[Callable[[], float]] = None,
+        today: Optional[date] = None,
+        theme: Optional[str] = None,
     ) -> None:
+        colors = THEME_COLORS[theme or startup_theme_name()]
         if initial_tip_id is not None:
-            opening_index = tip_by_id(initial_tip_id).index
-        elif TIPS:
-            opening_index = choose_opening_index(random.randrange)
+            batch, opening_index = divmod(tip_by_id(initial_tip_id).index, TIP_BATCH_SIZE)
         else:
-            opening_index = 0
+            batch = tip_batch_for_date(today or date.today())
+            opening_index = choose_opening_index(random.randrange)
         super().__init__(parent)
         self.setObjectName("startupSplash")
         self.setWindowFlags(
@@ -195,18 +167,20 @@ class StartupSplash(QWidget):
         self.setAttribute(Qt.WA_DeleteOnClose, False)
         self.setFocusPolicy(Qt.NoFocus)
 
+        self._colors = {name: QColor(value) for name, value in colors.items()}
         self._stage = STAGE_PREPARING
         self._slow = False
         self._reduced_motion = detect_system_reduced_motion()
         self._closed = False
+        # Fixed for this window. Passing midnight does not swap the batch.
+        self._tips = tip_batch(batch)
         self._opening_index = opening_index
         self._tip_index = opening_index
         self._elapsed_ms = elapsed_ms
-        self._breathe_phase = 0.0
         self._rail_phase = 0.0
-        self._spinner_phase = 0.0
         self._scale = DISPLAY_SCALE_COMPACT
         self._launch_screen_rect: Optional[Tuple[int, int, int, int]] = None
+        self._painted_status = ""
         self._path_build_count = 0
         self._cached_paths: list[QPainterPath] = []
         self._cached_path_key: Optional[Tuple[float, float, float, float, float]] = None
@@ -247,9 +221,7 @@ class StartupSplash(QWidget):
             return
         self._reduced_motion = bool(enabled)
         if self._reduced_motion:
-            self._breathe_phase = 0.0
             self._rail_phase = 0.0
-            self._spinner_phase = 0.0
         self.update()
 
     def close_splash(self) -> None:
@@ -262,7 +234,6 @@ class StartupSplash(QWidget):
             self._timer.timeout.disconnect()
         except TypeError:
             pass
-        release_native_panel_surface(self)
         self.hide()
         self.close()
 
@@ -273,10 +244,6 @@ class StartupSplash(QWidget):
         # Readable on first show — no fade-in wait.
         self._apply_preferred_size()
         self._center_on_screen()
-        # Use native glass where its window bounds match our rounded surface.
-        # Windows uses the opaque, self-painted path for clean corners.
-        self.setProperty("panelCornerRadius", self._s(CORNER_RADIUS))
-        self._apply_panel_surface()
         if not self._timer.isActive() and not self._reduced_motion:
             self._last_tick_ms = self._now_ms()
             self._timer.start()
@@ -324,8 +291,7 @@ class StartupSplash(QWidget):
         return tuple(self._cached_paths)
 
     def spectrum_stroke_widths_widget(self) -> Tuple[float, ...]:
-        scale = self._spectrum_map_scale()
-        return tuple(layer.stroke_width * scale for layer in _SPECTRUM_LAYERS)
+        return tuple(self._s(layer.stroke_width) for layer in _SPECTRUM_LAYERS)
 
     def peak_sample_point(self) -> QPointF:
         """Widget-space sample of the highest peak (minimum Y) across layers."""
@@ -404,31 +370,22 @@ class StartupSplash(QWidget):
     def _content_width(self) -> float:
         return self._content_right() - self._content_left()
 
+    def _y(self, name: str) -> float:
+        return self._card_rect().top() + self._s(LAYOUT_Y[name])
+
     def _spectrum_rect(self) -> QRectF:
-        """Inner spectrum art rect (logical 640×184 area inside the card)."""
         card = self._card_rect()
-        top = card.top() + self._s(30.0 + 40.0 + 15.0)  # head pad + icon + gap
-        height = self._s(198.0)
-        return QRectF(card.left(), top, card.width(), height)
+        return QRectF(
+            card.left(), self._y("spectrum_top"), card.width(), self._s(SPECTRUM_REF_H)
+        )
 
-    def _spectrum_map_scale(self) -> float:
-        rect = self._spectrum_rect()
-        # Inset by scaled stroke half-width so peaks + stroke stay inside.
-        half = (_MAX_STROKE_REF / 2.0) * (rect.width() / SPECTRUM_REF_W)
-        usable_w = max(1.0, rect.width() - 2.0 * half)
-        usable_h = max(1.0, rect.height() - 2.0 * half)
-        return min(usable_w / SPECTRUM_REF_W, usable_h / SPECTRUM_REF_H)
-
-    def _spectrum_map_origin(self) -> Tuple[float, float]:
-        rect = self._spectrum_rect()
-        scale = self._spectrum_map_scale()
-        half = (_MAX_STROKE_REF / 2.0) * scale
-        # Center the reference frame inside the usable inset.
-        mapped_w = SPECTRUM_REF_W * scale
-        mapped_h = SPECTRUM_REF_H * scale
-        ox = rect.left() + half + (rect.width() - 2.0 * half - mapped_w) * 0.5
-        oy = rect.top() + half + (rect.height() - 2.0 * half - mapped_h) * 0.5
-        return ox, oy
+    def _rail_rect(self) -> QRectF:
+        return QRectF(
+            self._content_left(),
+            self._y("rail_top"),
+            self._content_width(),
+            max(1.0, self._s(LAYOUT_Y["rail_height"])),
+        )
 
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
@@ -446,15 +403,6 @@ class StartupSplash(QWidget):
         if event.type() in watched:
             self._ensure_brand_pixmap(force=True)
             self._rebuild_paths_if_needed(force=True)
-            if self.isVisible() and not self._closed:
-                self._apply_panel_surface(force=True)
-
-    def _apply_panel_surface(self, *, force: bool = False) -> None:
-        # Windows DWM draws Acrylic behind the entire rectangular HWND. The
-        # card's antialiased transparent corners expose that rectangular layer.
-        # Keep the Windows splash opaque inside its own rounded painted path.
-        if platform.system() != "Windows":
-            apply_native_panel_surface(self, force=force)
 
     # --- Animation tick -----------------------------------------------------
 
@@ -466,16 +414,18 @@ class StartupSplash(QWidget):
         self._last_tick_ms = now
 
         if not self._reduced_motion:
-            self._breathe_phase = (self._breathe_phase + delta / _BREATHE_PERIOD_MS) % 1.0
             self._rail_phase = (self._rail_phase + delta / _RAIL_PERIOD_MS) % 1.0
-            self._spinner_phase = (self._spinner_phase + delta / 1000.0) % 1.0
 
         # floor(elapsed / interval) from the opening tip. A paused UI jumps to
         # the current tip instead of replaying the missed ones.
-        if TIPS:
-            self._tip_index = tip_index_for_elapsed(self._opening_index, now)
-
-        self.update()
+        tip_index = tip_index_for_elapsed(self._opening_index, now)
+        status = self.status_text()
+        if tip_index != self._tip_index or status != self._painted_status:
+            self._tip_index = tip_index
+            self.update()
+        else:
+            # Only the rail moves between tips; leave the spectrum alone.
+            self.update(self._rail_rect().toAlignedRect())
 
     # --- Path cache ---------------------------------------------------------
 
@@ -488,14 +438,14 @@ class StartupSplash(QWidget):
         key = self._path_cache_key()
         if not force and key == self._cached_path_key and self._cached_paths:
             return
-        ox, oy = self._spectrum_map_origin()
-        scale = self._spectrum_map_scale()
+        origin = self._spectrum_rect().topLeft()
+        scale = self._scale
         paths: list[QPainterPath] = []
         for layer in _SPECTRUM_LAYERS:
             path = QPainterPath()
             first = True
             for x, y in layer.points:
-                pt = QPointF(ox + x * scale, oy + y * scale)
+                pt = QPointF(origin.x() + x * scale, origin.y() + y * scale)
                 if first:
                     path.moveTo(pt)
                     first = False
@@ -508,7 +458,7 @@ class StartupSplash(QWidget):
 
     def _ensure_brand_pixmap(self, force: bool = False) -> None:
         dpr = float(self.devicePixelRatioF())
-        logical = int(round(self._s(40.0)))
+        logical = int(round(self._s(ICON_LOGICAL_PX)))
         key = (logical, round(dpr, 3))
         if not force and key == self._brand_key and not self._brand_pix.isNull():
             return
@@ -518,7 +468,6 @@ class StartupSplash(QWidget):
     # --- Painting -----------------------------------------------------------
 
     def paintEvent(self, event) -> None:  # noqa: N802
-        del event
         if self._closed:
             return
         self._rebuild_paths_if_needed()
@@ -527,309 +476,142 @@ class StartupSplash(QWidget):
         painter.setRenderHint(QPainter.TextAntialiasing, True)
         painter.setRenderHint(QPainter.SmoothPixmapTransform, True)
 
-        card = self._card_rect()
-        self._paint_card(painter, card)
-        self._paint_header(painter, card)
-        self._paint_spectrum(painter)
-        self._paint_loading(painter, card)
-        self._paint_tips(painter, card)
-        self._paint_credit(painter, card)
+        self._paint_card(painter)
+        if self._rail_rect().toAlignedRect().contains(event.rect()):
+            self._paint_rail(painter)
+        else:
+            self._paint_header(painter)
+            self._paint_spectrum(painter)
+            self._paint_status(painter)
+            self._paint_rail(painter)
+            self._paint_tips(painter)
+            self._paint_credit(painter)
         painter.end()
 
-    def _paint_card(self, painter: QPainter, card: QRectF) -> None:
-        path = paint_panel_fill(
-            painter,
-            card,
-            self._s(CORNER_RADIUS),
-            fallback=uses_opaque_fallback(self),
-            bl_glow_scale=0.40,
-        )
-        edge = QLinearGradient(card.left(), card.top(), card.left(), card.bottom())
-        edge.setColorAt(0.0, QColor(83, 132, 187, 58))
-        edge.setColorAt(1.0, QColor(63, 108, 164, 86))
-        pen = QPen()
-        pen.setBrush(edge)
-        pen.setWidthF(max(1.0, self._s(1.0)))
-        painter.strokePath(path, pen)
-        painter.save()
-        painter.setClipPath(path)
-        # Depth lives inside the rounded surface; it cannot leave a square
-        # shadow in the transparent window corners.
-        depth = QLinearGradient(card.left(), card.top(), card.left(), card.bottom())
-        depth.setColorAt(0.0, QColor(255, 255, 255, 50))
-        depth.setColorAt(0.55, QColor(255, 255, 255, 0))
-        depth.setColorAt(1.0, QColor(53, 101, 159, 9))
-        painter.fillPath(path, depth)
+    def _text(
+        self,
+        painter: QPainter,
+        role: str,
+        size: str,
+        color: str,
+        baseline: float,
+        text: str,
+        *,
+        right: bool = False,
+    ) -> float:
+        """Draw one line at the left or right content edge; return its width."""
+        px = self._font_px(size)
+        width = panel_font_metrics(role, pixel_size=px).horizontalAdvance(text)
+        x = self._content_right() - width if right else self._content_left()
+        painter.setFont(panel_font(role, pixel_size=px))
+        painter.setPen(self._colors[color])
+        painter.drawText(QPointF(x, baseline), text)
+        return float(width)
 
-        inset = self._s(1.0)
-        rim = QPainterPath()
-        rim.addRoundedRect(
-            card.adjusted(inset, inset, -inset, -inset),
-            self._s(CORNER_RADIUS - 1.0),
-            self._s(CORNER_RADIUS - 1.0),
-        )
-        rim_color = QLinearGradient(card.left(), card.top(), card.left(), card.bottom())
-        rim_color.setColorAt(0.0, QColor(255, 255, 255, 230))
-        rim_color.setColorAt(0.6, QColor(255, 255, 255, 45))
-        rim_color.setColorAt(1.0, QColor(63, 108, 164, 75))
-        rim_pen = QPen()
-        rim_pen.setBrush(rim_color)
-        rim_pen.setWidthF(max(1.0, self._s(1.2)))
-        painter.strokePath(rim, rim_pen)
-        painter.restore()
-        # Clip subsequent chrome to the rounded card.
-        painter.setClipPath(path)
+    def _font_px(self, size: str) -> int:
+        return max(8, int(round(self._s(FONT_SIZES_PX[size]))))
 
-    def _paint_header(self, painter: QPainter, card: QRectF) -> None:
+    def _paint_card(self, painter: QPainter) -> None:
+        # Fill and edge stay inside one rounded path, so the window corners
+        # keep their transparent pixels.
+        width = max(1.0, self._s(1.0))
+        inset = width * 0.5
+        radius = self._s(CORNER_RADIUS)
+        painter.setPen(QPen(self._colors["edge"], width))
+        painter.setBrush(self._colors["card"])
+        painter.drawRoundedRect(
+            self._card_rect().adjusted(inset, inset, -inset, -inset), radius, radius
+        )
+
+    def _paint_header(self, painter: QPainter) -> None:
         left = self._content_left()
-        top = card.top() + self._s(30.0)
-        icon_size = self._s(40.0)
+        top = self._y("icon_top")
+        icon_size = self._s(ICON_LOGICAL_PX)
         if not self._brand_pix.isNull():
             painter.drawPixmap(QPointF(left, top), self._brand_pix)
 
-        word_px = max(12, int(round(self._s(31.0))))
-        word_font = panel_font(FONT_ROLE_WORDMARK, pixel_size=word_px)
-        painter.setFont(word_font)
-        painter.setPen(_INK)
-        word_x = left + icon_size + self._s(12.0)
+        word_px = self._font_px("wordmark")
+        painter.setFont(panel_font(FONT_ROLE_WORDMARK, pixel_size=word_px))
+        painter.setPen(self._colors["ink"])
         metrics = panel_font_metrics(FONT_ROLE_WORDMARK, pixel_size=word_px)
         word_y = top + (icon_size + metrics.ascent() - metrics.descent()) * 0.5
-        painter.drawText(QPointF(word_x, word_y), APP_NAME)
+        painter.drawText(QPointF(left + icon_size + self._s(12.0), word_y), APP_NAME)
 
-        ver_px = max(9, int(round(self._s(11.0))))
-        ver_font = panel_font(FONT_ROLE_CAPTION, pixel_size=ver_px)
-        painter.setFont(ver_font)
-        painter.setPen(_SECONDARY)
-        ver_metrics = panel_font_metrics(FONT_ROLE_CAPTION, pixel_size=ver_px)
-        ver_text = APP_VERSION
-        ver_x = self._content_right() - ver_metrics.horizontalAdvance(ver_text)
-        ver_y = top + self._s(4.0) + ver_metrics.ascent()
-        painter.drawText(QPointF(ver_x, ver_y), ver_text)
+        self._text(
+            painter, FONT_ROLE_CAPTION, "version", "quiet",
+            self._y("version"), APP_VERSION, right=True,
+        )
 
     def _paint_spectrum(self, painter: QPainter) -> None:
-        rect = self._spectrum_rect()
-        ox, oy = self._spectrum_map_origin()
-        scale = self._spectrum_map_scale()
-        grad = QLinearGradient(ox, oy, ox + SPECTRUM_REF_W * scale, oy)
-        for stop, color in _SPECTRUM_STOPS:
-            grad.setColorAt(stop, color)
+        # Back row first. The card-colored fill makes each row hide the rows
+        # behind it.
+        last = len(_SPECTRUM_LAYERS) - 1
+        for row in range(last, -1, -1):
+            layer, path = _SPECTRUM_LAYERS[row], self._cached_paths[row]
+            painter.fillPath(path, self._colors["card"])
+            color = QColor(self._colors["accent" if row == last else "ridge"])
+            color.setAlphaF(layer.opacity)
+            painter.strokePath(
+                path,
+                QPen(color, self._s(layer.stroke_width), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin),
+            )
 
+    def _paint_status(self, painter: QPainter) -> None:
+        self._painted_status = self.status_text()
+        baseline = self._y("status")
+        self._text(
+            painter, FONT_ROLE_EMPHASIS, "status", "ink", baseline, self._painted_status
+        )
+        self._text(
+            painter, FONT_ROLE_CAPTION, "right_label", "quiet",
+            baseline, _RIGHT_LABEL, right=True,
+        )
+
+    def _paint_rail(self, painter: QPainter) -> None:
+        rail = self._rail_rect()
+        painter.fillRect(rail, self._colors["line"])
+        segment = rail.width() * _RAIL_FRACTION
         if self._reduced_motion:
-            group_alpha = 1.0
+            offset = (rail.width() - segment) * _RAIL_REST
         else:
-            # 0.7 ↔ 1.0 over ~5 s (ease-in-out via cosine).
-            group_alpha = 0.7 + 0.3 * (
-                0.5 + 0.5 * math.cos(self._breathe_phase * math.pi * 2.0)
-            )
+            offset = rail_segment_offset(self._rail_phase, rail.width())
+        moving = QRectF(rail.left() + offset, rail.top(), segment, rail.height())
+        painter.fillRect(moving.intersected(rail), self._colors["accent"])
 
-        for layer, path in zip(_SPECTRUM_LAYERS, self._cached_paths):
-            alpha = max(0.0, min(1.0, layer.base_opacity * group_alpha))
-            brush_pen = QPen()
-            brush_pen.setBrush(grad)
-            brush_pen.setWidthF(layer.stroke_width * scale)
-            brush_pen.setCapStyle(Qt.RoundCap)
-            brush_pen.setJoinStyle(Qt.RoundJoin)
-            painter.save()
-            painter.setOpacity(alpha)
-            painter.strokePath(path, brush_pen)
-            painter.restore()
-
-        # Mode captions along the bottom of the spectrum band.
-        cap_px = max(8, int(round(self._s(9.0))))
-        cap_font = panel_font(FONT_ROLE_CAPTION, pixel_size=cap_px)
-        painter.setFont(cap_font)
-        painter.setPen(_CAPTION_FG)
-        metrics = panel_font_metrics(FONT_ROLE_CAPTION, pixel_size=cap_px)
-        y = rect.bottom() - self._s(12.0)
-        x = self._content_left()
-        for label in _MODE_CAPTIONS:
-            # Dot
-            painter.setBrush(_CAPTION_DOT)
-            painter.setPen(Qt.NoPen)
-            painter.drawEllipse(
-                QPointF(x + self._s(2.0), y - metrics.ascent() * 0.35),
-                self._s(2.0),
-                self._s(2.0),
-            )
-            painter.setPen(_CAPTION_FG)
-            painter.drawText(QPointF(x + self._s(10.0), y), label)
-            x += self._s(16.0) + metrics.horizontalAdvance(label) + self._s(10.0)
-
-    def _paint_loading(self, painter: QPainter, card: QRectF) -> None:
-        spectrum = self._spectrum_rect()
-        # loading block sits under spectrum; demo padding-bottom 21.
-        row_top = spectrum.bottom() + self._s(8.0)
-        left = self._content_left()
-        right = self._content_right()
-
-        # Spinner
-        spin_r = self._s(6.5)
-        cx = left + spin_r
-        cy = row_top + self._s(11.0)
-        track = QPen(_SPINNER_TRACK, max(1.0, self._s(1.5)))
-        painter.setPen(track)
-        painter.setBrush(Qt.NoBrush)
-        painter.drawEllipse(QPointF(cx, cy), spin_r, spin_r)
-        if not self._reduced_motion:
-            accent = QPen(_ACCENT, max(1.0, self._s(1.5)), Qt.SolidLine, Qt.RoundCap)
-            painter.setPen(accent)
-            span = 90 * 16  # Qt uses 1/16 degree units
-            start = int((-self._spinner_phase * 360 - 90) * 16)
-            painter.drawArc(
-                QRectF(cx - spin_r, cy - spin_r, spin_r * 2, spin_r * 2),
-                start,
-                -span,
-            )
-        else:
-            # Static accent arc segment.
-            accent = QPen(_ACCENT, max(1.0, self._s(1.5)), Qt.SolidLine, Qt.RoundCap)
-            painter.setPen(accent)
-            painter.drawArc(
-                QRectF(cx - spin_r, cy - spin_r, spin_r * 2, spin_r * 2),
-                90 * 16,
-                -90 * 16,
-            )
-
-        status_px = max(10, int(round(self._s(12.0))))
-        status_font = panel_font(FONT_ROLE_EMPHASIS, pixel_size=status_px, bold=True)
-        painter.setFont(status_font)
-        painter.setPen(
-            _ACCENT if (self._slow or self._now_ms() >= _SLOW_AFTER_MS) else _INK
+    def _paint_tips(self, painter: QPainter) -> None:
+        tip = self._tips[self._tip_index]
+        baseline = self._y("tip_title")
+        count_width = self._text(
+            painter, FONT_ROLE_CAPTION, "tip_count", "quiet", baseline,
+            f"{self._tip_index + 1} / {len(self._tips)}", right=True,
         )
-        status = self.status_text()
-        sm = panel_font_metrics(FONT_ROLE_EMPHASIS, pixel_size=status_px, bold=True)
-        status_x = left + spin_r * 2 + self._s(9.0)
-        status_y = cy + sm.ascent() * 0.35
-        painter.drawText(QPointF(status_x, status_y), status)
+        # Elided so a long title never reaches the counter.
+        title_metrics = panel_font_metrics(
+            FONT_ROLE_TITLE, pixel_size=self._font_px("tip_title")
+        )
+        room = int(self._content_width() - count_width - self._s(16.0))
+        self._text(
+            painter, FONT_ROLE_TITLE, "tip_title", "ink", baseline,
+            title_metrics.elidedText(tip.title, Qt.ElideRight, room),
+        )
 
-        right_px = max(8, int(round(self._s(10.0))))
-        right_font = panel_font(FONT_ROLE_CAPTION, pixel_size=right_px)
-        painter.setFont(right_font)
-        painter.setPen(_SECONDARY)
-        rm = panel_font_metrics(FONT_ROLE_CAPTION, pixel_size=right_px)
+        painter.setFont(panel_font(FONT_ROLE_BODY, pixel_size=self._font_px("tip_body")))
+        painter.setPen(self._colors["muted"])
+        top = self._y("tip_body_top")
         painter.drawText(
-            QPointF(right - rm.horizontalAdvance(_RIGHT_LABEL), status_y),
-            _RIGHT_LABEL,
+            QRectF(
+                self._content_left(), top,
+                self._content_width(), self._y("tip_body_bottom") - top,
+            ),
+            int(Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop),
+            tip.body,
         )
 
-        # Indeterminate rail
-        rail_top = row_top + self._s(22.0) + self._s(13.0)
-        rail_h = max(1.0, self._s(2.0))
-        rail = QRectF(left, rail_top, right - left, rail_h)
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(_RAIL_TRACK)
-        painter.drawRoundedRect(rail, rail_h, rail_h)
-        seg_w = rail.width() * _RAIL_FRACTION
-        if self._reduced_motion:
-            seg_x = rail.left() + (rail.width() - seg_w) * 0.35
-        else:
-            # Ease-in-out travel: -105% → 415% of segment width (demo keyframes).
-            t = self._rail_phase
-            eased = 0.5 - 0.5 * math.cos(t * math.pi)  # 0..1 smooth
-            travel = -1.05 + eased * (4.15 + 1.05)
-            seg_x = rail.left() + travel * seg_w
-        painter.setBrush(_ACCENT)
-        painter.drawRoundedRect(QRectF(seg_x, rail.top(), seg_w, rail_h), rail_h, rail_h)
-
-    def _paint_tips(self, painter: QPainter, card: QRectF) -> None:
-        # Tip box sits above credit; credit ~33 logical, tip min-height 92.
-        credit_h = self._s(33.0)
-        tip_h = self._s(92.0)
-        tip = QRectF(
-            card.left(),
-            card.bottom() - credit_h - tip_h,
-            card.width(),
-            tip_h,
-        )
-        wash = QLinearGradient(tip.topLeft(), tip.bottomRight())
-        wash.setColorAt(0, _TIP_BG)
-        wash.setColorAt(1, QColor(73, 142, 252, 20))
-        painter.fillRect(tip, wash)
-        painter.setPen(QPen(_TIP_BORDER, max(1.0, self._s(1.0))))
-        painter.drawLine(tip.topLeft(), tip.topRight())
-
-        left = self._content_left()
-        right = self._content_right()
-        title, body = TIPS[self._tip_index]
-
-        heading_px = max(8, int(round(self._s(10.0))))
-        heading_font = panel_font(FONT_ROLE_TITLE, pixel_size=heading_px, bold=True)
-        painter.setFont(heading_font)
-        hm = panel_font_metrics(FONT_ROLE_TITLE, pixel_size=heading_px, bold=True)
-        head_y = tip.top() + self._s(17.0) + hm.ascent()
-
-        # Dot indicators first so the title can elide against their reserved width.
-        dots_gap = self._s(4.0)
-        dots_w = 0.0
-        for i in range(len(TIPS)):
-            dots_w += self._s(12.0 if i == self._tip_index else 4.0)
-            if i:
-                dots_w += dots_gap
-        dot_y = head_y - hm.ascent() * 0.4
-        dot_x = right
-        for i in range(len(TIPS) - 1, -1, -1):
-            on = i == self._tip_index
-            w = self._s(12.0 if on else 4.0)
-            h = self._s(4.0)
-            dot_x -= w
-            painter.setPen(Qt.NoPen)
-            painter.setBrush(_ACCENT if on else QColor(73, 142, 252, 64))
-            painter.drawRoundedRect(
-                QRectF(dot_x, dot_y - h * 0.5, w, h), h * 0.5, h * 0.5
-            )
-            dot_x -= dots_gap
-
-        # Bulb + title (elided so it never covers the dots).
-        bulb_cx = left + self._s(6.0)
-        bulb_cy = head_y - hm.ascent() * 0.35
-        self._draw_bulb(painter, bulb_cx, bulb_cy, self._s(6.0))
-        painter.setPen(_TIP_TITLE)
-        painter.setFont(heading_font)
-        title_left = left + self._s(18.0)
-        title_right = right - dots_w - self._s(10.0)
-        elided = hm.elidedText(title, Qt.ElideRight, max(8, int(title_right - title_left)))
-        painter.drawText(QPointF(title_left, head_y), elided)
-
-        body_px = max(9, int(round(self._s(12.0))))
-        body_font = panel_font(FONT_ROLE_BODY, pixel_size=body_px)
-        painter.setFont(body_font)
-        painter.setPen(_TIP_BODY)
-        body_rect = QRectF(
-            left,
-            tip.top() + self._s(17.0 + 8.0 + 14.0),
-            right - left,
-            tip.bottom() - (tip.top() + self._s(17.0 + 8.0 + 14.0)) - self._s(10.0),
-        )
-        painter.drawText(body_rect, int(Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop), body)
-
-    def _draw_bulb(self, painter: QPainter, cx: float, cy: float, r: float) -> None:
-        painter.save()
-        pen = QPen(_TIP_TITLE, max(1.0, r * 0.18), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin)
-        painter.setPen(pen)
-        painter.setBrush(Qt.NoBrush)
-        painter.drawEllipse(QPointF(cx, cy - r * 0.15), r * 0.55, r * 0.55)
-        painter.drawLine(QPointF(cx - r * 0.35, cy + r * 0.55), QPointF(cx + r * 0.35, cy + r * 0.55))
-        painter.drawLine(QPointF(cx - r * 0.25, cy + r * 0.8), QPointF(cx + r * 0.25, cy + r * 0.8))
-        painter.restore()
-
-    def _paint_credit(self, painter: QPainter, card: QRectF) -> None:
-        credit_h = self._s(33.0)
-        credit = QRectF(card.left(), card.bottom() - credit_h, card.width(), credit_h)
-        # Bottom corners already clipped to card path.
-        painter.setPen(Qt.NoPen)
-        painter.setBrush(_CREDIT_BG)
-        painter.drawRect(credit)
-
-        credit_px = max(7, int(round(self._s(9.0))))
-        font = panel_font(FONT_ROLE_CREDIT, pixel_size=credit_px)
-        painter.setFont(font)
-        painter.setPen(_CREDIT_FG)
-        metrics = panel_font_metrics(FONT_ROLE_CREDIT, pixel_size=credit_px)
-        y = credit.center().y() + metrics.ascent() * 0.35
-        painter.drawText(QPointF(self._content_left(), y), _CREDIT_LEFT)
-        painter.drawText(
-            QPointF(self._content_right() - metrics.horizontalAdvance(APP_CREDIT), y),
-            APP_CREDIT,
+    def _paint_credit(self, painter: QPainter) -> None:
+        baseline = self._y("credit")
+        self._text(painter, FONT_ROLE_CREDIT, "credit", "quiet", baseline, _CREDIT_LEFT)
+        self._text(
+            painter, FONT_ROLE_CREDIT, "credit", "quiet", baseline, APP_CREDIT, right=True
         )
 
 
@@ -845,7 +627,6 @@ __all__ = [
     "STAGE_PREPARING",
     "STAGE_PREPARING_WORKSPACE",
     "StartupSplash",
-    "TIPS",
     "detect_system_reduced_motion",
     "display_scale_for_work_area",
     "spectrum_reference_bounds",

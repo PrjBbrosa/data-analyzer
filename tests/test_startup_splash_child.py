@@ -105,6 +105,15 @@ class _FakeSplash:
         self._filters.append(watcher)
 
 
+@pytest.fixture(autouse=True)
+def saved_theme(monkeypatch):
+    """Keep this machine's appearance setting out, and undo the child's choice."""
+    from mf4_analyzer import theme_choice
+
+    monkeypatch.setattr(theme_choice, "_startup", None)
+    monkeypatch.setattr(theme_choice, "read_theme_preference", lambda: "graphite")
+
+
 def _install_fake_splash(monkeypatch):
     splash_mod = ModuleType("mf4_analyzer.ui.startup_splash")
     holder: dict[str, _FakeSplash] = {}
@@ -707,7 +716,11 @@ def test_child_init_keeps_detected_motion_through_stage_and_hidden(
 
     from PyQt5.QtWidgets import QApplication
 
-    from mf4_analyzer.startup_visual_contract import FRAME_INTERVAL_MS, STAGE_LABELS
+    from mf4_analyzer.startup_visual_contract import (
+        FRAME_INTERVAL_MS,
+        STAGE_LABELS,
+        THEME_COLORS,
+    )
     from mf4_analyzer.ui import startup_splash as splash_mod
     from mf4_analyzer.ui.startup_splash import StartupSplash as RealSplash
 
@@ -727,12 +740,12 @@ def test_child_init_keeps_detected_motion_through_stage_and_hidden(
             observed["timer_interval"] = self._timer.interval()
             self._last_tick_ms = 0.0
             self._elapsed_ms = lambda: 200.0
-            before = self._spinner_phase
+            before = self._rail_phase
             self._on_tick()
-            observed["spinner"] = self._spinner_phase
-            observed["breathe"] = self._breathe_phase
-            observed["phase_moved"] = self._spinner_phase != before or self._breathe_phase != 0.0
+            observed["rail"] = self._rail_phase
+            observed["phase_moved"] = self._rail_phase != before
             observed["splash"] = self
+            observed["card"] = self._colors["card"].name()
             observed["shown"].set()
 
         def set_stage(self, stage: str) -> None:
@@ -824,6 +837,7 @@ def test_child_init_keeps_detected_motion_through_stage_and_hidden(
     assert hidden_seen.wait(5.0)
     assert code == 0
     assert hidden_detail == [HIDDEN_FINISH_CLOSE]
+    assert observed["card"] == THEME_COLORS["graphite"]["card"]
     assert observed["reduced"] is reduced
     assert observed["reduced_after_stage"] is reduced
     assert observed["timer_active"] is True
@@ -831,10 +845,9 @@ def test_child_init_keeps_detected_motion_through_stage_and_hidden(
     assert observed["status"] == STAGE_LABELS["loading_components"]
     assert observed["phase_moved"] is (not reduced)
     if reduced:
-        assert observed["spinner"] == 0.0
-        assert observed["breathe"] == 0.0
+        assert observed["rail"] == 0.0
     else:
-        assert observed["spinner"] > 0.0
+        assert observed["rail"] > 0.0
     splash = observed["splash"]
     assert splash.is_splash_closed is True
     assert splash.isVisible() is False

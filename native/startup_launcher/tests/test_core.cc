@@ -40,7 +40,7 @@ void check_protocol_and_session() {
 
     SessionState state;
     state.opening_index = 4;
-    state.tip_count = 26;
+    state.tip_count = 20;
     expect(session_present(state, 10, 20, 800, 600, 1000) == SessionApply::Applied, "present");
     expect(state.animation_origin_ms == 1000, "origin frozen");
     expect(session_present(state, 1, 1, 1, 1, 9999) == SessionApply::IgnoredTerminal, "second present");
@@ -155,8 +155,32 @@ void check_fixture(const std::string& path) {
             int initial = static_cast<int>(row.find("initial")->number);
             long long elapsed = static_cast<long long>(row.find("elapsed")->number);
             int expect_index = static_cast<int>(row.find("expect")->number);
-            int actual = tip_index_for_elapsed(initial, elapsed, 26, 5000);
+            int actual = tip_index_for_elapsed(initial, elapsed, 20, 5000);
             expect(actual == expect_index, "tip fixture");
+        }
+    }
+    const Json* batches = parsed.value.find("batches");
+    expect(batches != nullptr && batches->type == Json::Array && !batches->array.empty(), "batches array");
+    if (batches != nullptr) {
+        for (const Json& row : batches->array) {
+            int actual = tip_batch_for_date(
+                static_cast<int>(row.find("year")->number),
+                static_cast<int>(row.find("month")->number),
+                static_cast<int>(row.find("day")->number),
+                static_cast<int>(row.find("count")->number));
+            expect(actual == static_cast<int>(row.find("expect")->number), "batch fixture");
+        }
+    }
+    const Json* themes = parsed.value.find("themes");
+    if (themes != nullptr) {
+        const char* ids[] = {"precision_light", "graphite"};
+        for (const Json& row : themes->array) {
+            std::map<std::string, std::string> env;
+            for (const auto& item : row.find("env")->object) {
+                env[item.first] = item.second.text;
+            }
+            int actual = startup_theme_index(env, row.find("saved")->text, ids, 2);
+            expect(ids[actual] == row.find("expect")->text, "theme fixture");
         }
     }
     if (panels != nullptr) {

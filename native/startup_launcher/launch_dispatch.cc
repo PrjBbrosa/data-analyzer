@@ -20,7 +20,7 @@ std::string trim_ascii(const std::string& raw) {
 
 std::string lower_copy(std::string text);  // defined below
 
-std::string env_get(const std::map<std::string, std::string>& env, const std::string& key) {
+std::string env_raw(const std::map<std::string, std::string>& env, const std::string& key) {
     // An exact key wins. Otherwise the lookup is case-insensitive, matching
     // Windows environment blocks.
     auto found = env.find(key);
@@ -36,7 +36,11 @@ std::string env_get(const std::map<std::string, std::string>& env, const std::st
     if (found == env.end()) {
         return "";
     }
-    return trim_ascii(found->second);
+    return found->second;
+}
+
+std::string env_get(const std::map<std::string, std::string>& env, const std::string& key) {
+    return trim_ascii(env_raw(env, key));
 }
 
 std::string lower_copy(std::string text) {
@@ -80,6 +84,21 @@ bool should_present_native_panel(
         }
     }
     return true;
+}
+
+int startup_theme_index(
+    const std::map<std::string, std::string>& env,
+    const std::string& saved,
+    const char* const* ids,
+    int count) {
+    for (const std::string& name : {env_raw(env, "TRACELAB_THEME"), saved}) {
+        for (int i = 0; i < count; ++i) {
+            if (name == ids[i]) {
+                return i;
+            }
+        }
+    }
+    return 0;
 }
 
 std::string quote_windows_argument(const std::string& arg) {

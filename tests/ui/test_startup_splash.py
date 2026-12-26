@@ -1,10 +1,11 @@
-"""Focused tests for the independent B-view ``StartupSplash``.
+"""Focused tests for the independent ``StartupSplash``.
 
 Visual geometry and peak-pixel checks use offscreen ``grab()``; they do not
 assert CSS/QSS color strings alone. No MainWindow construction.
 """
 from __future__ import annotations
 
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
@@ -13,6 +14,13 @@ from PyQt5.QtGui import QColor, QFont, QImage
 from PyQt5.QtWidgets import QWidget
 
 from mf4_analyzer.app_meta import APP_CREDIT, APP_NAME, APP_VERSION
+from mf4_analyzer.startup_visual_contract import (
+    LAYOUT_Y,
+    THEME_COLORS,
+    TIP_BATCH_SIZE,
+    TIPS,
+    tip_batch,
+)
 from mf4_analyzer.ui import startup_splash as splash_module
 from mf4_analyzer.ui.startup_splash import (
     CARD_HEIGHT,
@@ -23,7 +31,6 @@ from mf4_analyzer.ui.startup_splash import (
     STAGE_LOADING_COMPONENTS,
     STAGE_PREPARING,
     STAGE_PREPARING_WORKSPACE,
-    TIPS,
     StartupSplash,
     display_scale_for_work_area,
     spectrum_reference_bounds,
@@ -33,11 +40,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 SCREENSHOT_DIR = REPO_ROOT / ".state" / "startup-splash"
 SCREENSHOT_PATH = SCREENSHOT_DIR / "b-view.png"
 
-# Sky-glass background samples that must NOT be the peak ink.
-_BG_SAMPLES = {
-    QColor("#f4faff").name().lower(),
-    QColor("#ffffff").name().lower(),
-}
+LIGHT = THEME_COLORS["precision_light"]
 
 
 @pytest.fixture
@@ -47,7 +50,7 @@ def splash_host(qtbot, qapp):
     host = QWidget()
     host.setObjectName("startupSplashTestHost")
     qtbot.addWidget(host)
-    splash = StartupSplash(host)
+    splash = StartupSplash(host, theme="precision_light")
     qtbot.addWidget(splash)
     splash.set_reduced_motion(True)  # deterministic for geometry tests
     splash.show()
@@ -92,30 +95,26 @@ def _sample(image: QImage, pt: QPointF) -> QColor:
     return image.pixelColor(x, y)
 
 
+def _color_distance(a: QColor, b: QColor) -> int:
+    return max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue()))
+
+
 def _assert_peak_spectrum_ink(splash: StartupSplash, image: QImage) -> None:
     """Peak neighborhood is widget-logical; ``_sample`` converts to image pixels."""
     peak = splash.peak_sample_point()
-    ink_hits = 0
-    bg_hits = 0
-    for dx in range(-2, 3):
-        for dy in range(-2, 3):
-            color = _sample(image, peak + QPointF(dx, dy))
-            if color.alpha() < 20:
-                continue
-            name = color.name().lower()
-            if name in _BG_SAMPLES:
-                bg_hits += 1
-                continue
-            if color.blue() >= 120 and color.red() < color.blue() and color.value() < 250:
-                ink_hits += 1
-    assert ink_hits >= 3, (
-        f"peak at {peak.x():.1f},{peak.y():.1f} lacks spectrum ink "
-        f"(ink={ink_hits}, bg={bg_hits}, sample={_sample(image, peak).name()}, "
+    accent, card = splash._colors["accent"], splash._colors["card"]
+    around = [
+        _sample(image, peak + QPointF(dx, dy))
+        for dx in range(-2, 3)
+        for dy in range(-2, 3)
+    ]
+    hits = sum(_color_distance(c, accent) < _color_distance(c, card) for c in around)
+    assert hits >= 3, (
+        f"peak at {peak.x():.1f},{peak.y():.1f} lacks accent ink "
+        f"(hits={hits}, sample={_sample(image, peak).name()}, "
         f"image={image.width()}x{image.height()} dpr={_image_pixels_per_logical(image):.3f})"
     )
-    above = _sample(image, peak + QPointF(0, -3))
-    at = _sample(image, peak)
-    assert at.name().lower() != above.name().lower() or at.blue() > above.blue()
+    assert _color_distance(_sample(image, peak + QPointF(0, -5)), card) <= 2
 
 
 def _assert_outer_shadow_clear(image: QImage, card) -> None:
@@ -143,34 +142,119 @@ def _assert_outer_shadow_clear(image: QImage, card) -> None:
         assert below.alpha() < 40
 
 
-def test_spectrum_does_not_add_a_rectangular_blue_backing(splash_host):
-    """The HTML has only spectrum strokes, not a second tinted rectangle."""
+def _render(splash: StartupSplash, *steps) -> QImage:
     from PyQt5.QtGui import QPainter
 
-    splash, _ = splash_host
     image = QImage(splash.size(), QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
     painter = QPainter(image)
-    splash._paint_spectrum(painter)
+    painter.setRenderHint(QPainter.Antialiasing, True)
+    for step in steps:
+        step(painter)
     painter.end()
-    rect = splash._spectrum_rect()
-    # Below the wave paths and above captions: no graph or text ink here.
-    point = QPointF(rect.center().x(), rect.bottom() - splash._s(28))
-    assert _sample(image, point).alpha() == 0
+    return image
 
 
-def test_card_starts_with_neutral_white_not_uniform_blue(splash_host):
-    from PyQt5.QtGui import QPainter
+@pytest.mark.parametrize("theme", sorted(THEME_COLORS))
+def test_card_is_one_flat_theme_color_with_an_edge(qtbot, theme):
+    splash = StartupSplash(theme=theme)
+    qtbot.addWidget(splash)
+    image = _render(splash, splash._paint_card)
+    card = QColor(THEME_COLORS[theme]["card"])
+    w, h = image.width(), image.height()
+    for fx in (0.05, 0.5, 0.95):
+        for fy in (0.05, 0.5, 0.95):
+            assert image.pixelColor(int(w * fx), int(h * fy)) == card
+    edge = QColor(THEME_COLORS[theme]["edge"])
+    for x, y in ((w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2)):
+        assert _color_distance(image.pixelColor(x, y), edge) <= 2
+
+
+def test_front_rows_hide_the_rows_behind_them(splash_host):
+    splash, _ = splash_host
+    both = _render(splash, splash._paint_card, splash._paint_spectrum)
+    # The back row's closing edge runs behind the front rows. Nothing but the
+    # front row and card color may show just inside the front row's own shape.
+    front = splash.spectrum_paths_widget()[0]
+    card = QColor(LIGHT["card"])
+    rect = front.boundingRect()
+    clean = 0
+    for step in range(1, 40):
+        x = rect.left() + rect.width() * step / 40
+        for y in range(int(rect.top()), int(rect.bottom())):
+            point = QPointF(x, y)
+            if all(front.contains(point + QPointF(dx, dy)) for dx in (-3, 3) for dy in (-3, 3)):
+                assert _sample(both, point) == card
+                clean += 1
+    assert clean > 50
+
+
+def test_theme_follows_the_startup_choice(qtbot, monkeypatch):
+    from mf4_analyzer import theme_choice
+
+    monkeypatch.delenv(theme_choice.ENV_VAR, raising=False)
+    monkeypatch.setattr(theme_choice, "_startup", None)
+    seen = {}
+    for name in (None, "graphite", "precision_light"):
+        theme_choice.select_theme(name)
+        splash = StartupSplash()
+        qtbot.addWidget(splash)
+        seen[name] = splash._colors["card"].name()
+    assert seen == {
+        None: LIGHT["card"],
+        "graphite": THEME_COLORS["graphite"]["card"],
+        "precision_light": LIGHT["card"],
+    }
+
+
+def test_only_the_rail_repaints_between_tips(splash_host, monkeypatch):
+    splash, _ = splash_host
+    splash.set_reduced_motion(False)
+    clock = {"ms": 0.0}
+    splash._elapsed_ms = lambda: clock["ms"]
+    splash._on_tick()
+    _grab(splash)
+    areas = []
+    monkeypatch.setattr(splash, "update", lambda *rect: areas.append(rect))
+    clock["ms"] = 100.0
+    splash._on_tick()
+    assert areas == [(splash._rail_rect().toAlignedRect(),)]
+    clock["ms"] = 5000.0  # next tip
+    splash._on_tick()
+    assert areas[-1] == ()
+
+
+def test_partial_repaint_matches_a_full_one(splash_host):
+    """A rail-only frame leaves the same pixels as painting everything."""
+    from PyQt5.QtGui import QRegion
 
     splash, _ = splash_host
+    splash.set_reduced_motion(False)
+    splash._timer.stop()
+    splash._rail_phase = 0.2
     image = QImage(splash.size(), QImage.Format_ARGB32_Premultiplied)
     image.fill(Qt.transparent)
-    painter = QPainter(image)
-    splash._paint_card(painter, splash._card_rect())
-    painter.end()
-    color = _sample(image, QPointF(splash.width() * .1, splash.height() * .15))
-    assert color.red() >= 250
-    assert color.blue() - color.red() <= 5
+    splash.render(image, flags=QWidget.DrawChildren)
+    splash._rail_phase = 0.6
+    rail = splash._rail_rect().toAlignedRect()
+    splash.render(image, rail.topLeft(), QRegion(rail), QWidget.DrawChildren)
+    full = QImage(splash.size(), QImage.Format_ARGB32_Premultiplied)
+    full.fill(Qt.transparent)
+    splash.render(full, flags=QWidget.DrawChildren)
+    assert image == full
+
+
+def test_rail_segment_stays_inside_its_track(splash_host):
+    splash, _ = splash_host
+    splash.set_reduced_motion(False)
+    rail = splash._rail_rect()
+    card = QColor(LIGHT["card"])
+    for phase in (0.0, 0.1, 0.5, 0.95):
+        splash._rail_phase = phase
+        image = _render(splash, splash._paint_card, splash._paint_rail)
+        y = rail.center().y()
+        assert _sample(image, QPointF(rail.left() - 4, y)) == card
+        assert _sample(image, QPointF(rail.right() + 4, y)) == card
 
 
 def test_stage_copy_and_right_label(splash_host):
@@ -192,7 +276,7 @@ def test_opening_tip_is_chosen_at_random(qtbot, monkeypatch):
     """Each splash picks one tip up front instead of always starting at 0."""
     monkeypatch.setattr(
         "mf4_analyzer.ui.startup_splash.random.randrange",
-        lambda stop: 3 if stop == len(TIPS) else 0,
+        lambda stop: 3 if stop == TIP_BATCH_SIZE else 0,
     )
     host = QWidget()
     host.setObjectName("startupSplashRandomTipHost")
@@ -200,6 +284,33 @@ def test_opening_tip_is_chosen_at_random(qtbot, monkeypatch):
     splash = StartupSplash(host)
     qtbot.addWidget(splash)
     assert splash.tip_index == 3
+
+
+def test_weekly_batch_is_fixed_for_the_window(qtbot):
+    host = QWidget()
+    qtbot.addWidget(host)
+    elapsed = {"ms": 0.0}
+    seen = []
+    for week in range(4):
+        elapsed["ms"] = 0.0
+        splash = StartupSplash(
+            host,
+            elapsed_ms=lambda: elapsed["ms"],
+            today=date(2026, 12, 21) + timedelta(weeks=week),
+        )
+        qtbot.addWidget(splash)
+        batch = splash._tips
+        assert len(batch) == TIP_BATCH_SIZE
+        opening = splash.tip_index
+        elapsed["ms"] = 5000.0 * TIP_BATCH_SIZE
+        splash._on_tick()
+        assert splash.tip_index == opening
+        assert splash._tips is batch
+        seen.append(batch[0].tip_id)
+    assert sorted(seen) == ["tip-01", "tip-21", "tip-41", "tip-61"]
+    late = StartupSplash(host, initial_tip_id="tip-45")
+    qtbot.addWidget(late)
+    assert late._tips[late.tip_index].tip_id == "tip-45"
 
 
 def test_injected_tip_and_clock_do_not_reroll_on_stage_or_redraw(qtbot):
@@ -247,46 +358,30 @@ def test_meta_and_tips_match_contract():
     assert any("电机转速" in body for _title, body in TIPS)
 
 
-def test_every_tip_fits_the_compact_card(qapp):
-    """Bodies stay inside the 1× tip band, including on a 1080p desktop."""
-    del qapp
-    from PyQt5.QtCore import Qt
-
+def test_every_tip_fits_the_compact_card(qtbot):
+    """Titles clear the counter and bodies stay inside the 1× tip area."""
     from mf4_analyzer.qt_panel_style import (
         FONT_ROLE_BODY,
+        FONT_ROLE_CAPTION,
         FONT_ROLE_TITLE,
         panel_font_metrics,
     )
 
-    scale = 1.0
-
-    def _s(value: float) -> float:
-        return value * scale
-
-    content_w = (CARD_WIDTH - 64) * scale
-    dots_w = 0.0
-    for index in range(len(TIPS)):
-        dots_w += _s(12.0 if index == 0 else 4.0)
-        if index:
-            dots_w += _s(4.0)
-    title_budget = content_w - _s(18.0) - dots_w - _s(10.0)
-    heading_px = max(8, int(round(_s(10.0))))
-    body_px = max(9, int(round(_s(12.0))))
-    heading = panel_font_metrics(FONT_ROLE_TITLE, pixel_size=heading_px, bold=True)
-    body_metrics = panel_font_metrics(FONT_ROLE_BODY, pixel_size=body_px)
-    body_h = _s(92.0) - _s(17.0 + 8.0 + 14.0) - _s(10.0)
-    assert title_budget > 80
+    splash = StartupSplash()
+    qtbot.addWidget(splash)
+    splash._scale = 1.0
+    width = int(splash._content_width())
+    counter = panel_font_metrics(FONT_ROLE_CAPTION, pixel_size=splash._font_px("tip_count"))
+    heading = panel_font_metrics(FONT_ROLE_TITLE, pixel_size=splash._font_px("tip_title"))
+    body_metrics = panel_font_metrics(FONT_ROLE_BODY, pixel_size=splash._font_px("tip_body"))
+    room = width - counter.horizontalAdvance("20 / 20") - 16
+    height = LAYOUT_Y["tip_body_bottom"] - LAYOUT_Y["tip_body_top"]
     for title, body in TIPS:
-        assert heading.horizontalAdvance(title) <= title_budget + 1, title
+        assert heading.horizontalAdvance(title) <= room, title
         rect = body_metrics.boundingRect(
-            0,
-            0,
-            int(content_w),
-            4000,
-            int(Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop),
-            body,
+            0, 0, width, 4000, int(Qt.TextWordWrap | Qt.AlignLeft | Qt.AlignTop), body
         )
-        assert rect.height() <= body_h + 1, (title, rect.height(), body_h)
+        assert rect.height() <= height, (title, rect.height(), height)
 
 
 def test_spectrum_reference_y_in_svg_band():
@@ -321,13 +416,13 @@ def test_all_tips_fit_in_tip_band(splash_host, qtbot):
     splash, _host = splash_host
     card = splash.card_rect_logical()
     for index, (title, body) in enumerate(TIPS):
-        splash._tip_index = index
+        batch, splash._tip_index = divmod(index, TIP_BATCH_SIZE)
+        splash._tips = tip_batch(batch)
         splash.update()
         qtbot.wait(16)
         image = _grab(splash)
-        # Tip band is the lower card region above credit (~33 logical).
-        tip_bottom = int(card.bottom() - 33 * splash._scale)
-        tip_top = int(tip_bottom - 92 * splash._scale)
+        tip_top = int(splash._y("tip_title") - 14 * splash._scale)
+        tip_bottom = int(splash._y("tip_body_bottom"))
         tip_left = int(card.left() + 32 * splash._scale)
         tip_right = int(card.right() - 32 * splash._scale)
         assert tip_top >= int(card.top())
@@ -341,8 +436,7 @@ def test_all_tips_fit_in_tip_band(splash_host, qtbot):
                 c = _sample(image, QPointF(x, y))
                 if c.alpha() < 30:
                     continue
-                # Tip title/body are darker blue-greys.
-                if c.red() < 120 and c.blue() < 160 and c.value() < 140:
+                if c.value() < 140:
                     ink += 1
         assert ink >= 8, f"tip {index} ({title!r}) left too little ink in band"
         # Body string must be representable without expanding the card.
@@ -469,22 +563,12 @@ def test_screenshot_saved_and_geometry_asserted(splash_host):
     assert SCREENSHOT_PATH.is_file()
     assert SCREENSHOT_PATH.stat().st_size > 1000
 
-    # Geometry: card region is sky-glass blue-white, not pure white; AA corners
-    # outside the rounded card stay transparent (frameless shell).
-    card = splash.card_rect_logical()
-    centre = _sample(image, card.center())
-    assert centre.name().lower() != "#ffffff"
-    assert centre.red() > 180 and centre.blue() > 200
-
     # Image-pixel corner, not a widget-logical point. One opaque device
     # pixel fails. Alpha < 40 is the existing antialias fringe, not widened.
     corner = image.pixelColor(1, 1)
     assert corner.alpha() < 40
 
-    peak = splash.peak_sample_point()
-    peak_color = _sample(image, peak)
-    assert peak_color.name().lower() not in _BG_SAMPLES
-    assert peak_color.blue() > peak_color.red()
+    _assert_peak_spectrum_ink(splash, image)
 
 
 def test_no_self_painted_outer_shadow(splash_host):
@@ -492,46 +576,6 @@ def test_no_self_painted_outer_shadow(splash_host):
     splash, _host = splash_host
     image = _grab(splash)
     _assert_outer_shadow_clear(image, splash.card_rect_logical())
-
-
-def test_windows_splash_keeps_the_rounded_shell_without_dwm_backdrop(
-    splash_host, monkeypatch, qtbot
-):
-    splash, _host = splash_host
-    monkeypatch.setattr(splash_module.platform, "system", lambda: "Windows")
-
-    def unexpected_backdrop(*_args, **_kwargs):
-        pytest.fail("Windows DWM backdrop would fill the rectangular shell corners")
-
-    monkeypatch.setattr(splash_module, "apply_native_panel_surface", unexpected_backdrop)
-    splash.hide()
-    splash.show()
-    qtbot.waitExposed(splash)
-    splash._apply_panel_surface(force=True)
-
-
-def test_card_has_an_inner_highlight_and_lighter_lower_left(splash_host):
-    from PyQt5.QtGui import QPainter
-
-    splash, _host = splash_host
-    image = QImage(splash.size(), QImage.Format_ARGB32_Premultiplied)
-    image.fill(Qt.transparent)
-    painter = QPainter(image)
-    painter.setRenderHint(QPainter.Antialiasing, True)
-    splash._paint_card(painter, splash.card_rect_logical())
-    painter.end()
-
-    x = image.width() // 2
-    top_rim = image.pixelColor(x, 1)
-    top_inner = image.pixelColor(x, 16)
-    assert top_rim.red() >= top_inner.red() + 3
-
-    bottom_rim = image.pixelColor(x, image.height() - 2)
-    bottom_inner = image.pixelColor(x, image.height() - 16)
-    assert bottom_rim.red() <= bottom_inner.red() - 3
-
-    lower_left = image.pixelColor(int(image.width() * .13), int(image.height() * .75))
-    assert lower_left.red() >= 240
 
 
 def test_invalid_stage_rejected(splash_host):
@@ -676,14 +720,11 @@ def test_explicit_reduced_motion_freezes_phases_and_keeps_stage_text(qtbot, monk
         splash.set_stage(STAGE_LOADING_COMPONENTS)
         assert splash.status_text() == STAGE_LABELS[STAGE_LOADING_COMPONENTS]
         _tick_at(splash, 200.0)
-        assert splash._breathe_phase == 0.0
         assert splash._rail_phase == 0.0
-        assert splash._spinner_phase == 0.0
         assert splash._timer.isActive()
         splash.set_reduced_motion(False)
         _tick_at(splash, 200.0)
-        assert splash._spinner_phase > 0.0
-        assert splash._breathe_phase > 0.0
+        assert splash._rail_phase > 0.0
         assert splash.status_text() == STAGE_LABELS[STAGE_LOADING_COMPONENTS]
     finally:
         splash.close_splash()
@@ -707,12 +748,11 @@ def test_detector_failure_plays_motion_until_explicit_reduce(qtbot, monkeypatch)
     qtbot.waitExposed(splash)
     try:
         _tick_at(splash, 200.0)
-        assert splash._spinner_phase > 0.0
+        assert splash._rail_phase > 0.0
         splash.set_reduced_motion(True)
-        assert splash._breathe_phase == 0.0
-        assert splash._spinner_phase == 0.0
+        assert splash._rail_phase == 0.0
         _tick_at(splash, 400.0)
-        assert splash._spinner_phase == 0.0
+        assert splash._rail_phase == 0.0
         splash.set_stage(STAGE_PREPARING_WORKSPACE)
         assert splash.status_text() == STAGE_LABELS[STAGE_PREPARING_WORKSPACE]
         assert splash._timer.isActive()

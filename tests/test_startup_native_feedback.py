@@ -69,7 +69,7 @@ print(json.dumps({"present": present, "native": hasattr(mod, "NativeStartupFeedb
     payload = json.loads(result.stdout)
     assert payload["present"] == []
     assert payload["native"] is True
-    assert payload["tips"] == 26
+    assert payload["tips"] == 80
 
 
 def test_verified_session_adopts_pipes_and_does_not_spawn_a_child(monkeypatch):

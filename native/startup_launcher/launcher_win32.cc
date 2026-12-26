@@ -16,7 +16,6 @@
 #include <gdiplus.h>
 #include <shellapi.h>
 
-#include <cmath>
 #include <cstdint>
 #include <cstdlib>
 #include <map>
@@ -31,6 +30,7 @@
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "ws2_32.lib")
 #pragma comment(lib, "ole32.lib")
+#pragma comment(lib, "advapi32.lib")
 
 namespace {
 
@@ -46,6 +46,7 @@ struct LaunchState {
     SessionState session;
     ULONGLONG present_tick = 0;
     bool reduced_motion = false;
+    int theme = 0;
     bool runtime_started = false;
     bool panel_live = false;
     int exit_code = 0;
@@ -98,6 +99,21 @@ std::string wide_to_utf8(const std::wstring& text) {
     std::string out(static_cast<size_t>(size), '\0');
     WideCharToMultiByte(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), out.data(), size, nullptr, nullptr);
     return out;
+}
+
+// Theme id saved by the app through QSettings, or empty.
+std::string saved_theme() {
+    wchar_t buffer[64] = {};
+    DWORD bytes = sizeof(buffer);
+    LSTATUS status = RegGetValueW(
+        HKEY_CURRENT_USER,
+        utf8_to_wide(kStartupThemeRegistryKey).c_str(),
+        utf8_to_wide(kStartupThemeRegistryValue).c_str(),
+        RRF_RT_REG_SZ,
+        nullptr,
+        buffer,
+        &bytes);
+    return status == ERROR_SUCCESS ? wide_to_utf8(buffer) : "";
 }
 
 std::map<std::string, std::string> current_env() {
@@ -296,6 +312,21 @@ void send_probe(const LaunchState& state, const char* event_name) {
     closesocket(sock);
 }
 
+Gdiplus::Color theme_color(unsigned int argb, float opacity = 1.0f) {
+    return Gdiplus::Color(
+        static_cast<BYTE>(255.0f * opacity + 0.5f),
+        static_cast<BYTE>((argb >> 16) & 0xFF),
+        static_cast<BYTE>((argb >> 8) & 0xFF),
+        static_cast<BYTE>(argb & 0xFF));
+}
+
+// GDI+ places text by its cell top. Convert from a baseline instead.
+float cell_top(const Gdiplus::FontFamily& family, int style, float px, float baseline) {
+    float ascent = static_cast<float>(family.GetCellAscent(style));
+    float em = static_cast<float>(family.GetEmHeight(style));
+    return em > 0.0f ? baseline - px * ascent / em : baseline - px;
+}
+
 void paint_panel(LaunchState& state) {
     if (state.hwnd == nullptr) {
         return;
@@ -323,20 +354,22 @@ void paint_panel(LaunchState& state) {
     graphics.SetSmoothingMode(Gdiplus::SmoothingModeAntiAlias);
     graphics.SetTextRenderingHint(Gdiplus::TextRenderingHintAntiAlias);
     graphics.Clear(Gdiplus::Color(0, 0, 0, 0));
-    float radius = static_cast<float>(13.0 * state.product_scale * state.dpi / 96.0);
+    const StartupTheme& theme = kStartupThemes[state.theme];
+    float scale = static_cast<float>(state.product_scale * state.dpi / 96.0);
+    float stroke = scale > 1.0f ? scale : 1.0f;
+    float diameter = kStartupCornerRadius * 2.0f * scale;
     Gdiplus::GraphicsPath card;
-    Gdiplus::RectF bounds(0, 0, static_cast<float>(width), static_cast<float>(height));
-    card.AddArc(bounds.X, bounds.Y, radius * 2, radius * 2, 180, 90);
-    card.AddArc(bounds.GetRight() - radius * 2, bounds.Y, radius * 2, radius * 2, 270, 90);
-    card.AddArc(bounds.GetRight() - radius * 2, bounds.GetBottom() - radius * 2, radius * 2, radius * 2, 0, 90);
-    card.AddArc(bounds.X, bounds.GetBottom() - radius * 2, radius * 2, radius * 2, 90, 90);
+    Gdiplus::RectF bounds(
+        stroke * 0.5f, stroke * 0.5f, static_cast<float>(width) - stroke, static_cast<float>(height) - stroke);
+    card.AddArc(bounds.X, bounds.Y, diameter, diameter, 180, 90);
+    card.AddArc(bounds.GetRight() - diameter, bounds.Y, diameter, diameter, 270, 90);
+    card.AddArc(bounds.GetRight() - diameter, bounds.GetBottom() - diameter, diameter, diameter, 0, 90);
+    card.AddArc(bounds.X, bounds.GetBottom() - diameter, diameter, diameter, 90, 90);
     card.CloseFigure();
-    Gdiplus::LinearGradientBrush fill(
-        bounds,
-        Gdiplus::Color(255, 255, 255, 255),
-        Gdiplus::Color(255, 244, 250, 255),
-        Gdiplus::LinearGradientModeForwardDiagonal);
-    graphics.FillPath(&fill, &card);
+    Gdiplus::SolidBrush card_brush(theme_color(theme.card));
+    Gdiplus::Pen edge(theme_color(theme.edge), stroke);
+    graphics.FillPath(&card_brush, &card);
+    graphics.DrawPath(&edge, &card);
 
     std::wstring family_name = L"Segoe UI";
     for (const char* const* name = kStartupFontCandidates; *name != nullptr; ++name) {
@@ -347,58 +380,90 @@ void paint_panel(LaunchState& state) {
             break;
         }
     }
-    float scale = static_cast<float>(state.product_scale * state.dpi / 96.0);
-    Gdiplus::Font wordmark(family_name.c_str(), 31.0f * scale, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
-    Gdiplus::Font body(family_name.c_str(), 12.0f * scale, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-    Gdiplus::Font caption(family_name.c_str(), 11.0f * scale, Gdiplus::FontStyleRegular, Gdiplus::UnitPixel);
-    Gdiplus::SolidBrush ink(Gdiplus::Color(255, 34, 58, 88));
-    Gdiplus::SolidBrush accent(Gdiplus::Color(255, 25, 118, 233));
-    graphics.DrawString(utf8_to_wide(kStartupAppName).c_str(), -1, &wordmark, Gdiplus::PointF(32 * scale, 28 * scale), &ink);
-    graphics.DrawString(utf8_to_wide(kStartupAppVersion).c_str(), -1, &caption, Gdiplus::PointF(32 * scale, 68 * scale), &accent);
+    Gdiplus::FontFamily family(family_name.c_str());
+    Gdiplus::FontFamily wordmark_family(utf8_to_wide(kStartupWordmarkFont).c_str());
+    const Gdiplus::FontFamily& wordmark = wordmark_family.IsAvailable() ? wordmark_family : family;
+    Gdiplus::SolidBrush ink(theme_color(theme.ink));
+    Gdiplus::SolidBrush muted(theme_color(theme.muted));
+    Gdiplus::SolidBrush quiet(theme_color(theme.quiet));
+    Gdiplus::SolidBrush line(theme_color(theme.line));
+    Gdiplus::SolidBrush accent(theme_color(theme.accent));
+    float left = kStartupContentPadX * scale;
+    float right = static_cast<float>(width) - left;
+    // The typographic format has no side padding, so both edges line up.
+    Gdiplus::StringFormat near_edge(Gdiplus::StringFormat::GenericTypographic());
+    Gdiplus::StringFormat far_edge(Gdiplus::StringFormat::GenericTypographic());
+    far_edge.SetAlignment(Gdiplus::StringAlignmentFar);
+    auto draw_line = [&](const char* text, const Gdiplus::FontFamily& face, int style, float px, float baseline,
+                         const Gdiplus::Brush& brush, bool at_right) {
+        Gdiplus::Font font(&face, px * scale, style, Gdiplus::UnitPixel);
+        Gdiplus::PointF at(at_right ? right : left, cell_top(face, style, px * scale, baseline * scale));
+        graphics.DrawString(utf8_to_wide(text).c_str(), -1, &font, at, at_right ? &far_edge : &near_edge, &brush);
+    };
+    const int regular = Gdiplus::FontStyleRegular;
+    const int bold = Gdiplus::FontStyleBold;
+    draw_line(kStartupAppName, wordmark, bold, kStartupPxWordmark, kStartupYIconTop + kStartupPxWordmark, ink, false);
+    draw_line(kStartupAppVersion, family, regular, kStartupPxVersion, kStartupYVersion, quiet, true);
 
     long long elapsed = 0;
     if (state.present_tick != 0) {
         elapsed = static_cast<long long>(GetTickCount64() - state.present_tick);
     }
-    int tip_index = session_tip_index(state.session, elapsed);
-    if (tip_index < 0 || tip_index >= kStartupTipCount) {
-        tip_index = 0;
+    int batch_position = session_tip_index(state.session, elapsed);
+    if (batch_position < 0) {
+        batch_position = 0;
     }
-    float breathe = 1.0f;
-    if (!state.reduced_motion && kStartupBreathePeriodMs > 0) {
-        float phase = static_cast<float>(elapsed % kStartupBreathePeriodMs) / static_cast<float>(kStartupBreathePeriodMs);
-        breathe = 0.7f + 0.3f * (0.5f + 0.5f * cosf(phase * 6.2831853f));
+    int tip_index = state.session.tip_batch * kStartupTipBatchSize + batch_position;
+    if (tip_index >= kStartupTipCount) {
+        tip_index = batch_position;
     }
-    Gdiplus::Pen spectrum(Gdiplus::Color(static_cast<BYTE>(180 * breathe), 23, 182, 223), 1.2f * scale);
-    for (int row = 0; row < kStartupSpectrumRows; ++row) {
+
+    // Back row first. Each row is filled with the card color, so it hides the
+    // rows behind it.
+    for (int row = kStartupSpectrumRows - 1; row >= 0; --row) {
         std::vector<Gdiplus::PointF> points;
         points.reserve(static_cast<size_t>(kStartupSpectrumSamples));
         for (int sample = 0; sample < kStartupSpectrumSamples; sample += 2) {
             int offset = row * kStartupSpectrumSamples + sample;
-            float x = kStartupSpectrumX[offset] * (static_cast<float>(width) / 640.0f);
-            float y = 100.0f * scale + kStartupSpectrumY[offset] * (180.0f * scale / 184.0f);
-            points.push_back(Gdiplus::PointF(x, y));
+            points.push_back(Gdiplus::PointF(
+                kStartupSpectrumX[offset] * scale, (kStartupYSpectrumTop + kStartupSpectrumY[offset]) * scale));
         }
-        if (points.size() > 1) {
-            graphics.DrawLines(&spectrum, points.data(), static_cast<INT>(points.size()));
-        }
+        bool top_row = row == kStartupSpectrumRows - 1;
+        Gdiplus::Pen pen(
+            theme_color(top_row ? theme.accent : theme.ridge, kStartupSpectrumOpacity[row]),
+            kStartupSpectrumStroke[row] * scale);
+        pen.SetLineJoin(Gdiplus::LineJoinRound);
+        INT count = static_cast<INT>(points.size());
+        graphics.FillPolygon(&card_brush, points.data(), count);
+        graphics.DrawLines(&pen, points.data(), count);
     }
-    const char* label = stage_label(state.session, elapsed);
-    Gdiplus::Font status_font(family_name.c_str(), 12.0f * scale, Gdiplus::FontStyleBold, Gdiplus::UnitPixel);
-    graphics.DrawString(utf8_to_wide(label).c_str(), -1, &status_font, Gdiplus::PointF(32 * scale, 300 * scale), &ink);
+
+    draw_line(stage_label(state.session, elapsed), family, bold, kStartupPxStatus, kStartupYStatus, ink, false);
+    draw_line(kStartupRightLabel, family, regular, kStartupPxRightLabel, kStartupYStatus, quiet, true);
+
+    float track = right - left;
+    float segment = track * kStartupRailFraction;
+    float segment_left = left + (track - segment) * kStartupRailRest;
+    if (!state.reduced_motion) {
+        float phase = static_cast<float>(elapsed % kStartupRailPeriodMs) / static_cast<float>(kStartupRailPeriodMs);
+        segment_left = left - segment + phase * (track + segment);
+    }
+    Gdiplus::RectF rail(left, kStartupYRailTop * scale, track, kStartupYRailHeight * scale);
+    graphics.FillRectangle(&line, rail);
+    graphics.SetClip(rail);
+    graphics.FillRectangle(&accent, Gdiplus::RectF(segment_left, rail.Y, segment, rail.Height));
+    graphics.ResetClip();
+
+    std::string tip_count = std::to_string(batch_position + 1) + " / " + std::to_string(kStartupTipBatchSize);
+    draw_line(kStartupTipTitles[tip_index], family, bold, kStartupPxTipTitle, kStartupYTipTitle, ink, false);
+    draw_line(tip_count.c_str(), family, regular, kStartupPxTipCount, kStartupYTipTitle, quiet, true);
+    Gdiplus::Font body(&family, kStartupPxTipBody * scale, regular, Gdiplus::UnitPixel);
+    Gdiplus::RectF body_box(
+        left, kStartupYTipBodyTop * scale, track, (kStartupYTipBodyBottom - kStartupYTipBodyTop) * scale);
     graphics.DrawString(
-        utf8_to_wide(kStartupTipTitles[tip_index]).c_str(),
-        -1,
-        &status_font,
-        Gdiplus::PointF(32 * scale, 340 * scale),
-        &accent);
-    graphics.DrawString(
-        utf8_to_wide(kStartupTipBodies[tip_index]).c_str(),
-        -1,
-        &body,
-        Gdiplus::PointF(32 * scale, 366 * scale),
-        &ink);
-    graphics.DrawString(utf8_to_wide(kStartupCreditLeft).c_str(), -1, &caption, Gdiplus::PointF(32 * scale, static_cast<float>(height) - 28 * scale), &ink);
+        utf8_to_wide(kStartupTipBodies[tip_index]).c_str(), -1, &body, body_box, &near_edge, &muted);
+    draw_line(kStartupCreditLeft, family, regular, kStartupPxCredit, kStartupYCredit, quiet, false);
+    draw_line(kStartupAppCredit, family, regular, kStartupPxCredit, kStartupYCredit, quiet, true);
     }
 
     POINT origin{state.screen_x + (state.screen_w - width) / 2, state.screen_y + (state.screen_h - height) / 2};
@@ -795,10 +860,15 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     state.session_id = make_session_id();
     unsigned int tip_word = 0;
     rand_s(&tip_word);
-    state.session.opening_index = static_cast<int>(tip_word % static_cast<unsigned int>(kStartupTipCount));
-    state.session.tip_count = kStartupTipCount;
+    state.session.opening_index = static_cast<int>(tip_word % static_cast<unsigned int>(kStartupTipBatchSize));
+    state.session.tip_count = kStartupTipBatchSize;
+    SYSTEMTIME today{};
+    GetLocalTime(&today);
+    int tip_batch = tip_batch_for_date(today.wYear, today.wMonth, today.wDay, kStartupTipCount / kStartupTipBatchSize);
+    state.session.tip_batch = tip_batch < 0 ? 0 : tip_batch;
     state.reduced_motion = reduced_motion_enabled();
     auto env = current_env();
+    state.theme = startup_theme_index(env, saved_theme(), kStartupThemeIds, kStartupThemeCount);
     if (env["TRACELAB_STARTUP_TIMING"] == "1" && !env["TRACELAB_STARTUP_PROBE_HOST"].empty()) {
         state.probe_enabled = true;
         state.probe_host = env["TRACELAB_STARTUP_PROBE_HOST"];

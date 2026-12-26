@@ -5,12 +5,14 @@ import json
 import shutil
 import subprocess
 import sys
+from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
 
+from mf4_analyzer import theme_choice
 from mf4_analyzer.startup_launch_policy import PASSTHROUGH_FLAGS, should_present_native_panel
-from mf4_analyzer.startup_visual_contract import tip_index_for_elapsed
+from mf4_analyzer.startup_visual_contract import tip_batch_for_date, tip_index_for_elapsed
 
 ROOT = Path(__file__).resolve().parents[1]
 CORE = ROOT / "native" / "startup_launcher"
@@ -46,7 +48,7 @@ def _portable_compiler(tmp_path: Path) -> str | None:
     return None
 
 
-def test_native_core_matches_python_tip_and_dispatch(tmp_path):
+def test_native_core_matches_python_tip_and_dispatch(tmp_path, monkeypatch):
     compiler = _portable_compiler(tmp_path)
     if compiler is None:
         pytest.skip("no portable C++ compiler can build an empty program")
@@ -58,7 +60,7 @@ def test_native_core_matches_python_tip_and_dispatch(tmp_path):
         (0, 9999),
         (0, 10000),
         (0, 12000),
-        (25, 5000),
+        (19, 5000),
         (3, 26000),
     ):
         tips.append(
@@ -68,6 +70,20 @@ def test_native_core_matches_python_tip_and_dispatch(tmp_path):
                 "expect": tip_index_for_elapsed(initial, elapsed),
             }
         )
+    batches = []
+    # Two leap cycles around a new year, plus the 2000 and 2100 century rules.
+    for first, days in ((date(2024, 1, 1), 1500), (date(2000, 2, 20), 20), (date(2100, 2, 20), 20)):
+        for offset in range(days):
+            day = first + timedelta(days=offset)
+            batches.append(
+                {
+                    "year": day.year,
+                    "month": day.month,
+                    "day": day.day,
+                    "count": 4,
+                    "expect": tip_batch_for_date(day, batch_count=4),
+                }
+            )
     panel_inputs = [
         ([], {}),
         (["--help"], {}),
@@ -98,8 +114,26 @@ def test_native_core_matches_python_tip_and_dispatch(tmp_path):
                 "expect": should_present_native_panel(list(argv), dict(env)),
             }
         )
+    themes = []
+    monkeypatch.setattr(theme_choice, "_startup", None)
+    for override in (None, "", "graphite", "precision_light", "nope", " graphite "):
+        for saved in ("", "graphite", "precision_light", "nope"):
+            monkeypatch.delenv(theme_choice.ENV_VAR, raising=False)
+            if override is not None:
+                monkeypatch.setenv(theme_choice.ENV_VAR, override)
+            theme_choice.select_theme(saved)
+            themes.append(
+                {
+                    "env": {} if override is None else {theme_choice.ENV_VAR: override},
+                    "saved": saved,
+                    "expect": theme_choice.startup_theme_name(),
+                }
+            )
     fixture = tmp_path / "fixture.json"
-    fixture.write_text(json.dumps({"tips": tips, "panels": panels}), encoding="utf-8")
+    fixture.write_text(
+        json.dumps({"tips": tips, "batches": batches, "panels": panels, "themes": themes}),
+        encoding="utf-8",
+    )
     binary = tmp_path / "launcher_core_test"
     compile_cmd = [
         compiler,

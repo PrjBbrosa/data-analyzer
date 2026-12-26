@@ -242,29 +242,6 @@ def test_group_cards_restore_opaque_surface(panel, qtbot):
     )
 
 
-def test_show_and_pin_do_not_install_native_backdrop(qtbot, monkeypatch):
-    from mf4_analyzer import qt_panel_style
-
-    calls = []
-
-    def record_surface(*args, **kwargs):
-        calls.append((args, kwargs))
-
-    monkeypatch.setattr(qt_panel_style, "apply_native_panel_surface", record_surface)
-    monkeypatch.setattr(
-        quickref_panel_module, "apply_native_panel_surface", record_surface,
-        raising=False,
-    )
-    p = QuickRefPanel()
-    qtbot.addWidget(p)
-    p.show()
-    p.set_pinned(True)
-    p.set_pinned(False)
-    p.hide()
-    p.show()
-    assert calls == []
-
-
 def test_coaxis_row_renders_without_soon_badge(panel):
     """共轴组 shipped 2026-06-27: the 合并为共轴 row no longer renders an '即将'
     badge, and no card carries one (it was the catalog's only staged item)."""
