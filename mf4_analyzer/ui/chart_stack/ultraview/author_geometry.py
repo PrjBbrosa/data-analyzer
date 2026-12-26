@@ -27,7 +27,6 @@ STROKE_RDP_SCREEN_PX = 0.75
 # 100% micro-cell pitch used by the zoom-independent eraser corridor.
 ERASER_CANONICAL_CELL_PX = 120.0
 ERASER_MIN_CORRIDOR_BOARD = 0.2
-LASSO_MIN_SPAN = 0.35
 _SAFETY_X_MAX = SAFETY_COLUMN_MAX - 1e-9
 _SAFETY_Y_MAX = SAFETY_ROW_MAX - 1e-9
 
@@ -1076,57 +1075,6 @@ def strokes_hit_by_segment(
     return tuple(hits)
 
 
-def box_center(box: BoardBox) -> BoardPoint | None:
-    parsed = _finite_box(box)
-    if parsed is None:
-        return None
-    x, y, width, height = parsed
-    return (x + width / 2.0, y + height / 2.0)
-
-
-def polyline_center(points: Iterable[BoardPoint]) -> BoardPoint | None:
-    parsed = [item for item in (_finite_point(point) for point in points) if item is not None]
-    if not parsed:
-        return None
-    xs = [point[0] for point in parsed]
-    ys = [point[1] for point in parsed]
-    return ((min(xs) + max(xs)) / 2.0, (min(ys) + max(ys)) / 2.0)
-
-
-def lasso_is_usable(path: Iterable[BoardPoint]) -> bool:
-    """Reject empty, 1–2 point, and click-sized paths. Self-intersection is ok."""
-    parsed = [item for item in (_finite_point(point) for point in path) if item is not None]
-    unique: list[BoardPoint] = []
-    for point in parsed:
-        if not unique or point != unique[-1]:
-            unique.append(point)
-    if len(unique) < 3:
-        return False
-    xs = [point[0] for point in unique]
-    ys = [point[1] for point in unique]
-    return (max(xs) - min(xs) >= LASSO_MIN_SPAN) or (max(ys) - min(ys) >= LASSO_MIN_SPAN)
-
-
-def point_in_lasso(point: BoardPoint, path: Iterable[BoardPoint]) -> bool:
-    """Even-odd inclusion. Unclosed paths close implicitly; self-crossing is valid."""
-    probe = _finite_point(point)
-    ring = [item for item in (_finite_point(vertex) for vertex in path) if item is not None]
-    if probe is None or len(ring) < 3:
-        return False
-    if ring[0] != ring[-1]:
-        ring = ring + [ring[0]]
-    x, y = probe
-    inside = False
-    for index in range(len(ring) - 1):
-        x1, y1 = ring[index]
-        x2, y2 = ring[index + 1]
-        if (y1 > y) != (y2 > y):
-            at = (x2 - x1) * (y - y1) / (y2 - y1) + x1
-            if x < at:
-                inside = not inside
-    return inside
-
-
 def _segment_overlaps_record_aabb(
     start: BoardPoint, end: BoardPoint, record: StrokeHitRecord
 ) -> bool:
@@ -1205,7 +1153,6 @@ __all__ = [
     "board_box_to_pixels",
     "board_point_to_pixels",
     "box_anchor_point",
-    "box_center",
     "box_side_points",
     "connection_anchor_hit_rects",
     "connector_handle_points",
@@ -1226,13 +1173,10 @@ __all__ = [
     "hit_connector_handle",
     "hit_polyline_px",
     "hit_stroke",
-    "lasso_is_usable",
     "pixel_rects_intersect",
     "pixels_to_board_box",
     "pixels_to_board_point",
-    "point_in_lasso",
     "point_on_box_outline",
-    "polyline_center",
     "resize_box_candidate",
     "resize_box_unclamped",
     "screen_px_tolerance_to_board",
@@ -1251,5 +1195,4 @@ __all__ = [
     "STROKE_RDP_SCREEN_PX",
     "ERASER_CANONICAL_CELL_PX",
     "ERASER_MIN_CORRIDOR_BOARD",
-    "LASSO_MIN_SPAN",
 ]

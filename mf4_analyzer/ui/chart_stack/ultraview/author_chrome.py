@@ -61,7 +61,6 @@ from .author_tools import (
     DEFAULT_DRAW_SUBTOOL,
     DRAW_ERASER,
     DRAW_INK_SUBTOOLS,
-    DRAW_LASSO,
     DRAW_SUBTOOLS,
     DrawPreset,
     POINTER_MODE_LASER,
@@ -346,16 +345,14 @@ class ToolFlyoutSurface(QFrame):
 
 
 class PointerPopover(ToolFlyoutSurface):
-    """Pointer modes and a one-shot shortcut to the drawing lasso."""
+    """Mouse and laser pointer modes."""
 
     min_width = 232
     mode_selected = pyqtSignal(str)
-    lasso_requested = pyqtSignal()
 
     _ROWS: tuple[tuple[str, str, str], ...] = (
         (POINTER_MODE_MOUSE, "鼠标", "选择、移动、缩放"),
         (POINTER_MODE_LASER, "激光笔", "操作相同，光标为发光圆点"),
-        (DRAW_LASSO, "套索", "圈住中心，Shift 追加"),
     )
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -373,7 +370,7 @@ class PointerPopover(ToolFlyoutSurface):
             row.setToolTip(hint)
             row.setProperty("pointerMode", mode)
             row.setProperty("selected", "false")
-            row.setCheckable(mode != DRAW_LASSO)
+            row.setCheckable(True)
             row.setAutoRaise(True)
             row.setFocusPolicy(Qt.TabFocus)
             row.setCursor(Qt.PointingHandCursor)
@@ -384,7 +381,6 @@ class PointerPopover(ToolFlyoutSurface):
                 {
                     POINTER_MODE_LASER: Icons.ultraview_author_laser,
                     POINTER_MODE_MOUSE: Icons.ultraview_author_select,
-                    DRAW_LASSO: Icons.ultraview_draw_lasso,
                 }[mode],
                 _selection_blue_qcolor,
             )
@@ -445,9 +441,6 @@ class PointerPopover(ToolFlyoutSurface):
         if not isinstance(button, QToolButton):
             return
         mode = str(button.property("pointerMode") or POINTER_MODE_MOUSE)
-        if mode == DRAW_LASSO:
-            self.lasso_requested.emit()
-            return
         self.set_mode(mode, emit=True)
 
 
@@ -982,10 +975,8 @@ _DRAW_ROW_LABELS = {
     "pen": ("钢笔", "Pen"),
     "highlighter": ("荧光笔", "Highlighter"),
     DRAW_ERASER: ("橡皮擦", "Eraser"),
-    DRAW_LASSO: ("套索", "Lasso"),
 }
 _ERASER_TOOLTIP = "橡皮擦 · 整笔擦除"
-_LASSO_TOOLTIP = "套索 · 圈住卡片或标注的中心，Shift 追加选择，Esc 退出"
 
 
 def _draw_subtool_icon(tool: str) -> QIcon:
@@ -993,7 +984,6 @@ def _draw_subtool_icon(tool: str) -> QIcon:
         "pen": Icons.ultraview_draw_pen,
         "highlighter": Icons.ultraview_draw_highlighter,
         DRAW_ERASER: Icons.ultraview_draw_eraser,
-        DRAW_LASSO: Icons.ultraview_draw_lasso,
     }
     factory = factories.get(str(tool))
     if factory is None:
@@ -1129,10 +1119,7 @@ class _DrawSessionButton(QToolButton):
         self.setText(zh)
         self.setToolButtonStyle(Qt.ToolButtonTextUnderIcon)
         self.setAccessibleName("橡皮擦 整笔擦除" if tool == DRAW_ERASER else zh)
-        self.setToolTip({
-            DRAW_ERASER: _ERASER_TOOLTIP,
-            DRAW_LASSO: _LASSO_TOOLTIP,
-        }.get(tool, f"{zh} · {en}"))
+        self.setToolTip(_ERASER_TOOLTIP if tool == DRAW_ERASER else f"{zh} · {en}")
 
 
 class DrawPopover(ToolFlyoutSurface):

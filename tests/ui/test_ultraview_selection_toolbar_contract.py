@@ -219,7 +219,7 @@ def test_draw_click_opens_tools_and_width_slider(qtbot):
     flyout = harness.page.draw_popover()
     assert flyout.isVisible()
     assert flyout.session_button("eraser") is not None
-    assert flyout.session_button("lasso").isVisible()
+    assert flyout.session_button("lasso") is None
     assert flyout._width_slider.isVisible()
     body = " ".join(child.text() for child in flyout.findChildren(QWidget) if hasattr(child, "text"))
     assert "不做像素擦除" not in body

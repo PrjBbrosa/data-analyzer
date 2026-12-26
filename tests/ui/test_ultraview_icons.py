@@ -9,7 +9,6 @@ _DRAW_SUBTOOL_FACTORIES = (
     "ultraview_draw_pen",
     "ultraview_draw_highlighter",
     "ultraview_draw_eraser",
-    "ultraview_draw_lasso",
 )
 
 
@@ -33,7 +32,6 @@ _ULTRAVIEW_ICON_FACTORIES = (
     "ultraview_draw_pen",
     "ultraview_draw_highlighter",
     "ultraview_draw_eraser",
-    "ultraview_draw_lasso",
     "ultraview_display",
     "ultraview_presentation",
     "ultraview_overview",
@@ -144,7 +142,6 @@ def test_ultraview_icons_use_a_readable_optical_ink_box(
         "ultraview_draw_pen",
         "ultraview_draw_highlighter",
         "ultraview_draw_eraser",
-        "ultraview_draw_lasso",
     ),
 )
 def test_ultraview_narrow_rail_icons_render_as_real_qicons(qapp, factory_name):
@@ -201,7 +198,7 @@ def test_ultraview_draw_subtool_icons_have_distinct_alpha_masks(qapp):
         icon = getattr(Icons, factory_name)()
         image, _scale = _icon_image(icon)
         masks.append(_alpha_mask(image))
-    assert len(set(masks)) == 4
+    assert len(set(masks)) == 3
 
 
 @pytest.mark.parametrize("size", (18, 20))

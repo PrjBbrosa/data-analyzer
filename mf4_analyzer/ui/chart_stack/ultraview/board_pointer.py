@@ -29,7 +29,6 @@ from .author_geometry import (
     board_box_to_pixels,
     board_point_to_pixels,
     box_anchor_point,
-    box_center,
     constrain_shift_point,
     connector_handle_points,
     connector_hit_bounds,
@@ -38,9 +37,7 @@ from .author_geometry import (
     hit_connection_anchor,
     hit_connector,
     hit_connector_handle,
-    lasso_is_usable,
     pixels_to_board_point,
-    polyline_center,
     snap_board_point,
     stroke_hit_record,
     strokes_hit_by_segment,
@@ -53,7 +50,6 @@ from .author_tools import (
     TOOL_CONNECTOR,
     TOOL_DRAW,
     DRAW_ERASER,
-    DRAW_LASSO,
     HIT_AUTHOR,
     HIT_BLANK,
     HIT_CARD,
@@ -102,7 +98,6 @@ from .author_tools import (
     connector_type_from_style,
     default_shape_corner,
     is_draw_ink_subtool,
-    lasso_selection_keys,
     new_author_object_id,
     normalize_connector_type,
     resolve_board_hit,
@@ -325,10 +320,7 @@ class PointerRouter:
             if not is_tablet and button != Qt.LeftButton:
                 return False
             if self._draw_create_armed():
-                additive = bool(event.modifiers() & Qt.ShiftModifier) if hasattr(
-                    event, "modifiers"
-                ) else False
-                self._begin_draw_draft(pos, additive=additive)
+                self._begin_draw_draft(pos)
                 return True
             return False
         if event.type() in (QEvent.MouseButtonRelease, QEvent.TabletRelease):
@@ -348,7 +340,7 @@ class PointerRouter:
             return False
         return False
 
-    def _begin_draw_draft(self, pos: QPoint, *, additive: bool = False) -> None:
+    def _begin_draw_draft(self, pos: QPoint) -> None:
         origin = self._board_point_from_pos(pos)
         if origin is None:
             return
@@ -358,7 +350,6 @@ class PointerRouter:
         draft = self._interaction.draft()
         if draft is None or not draft.points:
             return
-        draft.additive = bool(additive)
         if draft.subtool == DRAW_ERASER:
             records = []
             for item in self._board.author_objects:
@@ -425,9 +416,6 @@ class PointerRouter:
                 and len(draft.points) > before
             ):
                 self._note_eraser_segment(last, draft.points[-1])
-        if draft.subtool == DRAW_LASSO:
-            self._finish_lasso_draft(draft)
-            return
         if draft.subtool == DRAW_ERASER:
             self._finish_eraser_draft(draft)
             return
@@ -464,58 +452,6 @@ class PointerRouter:
             self.author_delete_requested.emit(AuthorDeleteIntent(deleted))
         self._sync_tool_rail_from_controller()
         self._sync_tool_cursor()
-
-    def _finish_lasso_draft(self, draft) -> None:
-        if lasso_is_usable(draft.points):
-            keys = lasso_selection_keys(
-                path=tuple(draft.points),
-                author_centers=self._lasso_author_centers(),
-                card_centers=self._lasso_card_centers(),
-            )
-            self._interaction.finish_lasso_selection(keys, additive=bool(draft.additive))
-        else:
-            self._interaction.commit_draft()
-            self._interaction.set_active_tool(TOOL_SELECT)
-        self._free_grid.sync_selection_projection()
-        self._sync_tool_rail_from_controller()
-        self._sync_tool_cursor()
-
-    def _lasso_author_centers(self) -> tuple[tuple[str, tuple[float, float]], ...]:
-        centers = []
-        for item in self._board.author_objects:
-            object_id = str(getattr(item, "object_id", "") or "")
-            if not object_id:
-                continue
-            center = self._author_item_center(item)
-            if center is not None:
-                centers.append((object_id, center))
-        return tuple(centers)
-
-    def _lasso_card_centers(self) -> tuple[tuple[object, tuple[float, float]], ...]:
-        centers = []
-        for placement in self._board.free_grid:
-            rect = placement.rect
-            center = (
-                float(rect.column) + float(rect.column_span) / 2.0,
-                float(rect.row) + float(rect.row_span) / 2.0,
-            )
-            centers.append((placement.ref, center))
-        return tuple(centers)
-
-    def _author_item_center(self, item) -> tuple[float, float] | None:
-        box = getattr(item, "box", None)
-        if box is not None:
-            return box_center((box.x, box.y, box.width, box.height))
-        points = getattr(item, "points", None)
-        if points:
-            return polyline_center((point.x, point.y) for point in points)
-        start = getattr(item, "start", None)
-        end = getattr(item, "end", None)
-        if start is None or end is None:
-            return None
-        first = getattr(start, "point", start)
-        last = getattr(end, "point", end)
-        return polyline_center(((first.x, first.y), (last.x, last.y)))
 
     def _author_item(self, object_id: str):
         wanted = str(object_id or "")

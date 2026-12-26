@@ -105,16 +105,6 @@ def icon_paths(name: str) -> tuple[QPainterPath, QPainterPath]:
         p.closeSubpath()
         line(7.4, 7.7, 12.3, 12.6)
         line(9.4, 15.5, 16.4, 15.5)
-    elif name == "draw_lasso":
-        p.moveTo(5.2, 11.5)
-        p.cubicTo(3.9, 10.8, 3, 9.7, 3, 8.4)
-        p.cubicTo(3, 5.8, 6.1, 3.8, 10, 3.8)
-        p.cubicTo(13.9, 3.8, 17, 5.8, 17, 8.4)
-        p.cubicTo(17, 11, 13.9, 13, 10, 13)
-        p.cubicTo(9.3, 13, 8.6, 12.9, 8, 12.8)
-        circle(6.5, 12.4, 1.6)
-        p.moveTo(6.6, 14)
-        p.cubicTo(6.7, 15.3, 6, 16.3, 4.7, 16.8)
     elif name == "unplaced":
         line(3.5, 11.6, 3.5, 14.6)
         p.quadTo(3.5, 16.6, 5.5, 16.6)

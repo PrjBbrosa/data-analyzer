@@ -29,10 +29,8 @@ from mf4_analyzer.ui.ultraview_state import (
 from .author_geometry import (
     clamp_stroke_point,
     filter_stroke_samples,
-    lasso_is_usable,
     persist_stroke_points,
     pixels_to_board_point,
-    point_in_lasso,
 )
 from .author_style import DEFAULT_STICKY_PALETTE, DEFAULT_INK_PALETTE, normalize_ink_palette, normalize_sticky_palette
 
@@ -184,8 +182,7 @@ CONNECTOR_HEADS = ("none", "arrow")
 CONNECTOR_CLICK_DRAG_THRESHOLD = 0.35
 DRAW_INK_SUBTOOLS = ("pen", "highlighter")
 DRAW_ERASER = "eraser"
-DRAW_LASSO = "lasso"
-DRAW_SUBTOOLS = (*DRAW_INK_SUBTOOLS, DRAW_ERASER, DRAW_LASSO)
+DRAW_SUBTOOLS = (*DRAW_INK_SUBTOOLS, DRAW_ERASER)
 DRAW_ALLOWED_SUBTOOLS = frozenset(DRAW_SUBTOOLS)
 DEFAULT_DRAW_SUBTOOL = "pen"
 STROKE_LIVE_MAX_SAMPLES = 8_192
@@ -799,7 +796,6 @@ class DraftGesture:
     paused: bool = False
     erased_ids: list[str] = field(default_factory=list)
     hit_index: tuple[object, ...] = ()
-    additive: bool = False
 
 
 @dataclass
@@ -1054,9 +1050,6 @@ class BoardInteractionController:
     def is_eraser(self) -> bool:
         return self._last_draw_subtool == DRAW_ERASER
 
-    def is_lasso(self) -> bool:
-        return self._last_draw_subtool == DRAW_LASSO
-
     def draw_preset_index(self) -> int:
         return self._draw_preset_index
 
@@ -1155,17 +1148,6 @@ class BoardInteractionController:
             if text and text not in seen:
                 seen.add(text)
                 draft.erased_ids.append(text)
-
-    def finish_lasso_selection(
-        self, items: Iterable[BoardItemKey], *, additive: bool
-    ) -> None:
-        keys = tuple(_checked_key(item) for item in items)
-        if additive:
-            self.add_to_selection(keys)
-        else:
-            self.set_selection(keys)
-        self.commit_draft()
-        self.set_active_tool(TOOL_SELECT)
 
     def _restore_tool_after_gesture(self) -> None:
         if self._pinned_tool and self._pinned_tool in KNOWN_TOOLS:
@@ -1513,25 +1495,6 @@ def normalize_draw_subtool(value: object) -> str:
 
 def is_draw_ink_subtool(value: object) -> bool:
     return str(value or "") in DRAW_INK_SUBTOOLS
-
-
-def lasso_selection_keys(
-    *,
-    path: Iterable[tuple[float, float]],
-    author_centers: Iterable[tuple[str, tuple[float, float]]],
-    card_centers: Iterable[tuple[UltraViewRef, tuple[float, float]]],
-) -> tuple[BoardItemKey, ...]:
-    """Center-point lasso hits. Locked objects stay selectable here."""
-    if not lasso_is_usable(path):
-        return ()
-    keys: list[BoardItemKey] = []
-    for object_id, center in author_centers:
-        if point_in_lasso(center, path):
-            keys.append(AuthorKey(object_id))
-    for ref, center in card_centers:
-        if point_in_lasso(center, path):
-            keys.append(CardKey(ref))
-    return tuple(keys)
 
 
 def _clamp_stroke_width(value: object) -> int:

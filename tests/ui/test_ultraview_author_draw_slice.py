@@ -1,4 +1,4 @@
-"""M6 Draw slice: Pen/Highlighter plus whole-stroke Eraser and Lasso."""
+"""M6 Draw slice: Pen/Highlighter plus whole-stroke Eraser."""
 from __future__ import annotations
 
 import math
@@ -19,9 +19,7 @@ from mf4_analyzer.ui.chart_stack.ultraview.author_geometry import (
     clamp_stroke_point,
     eraser_corridor_board,
     filter_stroke_samples,
-    lasso_is_usable,
     persist_stroke_points,
-    point_in_lasso,
     screen_px_tolerance_to_board,
     simplify_stroke,
     stroke_hit_record,
@@ -37,16 +35,12 @@ from mf4_analyzer.ui.chart_stack.ultraview.author_tools import (
     DEFAULT_DRAW_PRESETS,
     DRAW_ERASER,
     DRAW_INK_SUBTOOLS,
-    DRAW_LASSO,
     DRAW_SUBTOOLS,
     TOOL_DRAW,
     TOOL_SELECT,
-    AuthorKey,
     BoardInteractionController,
-    CardKey,
     DrawPreset,
     StrokeCreateIntent,
-    lasso_selection_keys,
 )
 from mf4_analyzer.ui.chart_stack.ultraview.chrome import (
     AUTHOR_TOOLS,
@@ -69,12 +63,10 @@ from mf4_analyzer.ui.ultraview_state import (
     apply_board_edit_entry,
     board_to_payload,
     default_board,
-    make_ref,
 )
 from tests.ui.test_ultraview_page import (
     _Harness,
     _blank_board_point,
-    _prepare_free_grid,
 )
 
 
@@ -456,26 +448,24 @@ def test_tablet_and_mouse_normalize_to_plain_pointer_samples():
     assert QTabletEvent is not None
 
 
-def test_draw_flyout_is_frame_with_four_live_items_and_one_style_per_pen(qtbot):
+def test_draw_flyout_is_frame_with_three_live_items_and_one_style_per_pen(qtbot):
     flyout = DrawPopover()
     qtbot.addWidget(flyout)
     assert isinstance(flyout, ToolFlyoutSurface)
     assert isinstance(flyout, QFrame)
     assert not isinstance(flyout, QMenu)
-    assert flyout.subtools() == ("pen", "highlighter", "eraser", "lasso")
-    assert DRAW_SUBTOOLS == ("pen", "highlighter", "eraser", "lasso")
+    assert flyout.subtools() == ("pen", "highlighter", "eraser")
+    assert DRAW_SUBTOOLS == ("pen", "highlighter", "eraser")
     assert DRAW_INK_SUBTOOLS == ("pen", "highlighter")
     assert len(flyout.presets("pen")) == 1
     assert len(flyout.presets("highlighter")) == 1
     assert flyout.presets("eraser") == ()
-    assert flyout.presets("lasso") == ()
     assert len(flyout._color_buttons) == 8
     for button in flyout._color_buttons.values():
         assert button.width() >= 28 and button.height() >= 28
         assert button.toolTip() and button.accessibleName()
     eraser = flyout.session_button("eraser")
     assert eraser is not None
-    assert flyout.session_button("lasso") is not None
     assert eraser.width() >= 36 and eraser.height() >= 36
     assert "整笔擦除" in eraser.toolTip()
     assert "精密" not in eraser.toolTip()
@@ -485,7 +475,7 @@ def test_draw_flyout_is_frame_with_four_live_items_and_one_style_per_pen(qtbot):
     names = " ".join(child.objectName() for child in flyout.findChildren(QToolButton)).lower()
     tips = " ".join(child.toolTip() for child in flyout.findChildren(QToolButton)).lower()
     assert "eraser" in names
-    assert "lasso" in names
+    assert "lasso" not in names
     assert "precision" not in names
     assert "precision" not in tips
     chosen: list[tuple[str, int]] = []
@@ -495,8 +485,7 @@ def test_draw_flyout_is_frame_with_four_live_items_and_one_style_per_pen(qtbot):
     flyout.tool_selected.connect(_record_tool)
     flyout.choose_tool("highlighter")
     flyout.choose_tool("eraser")
-    flyout.choose_tool("lasso")
-    assert chosen == [("highlighter", 0), ("eraser", 0), ("lasso", 0)]
+    assert chosen == [("highlighter", 0), ("eraser", 0)]
     assert flyout.findChildren(QMenu) == []
 
 
@@ -724,9 +713,6 @@ def test_active_draw_rail_icon_projects_current_subtool(qtbot):
     QApplication.processEvents()
     assert harness.page.interaction().last_draw_subtool() == DRAW_ERASER
     assert rail.draw_subtool() == DRAW_ERASER
-    harness.page.draw_popover().choose_tool("lasso")
-    QApplication.processEvents()
-    assert rail.draw_subtool() == DRAW_LASSO
     assert rail.active_tool() == AUTHOR_TOOL_DRAW
 
 
@@ -742,33 +728,6 @@ def _widget_point(free, xy: tuple[float, float]) -> QPoint:
     mapped = board_point_to_pixels(xy, free.metrics(), origin_offset=origin)
     assert mapped is not None
     return QPoint(int(round(mapped[0])), int(round(mapped[1])))
-
-
-def _lasso_loop(board, corners: list[QPoint], *, modifiers=Qt.NoModifier) -> None:
-    start = corners[0]
-    QTest.mousePress(board, Qt.LeftButton, modifiers, start)
-    for pos in corners[1:]:
-        event = QMouseEvent(
-            QEvent.MouseMove,
-            pos,
-            board.mapToGlobal(pos),
-            Qt.NoButton,
-            Qt.LeftButton,
-            modifiers,
-        )
-        QApplication.sendEvent(board, event)
-    QTest.mouseRelease(board, Qt.LeftButton, modifiers, corners[-1])
-    QApplication.processEvents()
-
-
-def _board_rect_loop(free, x0: float, y0: float, x1: float, y1: float) -> list[QPoint]:
-    return [
-        _widget_point(free, (x0, y0)),
-        _widget_point(free, (x1, y0)),
-        _widget_point(free, (x1, y1)),
-        _widget_point(free, (x0, y1)),
-        _widget_point(free, (x0, y0)),
-    ]
 
 
 def _seed_stroke(sink, object_id: str, points, *, locked: bool = False, palette: str = "ink") -> None:
@@ -790,7 +749,7 @@ def _seed_stroke(sink, object_id: str, points, *, locked: bool = False, palette:
 
 def test_slice_can_construct_draw_without_assuming_release_rail():
     assert AUTHOR_TOOL_DRAW in AUTHOR_TOOLS
-    assert DRAW_SUBTOOLS == ("pen", "highlighter", "eraser", "lasso")
+    assert DRAW_SUBTOOLS == ("pen", "highlighter", "eraser")
     assert DRAW_INK_SUBTOOLS == ("pen", "highlighter")
     assert TOOL_SELECT == "select"
 
@@ -851,115 +810,6 @@ def test_eraser_skips_locked_and_non_stroke_objects(qtbot):
     assert sink.dirty is True
 
 
-def test_lasso_selects_centers_returns_to_select_and_does_not_dirty(qtbot):
-    harness = _DrawHarness(qtbot)
-    sink = _DrawSink(harness.page, harness.board)
-    free = harness.page._free_grid
-    harness.board.author_objects = [
-        StickyObject("in", "sticky", box=BoardBox(2.0, 2.0, 2.0, 2.0), text="in"),
-        StickyObject("out", "sticky", box=BoardBox(12.0, 12.0, 2.0, 2.0), text="out"),
-        StickyObject(
-            "locked",
-            "sticky",
-            locked=True,
-            box=BoardBox(2.5, 6.0, 2.0, 2.0),
-            text="lock",
-        ),
-    ]
-    harness.page.set_board(harness.board)
-    _arm_draw(harness.page, DRAW_LASSO, 0)
-    _lasso_loop(free, _board_rect_loop(free, 1.0, 1.0, 8.0, 9.0))
-    selected = harness.page.interaction().author_selection_ids()
-    assert selected == frozenset({"in", "locked"})
-    assert harness.page.interaction().active_tool() == TOOL_SELECT
-    assert sink.undo == []
-    assert sink.dirty is False
-    payload = board_to_payload(harness.board)
-    assert "lasso" not in str(payload).lower()
-
-
-def test_lasso_shift_is_additive_short_path_and_escape_keep_contract(qtbot):
-    harness = _DrawHarness(qtbot)
-    sink = _DrawSink(harness.page, harness.board)
-    free = harness.page._free_grid
-    harness.board.author_objects = [
-        StickyObject("one", "sticky", box=BoardBox(2.0, 2.0, 2.0, 2.0), text="one"),
-        StickyObject("two", "sticky", box=BoardBox(8.0, 2.0, 2.0, 2.0), text="two"),
-    ]
-    harness.page.set_board(harness.board)
-    harness.page.interaction().select_only_author("one")
-    free.sync_selection_projection()
-    _arm_draw(harness.page, DRAW_LASSO, 0)
-    start = _widget_point(free, (7.0, 1.0))
-    _lasso_loop(free, _board_rect_loop(free, 7.0, 1.0, 11.0, 5.0), modifiers=Qt.ShiftModifier)
-    assert harness.page.interaction().author_selection_ids() == frozenset({"one", "two"})
-    assert harness.page.interaction().active_tool() == TOOL_SELECT
-    _arm_draw(harness.page, DRAW_LASSO, 0)
-    tiny = _widget_point(free, (0.5, 0.5))
-    _drag_on_board(free, tiny, QPoint(tiny.x() + 2, tiny.y() + 1), steps=2)
-    assert harness.page.interaction().author_selection_ids() == frozenset({"one", "two"})
-    assert harness.page.interaction().active_tool() == TOOL_SELECT
-    _arm_draw(harness.page, DRAW_LASSO, 0)
-    QTest.mousePress(free, Qt.LeftButton, Qt.NoModifier, start)
-    moved = _widget_point(free, (9.0, 4.0))
-    QApplication.sendEvent(
-        free,
-        QMouseEvent(
-            QEvent.MouseMove,
-            moved,
-            free.mapToGlobal(moved),
-            Qt.NoButton,
-            Qt.LeftButton,
-            Qt.NoModifier,
-        ),
-    )
-    assert harness.page.interaction().draft() is not None
-    assert harness.page.handle_escape() is True
-    QApplication.processEvents()
-    assert harness.page.interaction().active_tool() == TOOL_DRAW
-    assert harness.page.interaction().last_draw_subtool() == DRAW_LASSO
-    assert harness.page.interaction().author_selection_ids() == frozenset({"one", "two"})
-    assert sink.dirty is False
-    assert sink.undo == []
-
-
-def test_lasso_uses_card_center_not_body_overlap(qtbot):
-    harness = _DrawHarness(qtbot)
-    _DrawSink(harness.page, harness.board)
-    free, (card,) = _prepare_free_grid(harness, qtbot, "lasso-card")
-    geom = card.geometry()
-    center = QPoint(geom.x() + geom.width() // 2, geom.y() + geom.height() // 2)
-    _arm_draw(harness.page, DRAW_LASSO, 0)
-    _lasso_loop(
-        free,
-        [
-            QPoint(center.x() - 40, center.y() - 40),
-            QPoint(center.x() + 40, center.y() - 40),
-            QPoint(center.x() + 40, center.y() + 40),
-            QPoint(center.x() - 40, center.y() + 40),
-            QPoint(center.x() - 40, center.y() - 40),
-        ],
-    )
-    cards = harness.page.interaction().card_selection()
-    assert make_ref("time", "lasso-card") in cards
-    assert harness.page.interaction().active_tool() == TOOL_SELECT
-    harness.page.interaction().clear_selection()
-    free.sync_selection_projection()
-    _arm_draw(harness.page, DRAW_LASSO, 0)
-    corner = QPoint(geom.x() + 8, geom.y() + 8)
-    _lasso_loop(
-        free,
-        [
-            QPoint(corner.x() - 24, corner.y() - 24),
-            QPoint(corner.x() + 24, corner.y() - 24),
-            QPoint(corner.x() + 24, corner.y() + 24),
-            QPoint(corner.x() - 24, corner.y() + 24),
-            QPoint(corner.x() - 24, corner.y() - 24),
-        ],
-    )
-    assert harness.page.interaction().card_selection() == frozenset()
-
-
 def test_eraser_corridor_is_zoom_independent_and_uses_segments():
     rec = stroke_hit_record("s", ((0.0, 0.0), (4.0, 0.0)), 2)
     assert rec is not None
@@ -976,32 +826,6 @@ def test_eraser_corridor_is_zoom_independent_and_uses_segments():
     assert thin.radius == eraser_corridor_board(2)
     assert fat.radius >= thin.radius
 
-
-def test_lasso_handles_closed_open_self_intersect_and_short_paths():
-    square = ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0), (0.0, 0.0))
-    open_square = ((0.0, 0.0), (4.0, 0.0), (4.0, 4.0), (0.0, 4.0))
-    assert point_in_lasso((2.0, 2.0), square) is True
-    assert point_in_lasso((2.0, 2.0), open_square) is True
-    assert point_in_lasso((5.0, 5.0), square) is False
-    bowtie = ((0.0, 0.0), (4.0, 4.0), (4.0, 0.0), (0.0, 4.0))
-    assert lasso_is_usable(bowtie) is True
-    assert point_in_lasso((3.5, 0.5), bowtie) is True
-    assert lasso_is_usable(((0.0, 0.0), (0.1, 0.0))) is False
-    assert lasso_is_usable(square) is True
-    ref = make_ref("time", "card-a")
-    keys = lasso_selection_keys(
-        path=square,
-        author_centers=(("note", (2.0, 2.0)), ("out", (8.0, 8.0))),
-        card_centers=((ref, (2.0, 2.0)),),
-    )
-    assert AuthorKey("note") in keys
-    assert AuthorKey("out") not in keys
-    assert CardKey(ref) in keys
-    assert lasso_selection_keys(
-        path=((0.0, 0.0), (0.05, 0.0)),
-        author_centers=(("note", (0.02, 0.0)),),
-        card_centers=(),
-    ) == ()
 
 
 def _render_widget(widget) -> QImage:
@@ -1078,11 +902,11 @@ def test_draw_tools_render_distinct_icons_without_clipping_or_white_backing(qtbo
     flyout.adjustSize()
     QApplication.processEvents()
     images = {}
-    for name in ("pen", "highlighter", "eraser", "lasso"):
+    for name in ("pen", "highlighter", "eraser"):
         button = flyout._tool_buttons[name]
         button.setChecked(False)
     QApplication.processEvents()
-    for name in ("pen", "highlighter", "eraser", "lasso"):
+    for name in ("pen", "highlighter", "eraser"):
         button = flyout._tool_buttons[name]
         image = _render_widget(button)
         images[name] = image
@@ -1090,10 +914,9 @@ def test_draw_tools_render_distinct_icons_without_clipping_or_white_backing(qtbo
         assert not _has_solid_white_backing(image)
         assert image.pixelColor(1, 1).alpha() < 40
     masks = {_alpha_mask(image) for image in images.values()}
-    assert len(masks) == 4
+    assert len(masks) == 3
     eraser = flyout.session_button("eraser")
     assert eraser is not None
-    assert flyout.session_button("lasso") is not None
     assert "整笔擦除" in eraser.toolTip()
 
 
@@ -1200,28 +1023,6 @@ def test_stroke_body_drag_translates_every_point_and_pick_is_zoom_stable(qtbot):
             assert all(key.object_id != item.object_id for key in controller.keys_at(miss))
 
 
-def test_lasso_selects_cards_and_objects_together_without_writing_board(qtbot):
-    harness = _DrawHarness(qtbot)
-    sink = _DrawSink(harness.page, harness.board)
-    free, _cards = _prepare_free_grid(harness, qtbot, "mixed")
-    rect = harness.board.free_grid[0].rect
-    x = rect.column + rect.column_span / 2
-    y = rect.row + rect.row_span / 2
-    harness.board.author_objects.append(
-        StickyObject("note", "sticky", box=BoardBox(x + 1, y - 1, 2, 2), text="in")
-    )
-    harness.page.set_board(harness.board)
-    before = board_to_payload(harness.board)
-    _arm_draw(harness.page, DRAW_LASSO)
-    _lasso_loop(free, _board_rect_loop(free, x - 1, y - 1, x + 3, y + 1))
-    interaction = harness.page.interaction()
-    assert interaction.author_selection_ids() == frozenset({"note"})
-    assert interaction.card_selection() == frozenset({make_ref("time", "mixed")})
-    assert interaction.active_tool() == TOOL_SELECT
-    assert board_to_payload(harness.board) == before
-    assert not sink.dirty and not sink.undo
-
-
 @pytest.mark.parametrize(
     ("palette", "width", "expected"),
     [
@@ -1286,21 +1087,3 @@ def test_drag_preview_persists_once_and_escape_does_not_change_pen(qtbot):
     assert commits == [("pen", 0)]
     assert page.interaction().draw_style().width_px_100 == 17
     assert not sink.dirty and not sink.undo
-
-
-def test_pointer_lasso_shortcut_reuses_draw_selection_and_preserves_pointer(qtbot):
-    harness = _Harness(qtbot)
-    free, (card,) = _prepare_free_grid(harness, qtbot, "pointer-lasso")
-    page = harness.page
-    page._apply_pointer_mode("laser")
-    page._show_pointer_popover()
-    popover = page.pointer_popover()
-    button = popover.row_button("lasso")
-    assert button is not None and button.isVisible()
-    QTest.mouseClick(button, Qt.LeftButton)
-    assert not popover.isVisible()
-    assert page.interaction().is_lasso()
-    assert page.interaction().active_tool() == TOOL_DRAW
-    _lasso_loop(free, _board_rect_loop(free, 4, 2, 8, 4))
-    assert page.interaction().card_selection() == {make_ref("time", "pointer-lasso")}
-    assert page.interaction().is_laser_active()

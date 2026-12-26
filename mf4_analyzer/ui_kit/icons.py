@@ -535,7 +535,6 @@ class Icons:
     ultraview_draw_pen = _ultraview_factory("draw_pen")
     ultraview_draw_highlighter = _ultraview_factory("draw_highlighter")
     ultraview_draw_eraser = _ultraview_factory("draw_eraser")
-    ultraview_draw_lasso = _ultraview_factory("draw_lasso")
     ultraview_author_select = _ultraview_factory("author_select")
     ultraview_author_laser = _ultraview_factory("author_laser")
     ultraview_author_connector = _ultraview_factory("author_connector")

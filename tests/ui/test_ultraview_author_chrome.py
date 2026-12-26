@@ -164,12 +164,12 @@ def test_creation_popovers_expose_miro_v1_choices_and_typed_intents(qtbot):
     shapes.choose_shape("rectangle")
     assert chosen_shapes == ["rectangle"]
 
-    assert draw.subtools() == ("pen", "highlighter", "eraser", "lasso")
+    assert draw.subtools() == ("pen", "highlighter", "eraser")
     assert len(draw.presets("pen")) == 1
     assert len(draw.presets("highlighter")) == 1
     names = " ".join(child.objectName() for child in draw.findChildren(QToolButton)).lower()
     assert "eraser" in names
-    assert "lasso" in names
+    assert "lasso" not in names
     assert "precision" not in names
     eraser = draw.session_button("eraser")
     assert eraser is not None
@@ -216,7 +216,7 @@ def test_draw_popover_is_a_frame_flyout_not_a_menu(qtbot):
     assert isinstance(draw, ToolFlyoutSurface)
     assert isinstance(draw, QFrame)
     assert not isinstance(draw, QMenu)
-    assert draw.subtools() == ("pen", "highlighter", "eraser", "lasso")
+    assert draw.subtools() == ("pen", "highlighter", "eraser")
     assert draw.findChildren(QMenu) == []
 
 
@@ -749,7 +749,7 @@ def test_pointer_popover_has_32px_rows_and_blue_selected_mode(qapp, qtbot):
     mouse = popover.row_button(POINTER_MODE_MOUSE)
     laser = popover.row_button(POINTER_MODE_LASER)
     assert mouse is not None and laser is not None
-    for row, title in ((mouse, "鼠标"), (laser, "激光笔"), (popover.row_button("lasso"), "套索")):
+    for row, title in ((mouse, "鼠标"), (laser, "激光笔")):
         assert row.height() == 32
         assert row.accessibleName() == title
         hint = row.findChild(QLabel, "ultraViewPointerModeHint")
@@ -821,7 +821,7 @@ def test_pointer_standard_click_emits_menu_requested_once(qtbot):
     tools: list[str] = []
     rail.pointer_menu_requested.connect(lambda: menus.append(1))
     rail.tool_requested.connect(tools.append)
-    assert pointer.accessibleName() == "指针 (V) · 鼠标、激光笔或套索"
+    assert pointer.accessibleName() == "指针 (V) · 鼠标或激光笔"
     assert pointer.property("role") == "icon"
     assert pointer.property("open") == "false"
     assert pointer.property("panelOpen") == "false"
@@ -858,7 +858,7 @@ def test_opening_pointer_popup_does_not_change_mode_selection_history_or_zoom(qt
     assert page.canvas_host().active_overlay() == OVERLAY_AUTHOR_POINTER
     assert pointer.property("open") == "true"
     assert pointer.property("panelOpen") == "true"
-    assert pointer.accessibleName() == "指针 (V) · 鼠标、激光笔或套索"
+    assert pointer.accessibleName() == "指针 (V) · 鼠标或激光笔"
     assert interaction.pointer_mode() == before_mode
     assert tuple(interaction.selection()) == before_selection
     assert page.board_zoom() == before_zoom
@@ -879,15 +879,15 @@ def test_author_rail_uses_native_desktop_and_compact_icon_targets():
     assert (RAIL_ICON_SIZE, RAIL_ICON_SIZE_COMPACT) == (20, 20)
 
 
-def test_draw_popover_has_four_tools_and_visible_color_width_controls(qtbot):
+def test_draw_popover_has_three_tools_and_visible_color_width_controls(qtbot):
     draw = DrawPopover()
     qtbot.addWidget(draw)
     draw.resize(draw.content_size())
     draw.show()
     QApplication.processEvents()
-    tools = [draw._tool_buttons[name] for name in ("pen", "highlighter", "eraser", "lasso")]
+    tools = [draw._tool_buttons[name] for name in ("pen", "highlighter", "eraser")]
     assert len({button.y() for button in tools}) == 1
-    assert tools[0].x() < tools[1].x() < tools[2].x() < tools[3].x()
+    assert tools[0].x() < tools[1].x() < tools[2].x()
     assert {button.height() for button in tools} == {52}
     assert {button.iconSize().width() for button in tools} == {20}
     assert len(draw._color_buttons) == 8
@@ -895,7 +895,7 @@ def test_draw_popover_has_four_tools_and_visible_color_width_controls(qtbot):
     assert draw.width() == 288
     assert draw.findChild(QWidget, "ultraViewDrawColorRow") is not None
     assert draw._width_slider.isVisible() and draw._preview.isVisible()
-    tools[3].click()
+    tools[2].click()
     assert not draw._width_slider.isVisible() and not draw._preview.isVisible()
     assert all(not button.isVisible() for button in draw._color_buttons.values())
     tools[1].click()

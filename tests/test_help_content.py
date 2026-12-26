@@ -528,7 +528,7 @@ def test_ultraview_guide_is_mapped_and_covers_readonly_board_contract():
         "schema 4", "schema 5", "24 列微格", "智能排版", "紧凑排列", "空白处右击", "右键按住", "左键按住空白框选",
         "锁定", "保存重开不重排", "预览分辨率较低",
         "连续放置", "整框", "连接线", "自由摆放", "未放置", "格式条",
-        "折线箭头", "套索", "拖动视口框", "对齐线",
+        "折线箭头", "拖动视口框", "对齐线",
         "V / N / T / S / P", "仍会渲染",
     ):
         assert keyword in text, f"UltraView guide missing: {keyword}"
@@ -539,7 +539,7 @@ def test_ultraview_guide_is_mapped_and_covers_readonly_board_contract():
         "隐藏来源条", "约 60%", "约 40% 只留标题", "碰撞会提示",
         "逻辑画布固定", "默认适应视口", "铺满视口", "12 列受控",
         "尚未提供", "Coming Soon",
-        "自动排版", "底部托盘", "3 个笔触预设", "纵向画笔", "不进作者属性栏",
+        "自动排版", "底部托盘", "3 个笔触预设", "纵向画笔", "不进作者属性栏", "套索",
     ):
         assert banned not in text, f"UltraView guide leaked P1 copy: {banned}"
 

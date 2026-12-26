@@ -1410,7 +1410,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.existing_markup",
-        text="P 开画笔和套索，V/Esc 回选择",
+        text="P 开画笔，V/Esc 回选择",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=84,
@@ -1424,7 +1424,7 @@ _HINTS = (
     ),
     Hint(
         id="ultraview.pointer",
-        text="点指针右下角选鼠标、激光笔或套索",
+        text="点指针右下角选鼠标或激光笔",
         surface="context",
         modes=frozenset({"ultraview"}),
         priority=84,
