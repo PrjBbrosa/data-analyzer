@@ -31,7 +31,13 @@ from PyQt5.QtGui import (
 )
 from PyQt5.QtWidgets import QWidget
 
-from mf4_analyzer.app_meta import APP_CREDIT, APP_NAME, APP_VERSION, asset_path
+from mf4_analyzer.app_meta import (
+    APP_CREDIT,
+    APP_ICON_SIZES,
+    APP_NAME,
+    APP_VERSION,
+    app_icon_path,
+)
 from mf4_analyzer.startup_visual_contract import (
     CARD_HEIGHT,
     CARD_WIDTH,
@@ -116,13 +122,11 @@ def detect_system_reduced_motion() -> bool:
     return False
 
 
-def _load_brand_pixmap(logical_size: int, dpr: float) -> QPixmap:
-    """Pick the nearest bundled PNG and scale for the current DPR."""
+def _load_brand_pixmap(logical_size: int, dpr: float, theme: str) -> QPixmap:
+    """Scale the theme's icon down from the next larger PNG for the current DPR."""
     target_px = max(1, int(round(logical_size * max(dpr, 1.0))))
-    candidates = (16, 32, 48, 64, 128, 256, 512, 1024)
-    best = min(candidates, key=lambda s: abs(s - target_px))
-    path = asset_path("icons", f"tracelab_{best}.png")
-    image = QImage(str(path))
+    best = next((s for s in APP_ICON_SIZES if s >= target_px), APP_ICON_SIZES[-1])
+    image = QImage(str(app_icon_path(theme, best)))
     if image.isNull():
         return QPixmap()
     scaled = image.scaled(
@@ -148,13 +152,15 @@ class StartupSplash(QWidget):
         today: Optional[date] = None,
         theme: Optional[str] = None,
     ) -> None:
-        colors = THEME_COLORS[theme or startup_theme_name()]
+        theme = theme or startup_theme_name()
+        colors = THEME_COLORS[theme]
         if initial_tip_id is not None:
             batch, opening_index = divmod(tip_by_id(initial_tip_id).index, TIP_BATCH_SIZE)
         else:
             batch = tip_batch_for_date(today or date.today())
             opening_index = choose_opening_index(random.randrange)
         super().__init__(parent)
+        self._theme = theme
         self.setObjectName("startupSplash")
         self.setWindowFlags(
             Qt.Tool
@@ -462,7 +468,7 @@ class StartupSplash(QWidget):
         key = (logical, round(dpr, 3))
         if not force and key == self._brand_key and not self._brand_pix.isNull():
             return
-        self._brand_pix = _load_brand_pixmap(logical, dpr)
+        self._brand_pix = _load_brand_pixmap(logical, dpr, self._theme)
         self._brand_key = key
 
     # --- Painting -----------------------------------------------------------

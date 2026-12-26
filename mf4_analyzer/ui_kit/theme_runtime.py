@@ -10,8 +10,9 @@ from PyQt5.QtCore import QObject, QThread, Qt
 from PyQt5.QtGui import QPalette
 from PyQt5.QtWidgets import QApplication, QComboBox, QMenu, QToolTip
 
-from .. import theme_choice
+from .. import theme_choice, windows_shortcuts
 from . import control_style, ultraview_style
+from .app_icon import apply_app_icon
 from .combo_popup_shell import prepare_combo_popup
 from .native_window import apply_native_frame
 from .stylesheet import apply_stylesheet, prepare_stylesheet
@@ -232,10 +233,12 @@ def switch_theme(app, name: str, *, progress=None, present=None) -> bool | None:
             # The new sheet is installed even if a refresh hook raised.
             frame_start = perf_counter()
             apply_native_frame(app)
+            apply_app_icon(app)
             frame_s = perf_counter() - frame_start
         save_start = perf_counter()
         saved = theme_choice.write_theme_preference(name)
         save_s = perf_counter() - save_start
+        windows_shortcuts.request_sync(name)
         if present is None:
             reporter.report(1.0)
         _LOGGER.info("theme switched %s → %s in %.1f ms (sheet %.1f ms, hooks %.1f ms; "

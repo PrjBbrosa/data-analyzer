@@ -36,27 +36,24 @@ def _import_symbol(module_name: str, symbol_name: str):
 
 
 def _load_app_icon():
-    """Build a multi-resolution QIcon from assets/icons/tracelab_*.png.
+    """Application icon for the theme this start uses."""
+    return _import_symbol("ui_kit.app_icon", "load_app_icon")()
 
-    Uses pre-rendered PNGs (not .ico/.icns) so the icon shows correctly on every
-    platform regardless of which Qt image-format plugins are installed.
+
+def _sync_shortcut_icons() -> None:
+    """Match Windows shortcuts to the running theme once the window is up.
+
+    A new version starts with its own fresh shortcut, and an earlier update
+    may have failed, so a switch alone does not cover every case.
     """
-    from PyQt5.QtCore import QSize
-    from PyQt5.QtGui import QIcon
+    if sys.platform != "win32":
+        return
+    from PyQt5.QtCore import QTimer
 
-    # PyInstaller --onedir/--onefile expose the bundle root via sys._MEIPASS.
-    # In dev, fall back to the repo root (parent of the mf4_analyzer package).
-    base = getattr(sys, "_MEIPASS", None)
-    if base is not None:
-        icon_dir = Path(base) / "assets" / "icons"
-    else:
-        icon_dir = Path(__file__).resolve().parent.parent / "assets" / "icons"
-    icon = QIcon()
-    for size in (16, 32, 48, 64, 128, 256, 512):
-        png = icon_dir / f"tracelab_{size}.png"
-        if png.exists():
-            icon.addFile(str(png), QSize(size, size))
-    return icon if not icon.isNull() else None
+    from mf4_analyzer.theme_choice import active_theme_name
+    from mf4_analyzer.windows_shortcuts import request_sync
+
+    QTimer.singleShot(3000, lambda: request_sync(active_theme_name()))
 
 
 def _configure_high_dpi():
@@ -446,6 +443,7 @@ def main():
         _arm_startup_observation(app, window, feedback, handover)
         # Listener before finish so a fast hidden ACK cannot be missed.
         handover.begin()
+        _sync_shortcut_icons()
         code = app.exec_()
         try:
             handover.close()
