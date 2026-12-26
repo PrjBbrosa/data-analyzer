@@ -686,7 +686,7 @@ def test_explicit_empty_attachment_shows_real_empty_state(qapp, qtbot):
     assert nav.channel_list.empty_state.isVisible()
     assert not nav.channel_list.search.isEnabled()
     assert not nav.channel_list.btn_selected_only.isEnabled()
-    assert not nav.channel_list.config_bar.btn_apply.isEnabled()
+    assert not nav.channel_list.config_bar.status_button.isEnabled()
 
 
 def test_attachment_projection_does_not_emit_channel_change(qapp, qtbot):
@@ -804,7 +804,8 @@ def test_follow_link_menu_is_compact_and_emits_prefs(qapp, qtbot):
     assert emitted.args[0] == FollowPrefs(False, False, False)
     assert nav.auto_attach_enabled() is False
     assert nav.btn_auto_attach.icon().cacheKey() != enabled_icon_key
-    assert nav.btn_auto_attach.toolTip() == "未启用文件范围跟随"
+    assert nav.btn_auto_attach.toolTip().startswith("未启用文件范围跟随")
+    assert "View 模板的自动套用优先" in nav.btn_auto_attach.toolTip()
     assert nav.btn_auto_attach.property("active") == "false"
 
     with qtbot.waitSignal(nav.follow_prefs_changed, timeout=200) as emitted:

@@ -56,7 +56,6 @@ FROZEN_LAMBDA_CONNECT_COUNTS: dict[str, int] = {
     "ui/drawers/batch/signal_picker.py": 1,
     "ui/inspector_sections/_helpers.py": 1,
     "ui/inspector_sections/persistent_top.py": 2,
-    "ui/main_window/_channel_scope_mixin.py": 1,
     "ui/main_window/_view_mixin.py": 2,
     "ui/main_window/window.py": 27,
     "ui/markup/toolbar.py": 3,
@@ -67,7 +66,6 @@ FROZEN_LAMBDA_CONNECT_COUNTS: dict[str, int] = {
     "ui/pg_canvas/slice_panel.py": 1,
     "ui/side_panels.py": 5,
     "ui/view_tabbar.py": 1,
-    "ui/widgets/channel_config_manager.py": 2,
 }
 
 

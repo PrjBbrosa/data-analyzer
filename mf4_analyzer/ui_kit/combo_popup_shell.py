@@ -14,7 +14,6 @@ from PyQt5.QtWidgets import QComboBox, QFrame
 from .application_events import install_application_event_filter
 from .popup_shell import apply_popup_shell
 from .themes.active import CONTROL_ROLE_COLORS, SURFACE_COLORS
-from .theme_paint import theme_text
 
 
 _MAX_QWIDGET_SIZE = 16777215
@@ -47,36 +46,6 @@ QAbstractItemView::item:selected {{
     color: {CONTROL_ROLE_COLORS["CONTROL_ITEM_SELECTED_TEXT"]};
 }}
 """
-
-
-def _channel_config_popup_view_qss():
-    return theme_text("""
-    QAbstractItemView {
-        padding: 6px;
-        border: 1px solid {{SURFACE_STRONG_HAIRLINE}};
-        border-radius: 10px;
-        background-color: {{SURFACE_PANEL_BG}};
-        outline: none;
-        selection-background-color: transparent;
-        selection-color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_SELECTION_TEXT}};
-    }
-    QAbstractItemView::item {
-        min-height: 30px;
-        padding: 5px 10px;
-        border: none;
-        border-radius: 7px;
-        background-color: {{SURFACE_PANEL_BG}};
-        color: {{SURFACE_BODY_TEXT}};
-    }
-    QAbstractItemView::item:hover,
-    QAbstractItemView::item:selected {
-        border: none;
-        border-radius: 7px;
-        background-color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_ITEM_HOVER_BG}};
-        color: {{WORKSPACE_CHANNEL_CONFIG_POPUP_ITEM_HOVER_TEXT}};
-    }
-    """)
-
 
 
 def _apply_shell(window):
@@ -180,11 +149,7 @@ def prepare_combo_popup(combo):
     if not isinstance(combo, QComboBox):
         return combo
     combo.setProperty("_tracelabPopupPrepared", True)
-    popup_qss = (
-        _channel_config_popup_view_qss()
-        if combo.property("popupStyle") == "channel-config"
-        else _popup_view_qss()
-    )
+    popup_qss = _popup_view_qss()
     for view in _popup_views(combo):
         _apply_view_chrome(view, popup_qss=popup_qss)
         _apply_shell(view.window())

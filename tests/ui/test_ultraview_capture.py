@@ -526,6 +526,7 @@ def test_presentation_digest_pixel_affecting_field_matrix(qapp):
 
     state.name = "Renamed"
     state.tab_color = "#abcdef"
+    state.template_link = {"id": "test", "name": "模板"}
     assert coord.current_digest_for(ref) == baseline
     state.cursor_mode = "dual"
     assert coord.current_digest_for(ref) != baseline

@@ -189,7 +189,6 @@ ARC_INTACT_RATIO = 0.70
     [
         (None, False),
         (None, True),
-        ("channelConfigCombo", True),
         ("measurementEventSelect", False),
         ("batchEventSelect", False),
     ],
@@ -230,7 +229,7 @@ def test_import_dialog_combo_joins_the_shared_radius(qapp):
     load_stylesheet(qapp)
     dialog = QDialog()
     try:
-        dialog.setObjectName("channelConfigHtmlImportDialog")
+        dialog.setObjectName("viewTemplateHtmlImportDialog")
         layout = QVBoxLayout(dialog)
         layout.setContentsMargins(20, 20, 20, 20)
         combo = QComboBox(dialog)

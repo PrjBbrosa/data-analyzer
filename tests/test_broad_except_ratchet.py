@@ -71,7 +71,6 @@ _BASELINE = {
     "ui/analysis_section_page.py": (12, 9),
     "ui/analysis_worker.py": (1, 0),
     "ui/batch_settings.py": (4, 0),
-    "ui/channel_config.py": (2, 1),
     "ui/chart_stack/cards.py": (5, 0),
     "ui/chart_stack/stack.py": (8, 1),
     "ui/chart_stack/toolbar.py": (19, 0),

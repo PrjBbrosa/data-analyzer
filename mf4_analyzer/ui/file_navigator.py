@@ -647,10 +647,6 @@ class FileNavigator(QWidget):
     # Stage 1.1: full follow-prefs payload (FollowPrefs dataclass).
     follow_prefs_changed = pyqtSignal(object)
     mf4_multirate_changed = pyqtSignal(bool)
-    channel_config_save_requested = pyqtSignal()
-    channel_config_apply_requested = pyqtSignal(str)
-    channel_config_manage_requested = pyqtSignal(object)
-    channel_config_selection_changed = pyqtSignal(object)
     record_curve_visibility_toggled = pyqtSignal(str, str, bool)
 
     def __init__(self, parent=None):
@@ -724,6 +720,7 @@ class FileNavigator(QWidget):
             QMenu(self.btn_auto_attach), gutter="check"
         )
         self._act_attach_on_load = self._follow_menu.addAction("新文件加入当前 View")
+        self._act_attach_on_load.setToolTip("时域 View 模板的自动套用优先于此选项")
         self._act_attach_on_load.setCheckable(True)
         self._act_attach_on_load.setChecked(True)
         self._act_inherit_on_new_view = self._follow_menu.addAction(
@@ -834,13 +831,6 @@ class FileNavigator(QWidget):
         self.channel_list.record_curve_visibility_toggled.connect(
             self.record_curve_visibility_toggled
         )
-        config_bar = self.channel_list.config_bar
-        config_bar.save_requested.connect(self.channel_config_save_requested)
-        config_bar.apply_requested.connect(self.channel_config_apply_requested)
-        config_bar.manage_requested.connect(self.channel_config_manage_requested)
-        config_bar.selection_changed.connect(
-            self.channel_config_selection_changed
-        )
         self.channel_list.setMinimumHeight(260)
         splitter.addWidget(self.channel_list)
         splitter.setChildrenCollapsible(False)
@@ -857,8 +847,7 @@ class FileNavigator(QWidget):
         set_page_accent(self.channel_list.btn_edit, mode, "icon")
         set_page_accent(self.channel_list.btn_selected_only, mode, "link")
         config = self.channel_list.config_bar
-        set_page_accent(config.btn_save, mode, "quiet")
-        set_page_accent(config.btn_apply, mode, "quiet")
+        set_page_accent(config.status_button, mode, "quiet")
 
     def expanded_minimum_width(self) -> int:
         """Floor for an expanded left pane; collapsed still allows 0 width."""
@@ -908,7 +897,8 @@ class FileNavigator(QWidget):
 
         if label_suffix and fp is not None:
             # GROUPED MODE: use filepath_str as the rows key
-            fp_str = str(fp)
+            from .view_template import physical_key
+            fp_str = physical_key(fid, fd)
             if fp_str in self._rows:
                 # Add to existing group card
                 self._rows[fp_str].add_fid(fid, fd)
@@ -1482,6 +1472,7 @@ class FileNavigator(QWidget):
         )
         if self.mf4_multirate_enabled():
             tooltip += "\nMF4 多采样率已开启（新打开生效）"
+        tooltip += "\n时域 View 模板的自动套用优先于新文件加入当前 View"
         self.btn_auto_attach.setToolTip(tooltip)
         self.btn_auto_attach.setAccessibleName(self.btn_auto_attach.toolTip())
         # QSS matches [active="true"|"false"] string attrs (same as #fileRow).

@@ -1,22 +1,12 @@
 """Focused TimeDomain View file-attachment behavior."""
 from __future__ import annotations
 
-from mf4_analyzer.ui._color_utils import DEFAULT_CHANNEL_COLOR
 import json
 
-from PyQt5.QtWidgets import QInputDialog, QLineEdit, QMessageBox
+from PyQt5.QtWidgets import QMessageBox
 
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
-from ..channel_config import (
-    ChannelSelectionConfigStore,
-    ConfigNameConflict,
-    build_channel_config_preview,
-    normalize_channel_names,
-    resolve_channel_config,
-)
-from ..plot_risk import PlotRiskLevel
 from ..time_xaxis import CustomXAxisSpec, EXACT_SOURCE
-from ..widgets.channel_config_manager import ChannelConfigManagerDialog
 from .file_scope_follow import (
     ATTACH_ON_LOAD_KEY,
     FollowPrefs,
@@ -44,10 +34,6 @@ class ChannelScopeMixin:
         # owner as a class attribute, so exactly one file writes it.
         prefs = load_follow_prefs(self._channel_scope_settings())
         self.navigator.set_follow_prefs(prefs)
-        self.channel_config_store = ChannelSelectionConfigStore(
-            self._channel_scope_settings()
-        )
-        self._reload_channel_config_bar()
 
     def _on_follow_prefs_changed(self, prefs):
         if not isinstance(prefs, FollowPrefs):
@@ -97,7 +83,6 @@ class ChannelScopeMixin:
             return ()
         state.attached_file_ids.extend(added)
         self._project_view_controls(idx)
-        self._refresh_channel_config_context()
         return tuple(added)
 
     def _active_analysis_view_state(self, section=None):
@@ -226,7 +211,6 @@ class ChannelScopeMixin:
 
         self._filter_time_view_state_for_removed_fids(state, removed)
         self._project_view_controls(idx)
-        self._refresh_channel_config_context()
         if checked_count and self.chart_stack.current_mode() == "time":
             canvas = self._canvas_for_view_index(idx) or self.canvas_time
             self._replot_canvas_for_view(idx, canvas)
@@ -334,212 +318,6 @@ class ChannelScopeMixin:
                 mode, fids, label=label
             )
         return False
-
-    def _reload_channel_config_bar(self, selected_id=None):
-        bar = self.navigator.channel_list.config_bar
-        if selected_id is None:
-            selected_id = bar.selected_config_id()
-        bar.set_configs(self.channel_config_store.list(), selected_id=selected_id)
-        self._refresh_channel_config_context()
-
-    def _on_channel_config_selection_changed(self, _config_id):
-        self._refresh_channel_config_context()
-
-    def _refresh_channel_config_context(self):
-        store = getattr(self, "channel_config_store", None)
-        navigator = getattr(self, "navigator", None)
-        if store is None or navigator is None:
-            return
-        bar = navigator.channel_list.config_bar
-        resolved = self._focused_time_view_state()
-        attached = [] if resolved is None else resolved[1].attached_file_ids
-        existing_attached = [fid for fid in attached if fid in self.files]
-        current_checked = {
-            (str(fid), str(channel))
-            for fid, channel, _color in navigator.get_checked_channels()
-        }
-        bar.set_context(
-            has_checked=bool(current_checked),
-            has_attached=bool(existing_attached),
-        )
-        config = store.get(bar.selected_config_id())
-        if config is None:
-            bar.set_dirty(False)
-            return
-        resolution = resolve_channel_config(config, existing_attached, self.files)
-        bar.set_dirty(current_checked != set(resolution.matched))
-
-    def _save_current_channel_config(self):
-        checked = list(self.navigator.get_checked_channels())
-        frozen_names = normalize_channel_names(row[1] for row in checked)
-        unit_hints = self._current_checked_channel_hints()
-        if not frozen_names:
-            return False
-        bar = self.navigator.channel_list.config_bar
-        pending = self.channel_config_store.get(bar.selected_config_id())
-        default_name = pending.name if pending is not None else ""
-        name, accepted = self._prompt_channel_config_name(
-            default_name, len(frozen_names)
-        )
-        if not accepted:
-            return False
-        try:
-            config = self.channel_config_store.create(
-                name, frozen_names, channel_unit_hints=unit_hints
-            )
-            action = "已保存"
-        except ConfigNameConflict as conflict:
-            existing = conflict.existing
-            if not self._confirm_channel_config_overwrite(
-                existing, len(frozen_names)
-            ):
-                return False
-            config = self.channel_config_store.overwrite(
-                existing.config_id, frozen_names, channel_unit_hints=unit_hints
-            )
-            action = "已更新"
-        except ValueError as exc:
-            self.toast(str(exc), "warning")
-            return False
-        self._reload_channel_config_bar(config.config_id)
-        self.toast(
-            f"{action}配置“{config.name}” · {len(config.channel_names)} 个通道",
-            "success",
-        )
-        return True
-
-    def _prompt_channel_config_name(self, default_name, channel_count):
-        return QInputDialog.getText(
-            self,
-            "保存通道配置",
-            f"当前勾选 {channel_count} 个通道\n配置名称：",
-            QLineEdit.Normal,
-            default_name,
-        )
-
-    def _confirm_channel_config_overwrite(self, existing, new_count):
-        box = QMessageBox(self)
-        box.setWindowTitle("覆盖通道配置")
-        box.setIcon(QMessageBox.Warning)
-        box.setText(f"配置“{existing.name}”已存在")
-        box.setInformativeText(
-            f"原 {len(existing.channel_names)} 个通道 → 新 {new_count} 个通道\n"
-            "覆盖后无法从应用内撤销"
-        )
-        overwrite = box.addButton("覆盖配置", QMessageBox.AcceptRole)
-        cancel = box.addButton("取消", QMessageBox.RejectRole)
-        box.setDefaultButton(cancel)
-        fit_message_box_buttons_to_text(box)
-        box.exec_()
-        return box.clickedButton() is overwrite
-
-    def _manage_channel_config(self, config_id=None):
-        resolved = self._focused_time_view_state()
-        attached = () if resolved is None else resolved[1].attached_file_ids
-        preview = build_channel_config_preview(attached, self.files)
-        checked_hints = self._current_checked_channel_hints()
-        dialog = ChannelConfigManagerDialog(
-            self.channel_config_store.list(),
-            selected_id=config_id,
-            preview=preview,
-            checked_channel_hints=checked_hints,
-            id_factory=self.channel_config_store.new_draft_id,
-            parent=self,
-        )
-        dialog.save_requested.connect(
-            lambda drafts: self._save_channel_config_drafts(dialog, drafts)
-        )
-        dialog.exec_()
-
-    def _current_checked_channel_hints(self):
-        """Freeze the manager's New-config input without changing View state."""
-        hints = {}
-        for fid, channel, _color in self.navigator.get_checked_channels():
-            name = str(channel)
-            if name in hints:
-                continue
-            fd = self.files.get(str(fid))
-            hints[name] = str(
-                (getattr(fd, "channel_units", None) or {}).get(name, "")
-                if fd is not None
-                else ""
-            )
-        return hints
-
-    def _save_channel_config_drafts(self, dialog, drafts):
-        """Commit one complete manager snapshot; management never applies a View."""
-        try:
-            persisted = self.channel_config_store.commit_snapshot(drafts)
-        except (ConfigNameConflict, ValueError, OSError) as exc:
-            dialog._set_feedback(f"保存失败：{exc}", "warning")
-            self.toast(f"通道配置未保存：{exc}", "warning")
-            return False
-        selected = dialog.active_config_id
-        self._reload_channel_config_bar(selected)
-        dialog.mark_saved(persisted, active_id=selected)
-        self.toast(f"已保存 {len(persisted)} 个通道配置", "success")
-        return True
-
-    def _apply_selected_channel_config(self, config_id):
-        config = self.channel_config_store.get(config_id)
-        resolved_view = self._focused_time_view_state()
-        if config is None or resolved_view is None:
-            self._reload_channel_config_bar()
-            return False
-        idx, state = resolved_view
-        self._capture_focused_view()
-        resolution = resolve_channel_config(
-            config, state.attached_file_ids, self.files
-        )
-        if not resolution.matched:
-            self.toast(
-                f"配置“{config.name}”在当前 View 的已加入文件中没有匹配通道",
-                "warning",
-            )
-            return False
-
-        canvas = self._canvas_for_view_index(idx) or self.canvas_time
-        mode = self.chart_stack.plot_mode_for_canvas(canvas)
-        colors = self.navigator.get_channel_colors()
-        rows = [
-            (fid, channel, colors.get((fid, channel), DEFAULT_CHANNEL_COLOR))
-            for fid, channel in resolution.matched
-        ]
-        risk = self._estimate_current_time_overlay_risk(mode, rows)
-        if (
-            risk.level is PlotRiskLevel.DANGER
-            and not self._confirm_overlay_risk(risk)
-        ):
-            return False
-
-        next_checked = list(resolution.matched)
-        next_set = set(next_checked)
-        state.checked = next_checked
-        state.hidden_channels = [
-            key for key in state.hidden_channels if key in next_set
-        ]
-        state.colors = {
-            key: value for key, value in state.colors.items() if key in next_set
-        }
-        from ..view_state import prune_chart_appearance
-        state.chart_appearance = prune_chart_appearance(
-            getattr(state, "chart_appearance", None),
-            kept_channels=next_set,
-        )
-        if state.overlay_primary not in next_set:
-            state.overlay_primary = None
-        self._project_view_controls(idx)
-        self.navigator.channels_changed.emit()
-        self.navigator.channel_list.config_bar.set_dirty(False)
-
-        message = (
-            f"已应用“{config.name}”：{resolution.target_file_count} 个文件，"
-            f"匹配 {len(resolution.matched)} 个通道"
-        )
-        if resolution.missing_names:
-            message += f"，缺失 {len(resolution.missing_names)} 个名称"
-        self.toast(message, "success")
-        return True
 
     def _confirm_detach_files(self, label, checked_count):
         box = QMessageBox(self)

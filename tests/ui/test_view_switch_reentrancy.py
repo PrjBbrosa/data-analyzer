@@ -360,8 +360,8 @@ def test_channel_change_signal_is_ignored_while_applying_a_view(
         lambda *_args, **_kwargs: calls.append("replot"),
     )
     monkeypatch.setattr(
-        window,
-        "_refresh_channel_config_context",
+        window._view_templates,
+        "schedule_refresh",
         lambda *_args, **_kwargs: calls.append("refresh"),
     )
 

@@ -30,6 +30,23 @@ def test_roundtrip(tmp_path):
     assert loaded.view_manager["active"] == 0
 
 
+def test_template_link_does_not_bump_schema_or_use_runtime_fids(tmp_path):
+    from mf4_analyzer.ui.view_state import ViewState
+
+    doc = _doc()
+    version = pio.project_document_to_payload(doc)["schema_version"]
+    link = {"id": "f0", "name": "转速"}
+    doc.views[0]["template_link"] = link
+    path = tmp_path / "link.tlproj"
+    pio.save_project_to_json(doc, path)
+    assert json.loads(path.read_text())["schema_version"] == version
+    loaded = pio.load_project_from_json(path)
+    payload, = pio.remap_view_fids(loaded.views, {"f0": "f1"})
+    view = ViewState.from_dict(payload)
+    assert view.checked == [("f1", "rpm")]
+    assert view.template_link == link
+
+
 def test_project_resolves_dbc_members_in_selection_order(tmp_path):
     project = tmp_path / "session.tlproj"
     relative = tmp_path / "relative.dbc"

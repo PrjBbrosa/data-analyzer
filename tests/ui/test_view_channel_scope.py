@@ -488,94 +488,86 @@ def test_file_and_channel_removal_filters_curve_bindings():
     assert state.curve_bindings == []
 
 
-def test_config_combo_selection_does_not_change_checked_or_replot(
+def _template(window, name, channels):
+    from mf4_analyzer.ui.view_template import CHANNELS_ONLY, TemplateChannel, ViewTemplate
+
+    c = window._view_templates
+    template = ViewTemplate(c.store.new_draft_id(), name, tuple(map(TemplateChannel, channels)), CHANNELS_ONLY)
+    assert c.commit([*c.store.list(), template], None)
+    return template
+
+
+def _use_save_dialog(monkeypatch, *choices):
+    from mf4_analyzer.ui.widgets.view_template_dialogs import ViewTemplateSaveDialog
+
+    answers = iter(choices)
+
+    def choose(dialog):
+        name, accepted = next(answers)
+        dialog.name_edit.setText(name)
+        return accepted
+
+    monkeypatch.setattr(ViewTemplateSaveDialog, "exec_", choose)
+
+
+def test_template_menu_selection_does_not_change_checked_or_replot(
     qtbot, qapp, loaded_csv, monkeypatch
 ):
+    from mf4_analyzer.ui.widgets.view_template_popups import ViewTemplateMenu
+
     window = _loaded_window(qtbot, qapp, loaded_csv)
-    fid = _fid(window)
-    window.navigator.set_checked_channels([(fid, "speed")])
-    config = window.channel_config_store.create("动力", ["torque"])
-    window._reload_channel_config_bar()
+    window.navigator.set_checked_channels([(_fid(window), "speed")])
+    _template(window, "动力", ["torque"])
     before = _checked_pairs(window)
     replots = []
-    monkeypatch.setattr(
-        window,
-        "_replot_canvas_for_view",
-        lambda *args, **kwargs: replots.append(args),
-    )
-
-    window.navigator.channel_list.config_bar.select_config(config.config_id)
-
+    monkeypatch.setattr(window, "_replot_canvas_for_view", lambda *a, **k: replots.append(a))
+    window._view_templates.show_menu()
+    menu = window.findChild(ViewTemplateMenu)
+    menu.rows.setCurrentRow(0)
+    menu.close()
     assert _checked_pairs(window) == before
     assert replots == []
 
 
-def test_save_creates_multiple_named_configs_without_applying(
+def test_save_creates_multiple_named_templates_without_applying(
     qtbot, qapp, loaded_csv, monkeypatch
 ):
     window = _loaded_window(qtbot, qapp, loaded_csv)
     fid = _fid(window)
     window.navigator.set_checked_channels([(fid, "speed")])
-    names = iter((("动力", True), ("振动", True)))
-    monkeypatch.setattr(
-        window,
-        "_prompt_channel_config_name",
-        lambda *_args: next(names),
-    )
-
-    assert window._save_current_channel_config() is True
-    assert window._save_current_channel_config() is True
-
-    configs = window.channel_config_store.list()
-    assert [config.name for config in configs] == ["动力", "振动"]
-    assert all(config.channel_names == ("speed",) for config in configs)
+    _use_save_dialog(monkeypatch, ("动力", True), ("振动", True))
+    c = window._view_templates
+    assert c.save() and c.save()
+    templates = c.store.list()
+    assert [t.name for t in templates] == ["动力", "振动"]
+    assert all([row.name for row in t.channels] == ["speed"] for t in templates)
     assert _checked_pairs(window) == [(fid, "speed")]
+    assert window.view_manager.get(0).template_link["id"] == templates[-1].id
 
 
-def test_save_current_config_captures_display_only_channel_unit_hint(
-    qtbot, qapp, loaded_csv, monkeypatch
-):
+def test_save_captures_display_only_channel_unit_hint(qtbot, qapp, loaded_csv, monkeypatch):
     window = _loaded_window(qtbot, qapp, loaded_csv)
     fid = _fid(window)
     window.files[fid].channel_units["speed"] = "km/h"
     window.navigator.set_checked_channels([(fid, "speed")])
-    monkeypatch.setattr(window, "_prompt_channel_config_name", lambda *_args: ("速度", True))
+    _use_save_dialog(monkeypatch, ("速度", True))
+    assert window._view_templates.save()
+    assert window._view_templates.store.list()[0].channels[0].unit == "km/h"
 
-    assert window._save_current_channel_config() is True
-    assert window.channel_config_store.list()[0].unit_hint("speed") == "km/h"
 
-
-def test_save_existing_name_requires_confirmation_before_overwrite(
-    qtbot, qapp, loaded_csv, monkeypatch
-):
+def test_inline_overwrite_cancel_then_confirm_preserves_id(qtbot, qapp, loaded_csv, monkeypatch):
     window = _loaded_window(qtbot, qapp, loaded_csv)
-    fid = _fid(window)
-    existing = window.channel_config_store.create("动力", ["torque"])
-    window.navigator.set_checked_channels([(fid, "speed")])
-    monkeypatch.setattr(
-        window,
-        "_prompt_channel_config_name",
-        lambda *_args: (" 动力 ", True),
-    )
-    monkeypatch.setattr(
-        window, "_confirm_channel_config_overwrite", lambda *_args: False
-    )
-
-    assert window._save_current_channel_config() is False
-    assert window.channel_config_store.get(existing.config_id).channel_names == (
-        "torque",
-    )
-
-    monkeypatch.setattr(
-        window, "_confirm_channel_config_overwrite", lambda *_args: True
-    )
-    assert window._save_current_channel_config() is True
-    assert window.channel_config_store.get(existing.config_id).channel_names == (
-        "speed",
-    )
+    existing = _template(window, "动力", ["torque"])
+    c = window._view_templates
+    window.navigator.set_checked_channels([(_fid(window), "speed")])
+    _use_save_dialog(monkeypatch, (" 动力 ", False), (" 动力 ", True))
+    assert not c.save()
+    assert c.store.get(existing.id).channels[0].name == "torque"
+    assert c.save()
+    assert c.store.get(existing.id).channels[0].name == "speed"
 
 
-def test_apply_config_completely_replaces_focused_selection(
+def test_apply_template_completely_replaces_focused_selection(
     qtbot, qapp, loaded_csv
 ):
     window = _loaded_window(qtbot, qapp, loaded_csv)
@@ -583,10 +575,9 @@ def test_apply_config_completely_replaces_focused_selection(
     wait_for_imports(window)
     f0, f1 = list(window.files)
     window.navigator.set_checked_channels([(f0, "torque")])
-    config = window.channel_config_store.create("转速", ["speed"])
-    window._reload_channel_config_bar(config.config_id)
+    config = _template(window, "转速", ["speed"])
 
-    assert window._apply_selected_channel_config(config.config_id) is True
+    assert window._view_templates.apply(config.id) is True
 
     assert _checked_pairs(window) == [(f0, "speed"), (f1, "speed")]
     assert window.view_manager.get(0).checked == [
@@ -605,9 +596,9 @@ def test_apply_preserves_only_hidden_channels_that_remain_selected(
     window.navigator.set_checked_channels([(f0, "speed"), (f0, "torque")])
     window.navigator.set_hidden_channels([(f0, "speed"), (f0, "torque")])
     window._capture_focused_view()
-    config = window.channel_config_store.create("转速", ["speed"])
+    config = _template(window, "转速", ["speed"])
 
-    window._apply_selected_channel_config(config.config_id)
+    window._view_templates.apply(config.id)
 
     assert window.view_manager.get(0).hidden_channels == [(f0, "speed")]
     assert window.navigator.get_hidden_channels() == [(f0, "speed")]
@@ -623,7 +614,7 @@ def test_zero_match_preserves_state_and_emits_nothing(
     window.navigator.set_hidden_channels([(fid, "speed")])
     window._overlay_primary = (fid, "speed")
     window._capture_focused_view()
-    config = window.channel_config_store.create("缺失", ["NotThere"])
+    config = _template(window, "缺失", ["NotThere"])
     before = window.view_manager.get(0).to_dict()
     replots = []
     monkeypatch.setattr(
@@ -633,17 +624,17 @@ def test_zero_match_preserves_state_and_emits_nothing(
     )
 
     with qtbot.assertNotEmitted(window.navigator.channels_changed):
-        assert window._apply_selected_channel_config(config.config_id) is False
+        assert window._view_templates.apply(config.id) is False
 
     assert window.view_manager.get(0).to_dict() == before
     assert replots == []
 
 
-def test_apply_emits_one_change_and_replots_once(
+def test_apply_projects_without_readback_and_replots_once(
     qtbot, qapp, loaded_csv, monkeypatch
 ):
     window = _loaded_window(qtbot, qapp, loaded_csv)
-    config = window.channel_config_store.create("转速", ["speed"])
+    config = _template(window, "转速", ["speed"])
     replots = []
     monkeypatch.setattr(
         window,
@@ -651,8 +642,9 @@ def test_apply_emits_one_change_and_replots_once(
         lambda *args, **kwargs: replots.append(args),
     )
 
-    with qtbot.waitSignal(window.navigator.channels_changed, timeout=200):
-        assert window._apply_selected_channel_config(config.config_id) is True
+    # Emitting would capture the outgoing controls over the template.
+    with qtbot.assertNotEmitted(window.navigator.channels_changed):
+        assert window._view_templates.apply(config.id) is True
 
     assert len(replots) == 1
 
@@ -665,7 +657,7 @@ def test_apply_risk_cancel_preserves_state_and_emits_nothing(
     window.navigator.set_checked_channels([(fid, "torque")])
     window._capture_focused_view()
     before = window.view_manager.get(0).to_dict()
-    config = window.channel_config_store.create("转速", ["speed"])
+    config = _template(window, "转速", ["speed"])
     danger = PlotRisk(
         level=PlotRiskLevel.DANGER,
         channel_count=9,
@@ -676,44 +668,39 @@ def test_apply_risk_cancel_preserves_state_and_emits_nothing(
         reasons=("too large",),
     )
     monkeypatch.setattr(
-        window, "_estimate_current_time_overlay_risk", lambda *_args: danger
+        window, "_estimate_current_time_overlay_risk", lambda *_args, **_kwargs: danger
     )
     monkeypatch.setattr(window, "_confirm_overlay_risk", lambda *_args: False)
 
     with qtbot.assertNotEmitted(window.navigator.channels_changed):
-        assert window._apply_selected_channel_config(config.config_id) is False
+        assert window._view_templates.apply(config.id) is False
 
     assert window.view_manager.get(0).to_dict() == before
 
 
-def test_manager_drafts_do_not_mutate_store_until_one_save(
-    qtbot, qapp, monkeypatch
-):
-    from mf4_analyzer.ui.widgets.channel_config_manager import ChannelConfigManagerDialog
+def test_manager_drafts_do_not_mutate_store_until_one_save(qtbot, qapp, monkeypatch):
+    from dataclasses import replace
+    from mf4_analyzer.ui.widgets.view_template_manager import ViewTemplateManagerDialog
 
     window = _window(qtbot, qapp)
-    config = window.channel_config_store.create("动力", ["speed"])
-    window._reload_channel_config_bar(config.config_id)
-    dialog = ChannelConfigManagerDialog(
-        window.channel_config_store.list(), selected_id=config.config_id, parent=window
-    )
-    # The dialog is owned by ``window``. Registering both with qtbot makes
-    # teardown delete the child twice after the parent closes.
-
-    assert dialog._rename_active_to("动力分析") is True
-    dialog._remove_channels(("speed",))
-
-    assert window.channel_config_store.get(config.config_id).name == "动力"
-    assert window.channel_config_store.get(config.config_id).channel_names == ("speed",)
-
+    template = _template(window, "动力", ["speed"])
+    c = window._view_templates
     replots = []
-    monkeypatch.setattr(window, "_replot_canvas_for_view", lambda *args: replots.append(args))
-    assert window._save_channel_config_drafts(dialog, dialog.drafts) is False
-    assert replots == []
+    monkeypatch.setattr(window, "_replot_canvas_for_view", lambda *a, **k: replots.append(a))
+    original = window.view_manager.get(0).to_dict()
 
-    dialog._run_undo()
-    assert window._save_channel_config_drafts(dialog, dialog.drafts) is True
-    assert window.channel_config_store.get(config.config_id).name == "动力分析"
+    def edit(dialog):
+        changed = replace(template, name="动力分析")
+        dialog.save_requested.emit([replace(changed, channels=())], None)
+        assert c.store.get(template.id).name == "动力"
+        assert not dialog.result()
+        dialog.save_requested.emit([changed], None)
+        return dialog.result()
+
+    monkeypatch.setattr(ViewTemplateManagerDialog, "exec_", edit)
+    c.manage()
+    assert c.store.get(template.id).name == "动力分析"
+    assert window.view_manager.get(0).to_dict() == original
     assert replots == []
 
 

@@ -119,10 +119,10 @@ def test_prefixed_live_names_do_not_keep_retired_prefixes_alive():
     literals = collect_production_string_literals()
     assert "chartHintBar" in names and "chartHintBar" in literals
     assert "chartHint" not in names and "chartHint" not in literals
-    assert "channelConfigManagerHtml" in names
-    assert "channelConfigManagerHtml" in literals
-    assert "channelConfigManager" not in names
-    assert "channelConfigManager" not in literals
+    assert "viewTemplateManagerHtml" in names
+    assert "viewTemplateManagerHtml" in literals
+    assert "viewTemplateManager" not in names
+    assert "viewTemplateManager" not in literals
 
 
 def test_retired_channel_delete_list_is_gone():
@@ -185,14 +185,14 @@ def test_extract_does_not_swallow_prefixes():
     text = (
         "QLabel#chartHintBar { color: blue; }\n"
         "QLabel#chartHint { color: red; }\n"
-        "QDialog#channelConfigManagerHtml { }\n"
-        "QDialog#channelConfigManager { }\n"
+        "QDialog#viewTemplateManagerHtml { }\n"
+        "QDialog#viewTemplateManager { }\n"
     )
     assert extract_qss_object_names(text) == {
         "chartHintBar",
         "chartHint",
-        "channelConfigManagerHtml",
-        "channelConfigManager",
+        "viewTemplateManagerHtml",
+        "viewTemplateManager",
     }
 
 

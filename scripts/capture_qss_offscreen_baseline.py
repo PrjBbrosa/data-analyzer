@@ -26,7 +26,7 @@ from pathlib import Path
 REPO = Path(__file__).resolve().parent.parent
 DEFAULT_OUTPUT = Path("/tmp/qss-consolidation-baseline")
 WINDOW_SIZE = (1440, 900)
-CHANNEL_CONFIG_SIZE = (1180, 680)
+VIEW_TEMPLATE_SIZE = (1180, 680)
 BATCH_SHEET_SIZE = (1280, 800)
 MODES = ("time", "fft", "fft_time", "order", "frf")
 
@@ -251,45 +251,15 @@ def _capture(widget, output_dir: Path, name: str, app) -> dict:
     return record
 
 
-def _channel_config_dialog():
-    from mf4_analyzer.ui.channel_config import (
-        ChannelConfigPreview,
-        ChannelSelectionConfig,
-    )
-    from mf4_analyzer.ui.widgets.channel_config_manager import (
-        ChannelConfigManagerDialog,
-    )
+def _view_template_dialog():
+    from mf4_analyzer.ui.view_template import CHANNELS_ONLY, TemplateChannel, ViewTemplate
+    from mf4_analyzer.ui.widgets.view_template_manager import ViewTemplateManagerDialog
 
-    configs = [
-        ChannelSelectionConfig.create(
-            "drive",
-            "动力分析",
-            ("EPS_CRC", "Missing", "Torque"),
-            now="2026-08-15T00:00:00+00:00",
-            channel_unit_hints={"Torque": "Nm"},
-        ),
-        ChannelSelectionConfig.create(
-            "thermal",
-            "温度",
-            ("Temp",),
-            now="2026-08-15T00:00:00+00:00",
-        ),
-    ]
-    preview = ChannelConfigPreview(
-        target_file_count=3,
-        available_names=frozenset({"EPS_CRC", "Torque"}),
-        unit_hints=(("EPS_CRC", ""), ("Torque", "Nm")),
-        inconsistent_unit_names=frozenset({"Torque"}),
+    config = ViewTemplate(
+        "drive", "动力分析", (TemplateChannel("Torque", "Nm"), TemplateChannel("MotorSpeed")),
+        CHANNELS_ONLY, updated_at="2026-12-12T10:00:00+00:00",
     )
-    dialog = ChannelConfigManagerDialog(
-        configs,
-        selected_id="drive",
-        preview=preview,
-        checked_channel_hints={"EPS_CRC": "", "Torque": "Nm"},
-        id_factory=iter(("new-1", "new-2", "new-3")).__next__,
-        open_file=lambda: "",
-        save_file=lambda _path: "",
-    )
+    dialog = ViewTemplateManagerDialog([config], selected_id="drive")
     dialog._confirm_discard_changes = lambda: True
     return dialog
 
@@ -436,13 +406,13 @@ def main() -> int:
         _pump(app, 4)
         shots.append(_capture(window, output_dir, f"main-{mode.replace('_', '-')}", app))
 
-    config_dialog = _channel_config_dialog()
-    config_dialog.resize(*CHANNEL_CONFIG_SIZE)
-    config_dialog.setFixedSize(QSize(*CHANNEL_CONFIG_SIZE))
+    config_dialog = _view_template_dialog()
+    config_dialog.resize(*VIEW_TEMPLATE_SIZE)
+    config_dialog.setFixedSize(QSize(*VIEW_TEMPLATE_SIZE))
     config_dialog.show()
     _pump(app, 8)
     shots.append(
-        _capture(config_dialog, output_dir, "dialog-channel-config-html", app)
+        _capture(config_dialog, output_dir, "dialog-view-template", app)
     )
     config_dialog.close()
     _pump(app, 4)

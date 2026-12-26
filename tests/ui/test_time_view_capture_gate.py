@@ -29,7 +29,6 @@ _SCOPE = ("_channel_scope_mixin.py", "ChannelScopeMixin")
 _PROJECT = ("_project_io_mixin.py", "ProjectIOMixin")
 # Shrink only, like the write sites above.
 _ENTRY_CALLERS = Counter({
-    (*_SCOPE, "_apply_selected_channel_config", "_capture_focused_view"): 1,
     (*_SCOPE, "_detach_files_from_focused_view", "_capture_focused_view"): 1,
     (*_PROJECT, "_snapshot_focused_view_readonly", "_capture_time_view"): 1,
     (*_PROJECT, "save_project", "_capture_focused_view"): 1,

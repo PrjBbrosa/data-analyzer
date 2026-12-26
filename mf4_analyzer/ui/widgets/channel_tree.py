@@ -64,7 +64,7 @@ from ..channel_drag import (
     decode_channel_drag,
     encode_channel_drag,
 )
-from .channel_config_bar import ChannelConfigBar
+from .view_template_bar import ViewTemplateBar
 # ``MultiFileChannelWidget`` resolves these through *this* module's globals, so
 # a dev script that swaps the swatch renderer must rebind them here.
 from ._swatches import _fmt_rate, _swatch_icon
@@ -1196,7 +1196,7 @@ class MultiFileChannelWidget(QWidget):
         self._empty_section_label = "时域"
         self._empty_view_name = "View 1"
         layout.addWidget(self._tree_stack_host)
-        self.config_bar = ChannelConfigBar(self)
+        self.config_bar = ViewTemplateBar(self)
         layout.addWidget(self.config_bar)
         self._ensure_uncroppable_control_mins()
         self._file_items = {}   # fid -> QTreeWidgetItem (flat mode: top-level; nested mode: raster node)
@@ -2258,10 +2258,7 @@ class MultiFileChannelWidget(QWidget):
         self._sync_projection_chrome()
 
     def _update_config_context(self):
-        self.config_bar.set_context(
-            has_checked=bool(self.get_checked_channels()),
-            has_attached=bool(self._attached_file_ids),
-        )
+        self.config_bar.set_can_save(bool(self.get_checked_channels()))
 
     def _is_item_attached(self, item):
         data = item.data(0, Qt.UserRole)
@@ -2573,7 +2570,7 @@ class MultiFileChannelWidget(QWidget):
         """Present the channel tree for the active mode context.
 
         Roles:
-        - ``time``: checkbox + eye + detach; channel-config apply row shown
+        - ``time``: checkbox + eye + detach; View template row shown
         - ``fft_sources``: checkbox = focused FFT pane sources; no eye; detach ok
         - ``heatmap_sources``: checkbox = pending heatmap targets; no eye; detach ok
         - ``analysis_candidates``: checkboxes non-editable; no eye; detach ok

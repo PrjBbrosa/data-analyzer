@@ -1242,6 +1242,14 @@ _HINTS = (
         priority=30,
     ),
     Hint(
+        id="time.view_template",
+        text="左下角管理 View 模板，勾选可补录设置",
+        surface="context",
+        tier="A",
+        modes=frozenset({"time"}),
+        priority=29,
+    ),
+    Hint(
         id="chart_options.empty_title",
         text="清空图表标题会收回占位行",
         surface="discovery",

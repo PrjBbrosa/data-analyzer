@@ -97,6 +97,10 @@ class ImportRequest:
     # Ordinary files are released as each one settles. None denotes a
     # shared DBC decision that belongs to the entire ordered batch.
     open_keys: dict = field(default_factory=dict)
+    # A template may create several Views, but a single import owns at most
+    # one navigation. A later file must not steal focus from the user.
+    template_view_created: bool = False
+    template_fallbacks: list[str] = field(default_factory=list)
 
 
 class _Supervisor(QThread):

@@ -795,7 +795,7 @@ def test_feature_themes_select_their_own_consumers(monkeypatch):
     expected = {
         "batch": {"test_batch_method_buttons", "test_batch_header_render", "test_batch_compact_contract"},
         "dialogs": {"test_dbc_choice_dialog", "test_channel_editor_expression", "test_file_navigator"},
-        "view_chrome": {"test_view_tabbar", "test_recent_open_popup", "test_chart_stack", "test_channel_config_manager"},
+        "view_chrome": {"test_view_tabbar", "test_recent_open_popup", "test_chart_stack", "test_view_template_manager"},
         "import_feedback": {"test_file_navigator", "test_import_notice"},
     }
     for theme, owners in expected.items():

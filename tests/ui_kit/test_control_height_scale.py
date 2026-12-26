@@ -75,7 +75,7 @@ def test_search_role_has_base_height_without_a_text_control_maximum(production_s
     qss = load_style_qss()
     for selector in (
         'QLineEdit[role="search"]',
-        "QDialog#channelConfigManagerHtml QPushButton,",
+        "QDialog#viewTemplateManagerHtml QPushButton,",
     ):
         start = qss.index(selector)
         end = qss.index("\n}", start)

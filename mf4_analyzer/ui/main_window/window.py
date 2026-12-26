@@ -336,6 +336,8 @@ class MainWindow(
         self._wwt_import = WwtImportCoordinator(self)
         from .import_coordinator import ImportCoordinator
         self._imports = ImportCoordinator(self)
+        from .view_template_coordinator import ViewTemplateCoordinator
+        self._view_templates = ViewTemplateCoordinator(self)
         self._imports.drained.connect(self._resume_close_after_imports)
         from .command_coordinator import CommandCoordinator
         self._command_coordinator = CommandCoordinator(self)
@@ -1492,18 +1494,6 @@ class MainWindow(
         self.navigator.follow_prefs_changed.connect(
             self._on_follow_prefs_changed
         )
-        self.navigator.channel_config_save_requested.connect(
-            self._save_current_channel_config
-        )
-        self.navigator.channel_config_apply_requested.connect(
-            self._apply_selected_channel_config
-        )
-        self.navigator.channel_config_manage_requested.connect(
-            self._manage_channel_config
-        )
-        self.navigator.channel_config_selection_changed.connect(
-            self._on_channel_config_selection_changed
-        )
         self.channel_list.set_waveform_locator(self._locate_waveform)
         self.navigator.primary_channel_requested.connect(
             self._on_primary_channel_requested
@@ -2557,6 +2547,7 @@ class MainWindow(
         if state is None:
             return
         state.plot_mode = mode
+        self._view_templates.schedule_refresh()
         self._hint_focused_pane("分叠")
         self._replot_canvas_for_view(idx, canvas)
 
@@ -3766,6 +3757,29 @@ class MainWindow(
             self, spec, canvas, sync_inspector=False,
         )
 
+    def _invalidate_time_xaxis(self, canvas):
+        # Cache invalidation site 5: the t-array bound to every plotted
+        # channel just changed (time-axis ↔ custom-channel x-axis), so
+        # every (data_id, channel, xlim, pixel_width) entry is now stale.
+        # Monotonicity cache is also re-keyed by the new fid/ch pair, so
+        # wipe it to be safe.
+        invalidate_envelope = getattr(canvas, 'invalidate_envelope_cache', None)
+        if callable(invalidate_envelope):
+            invalidate_envelope("custom-x changed")
+        invalidate_mono = getattr(canvas, 'invalidate_monotonicity_cache', None)
+        if callable(invalidate_mono):
+            invalidate_mono()
+        # Custom X can affect every plotted file, so keep this as a whole
+        # FFT-vs-Time-section invalidation rather than a per-fid eviction.
+        # FFT and Order do not consume this display control, so their caches
+        # remain valid and must not be needlessly evicted.
+        caches = getattr(self, 'analysis_caches', None)
+        if isinstance(caches, dict) and 'fft_time' in caches:
+            caches['fft_time'].clear()
+        clearer = getattr(self, '_clear_analysis_section_pins', None)
+        if callable(clearer):
+            clearer('fft_time')
+
     def apply_time_xaxis_spec(self, spec, canvas=None, *, sync_inspector=True):
         """Apply one custom-X spec to ``canvas`` (Inspector and drop share this)."""
         canvas = canvas or self.chart_stack.focused_canvas()
@@ -3802,29 +3816,8 @@ class MainWindow(
             current_spec.channel,
         )
 
-        # Cache invalidation site 5: the t-array bound to every plotted
-        # channel just changed (time-axis ↔ custom-channel x-axis), so
-        # every (data_id, channel, xlim, pixel_width) entry is now stale.
-        # Monotonicity cache is also re-keyed by the new fid/ch pair, so
-        # wipe it to be safe.
         if x_source_changed:
-            invalidate_envelope = getattr(canvas, 'invalidate_envelope_cache', None)
-            if callable(invalidate_envelope):
-                invalidate_envelope("custom-x changed")
-            invalidate_mono = getattr(canvas, 'invalidate_monotonicity_cache', None)
-            if callable(invalidate_mono):
-                invalidate_mono()
-        # Custom X can affect every plotted file, so keep this as a whole
-        # FFT-vs-Time-section invalidation rather than a per-fid eviction.
-        # FFT and Order do not consume this display control, so their caches
-        # remain valid and must not be needlessly evicted.
-        if x_source_changed:
-            caches = getattr(self, 'analysis_caches', None)
-            if isinstance(caches, dict) and 'fft_time' in caches:
-                caches['fft_time'].clear()
-            clearer = getattr(self, '_clear_analysis_section_pins', None)
-            if callable(clearer):
-                clearer('fft_time')
+            MainWindow._invalidate_time_xaxis(self, canvas)
         views = getattr(getattr(self, 'view_manager', None), 'views', ())
         if idx is not None and 0 <= idx < len(views):
             if self._time_render_busy():
@@ -3835,6 +3828,7 @@ class MainWindow(
             state = self._capture_time_view(canvas)
             if state is None:
                 return
+            self._view_templates.schedule_refresh()
             if x_source_changed:
                 # A different X source changes coordinate semantics, so a
                 # saved time/custom-channel window is not meaningful. Keep
@@ -3960,9 +3954,6 @@ class MainWindow(
         if not existed:
             state.checked.append(key)
         self._project_view_controls(idx)
-        refresh = getattr(self, "_refresh_channel_config_context", None)
-        if callable(refresh):
-            refresh()
         if existed:
             self.toast("通道已在当前 View 中", "info")
         self._replot_canvas_for_view(idx, canvas, preserve_xlim=True)
@@ -4369,7 +4360,7 @@ class MainWindow(
             self._note_user_project_mutation()
         if self.files and self.chart_stack.current_mode() == "time":
             self._replot_canvas_for_view(idx, focused)
-        self._refresh_channel_config_context()
+        self._view_templates.schedule_refresh()
 
     def _on_time_channel_visibility_changed(self, fid, channel, visible):
         """Persist and redraw an eye toggle on the focused TimeDomain View."""
@@ -4530,9 +4521,14 @@ class MainWindow(
             self.plot_time()
 
     def _estimate_current_time_overlay_risk(
-        self, mode: str, checked, *, time_filter=None,
+        self, mode: str, checked, *, time_filter=None, range_filter=None,
     ) -> PlotRisk:
-        if self.inspector.top.range_enabled():
+        if range_filter is not None:
+            time_range = (
+                (range_filter["start"], range_filter["end"])
+                if range_filter.get("enabled") else None
+            )
+        elif self.inspector.top.range_enabled():
             time_range = self.inspector.top.range_values()
         else:
             time_range = None
@@ -4757,6 +4753,7 @@ class MainWindow(
         if (
             risk.level is PlotRiskLevel.DANGER
             and is_primary
+            and not self._view_templates.render_approved(owner)
             and not self._confirm_overlay_risk(risk)
         ):
             self._restore_previous_time_plot_mode(prev_mode, canvas)
@@ -5398,6 +5395,7 @@ class MainWindow(
             added = len(new_channels)
             removed_count = len(removed_channels)
         self._remove_channels_from_all_time_views(fid, removed_channels)
+        self._view_templates.schedule_refresh()
         self._remove_channels_from_all_analysis_views(fid, removed_channels)
         nav_blocked = self.navigator.blockSignals(True)
         list_blocked = self.channel_list.blockSignals(True)
@@ -6336,6 +6334,7 @@ class MainWindow(
                 return
         if holder is not None:
             holder.close_teardown_started = True
+        self._view_templates.clear()
 
         stack = getattr(self, "chart_stack", None)
         if stack is not None:

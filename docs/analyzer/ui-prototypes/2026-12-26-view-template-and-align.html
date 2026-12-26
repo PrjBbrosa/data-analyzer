@@ -1,0 +1,437 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TraceLab · 模板状态与两点对齐</title>
+<style>
+:root{
+  --bg:#f3f5f8;--panel:#fff;--ink:#111827;--sub:#5b6878;--faint:#8b98a9;--edge:#dbe2eb;--line:#e6ebf2;
+  --field:#f3f6fa;--fedge:#d5dde8;--track:#eef1f6;--grid:#e9edf2;--axis:#66758a;
+  --warn:#a14a08;--warnbg:#fff5e2;--ok:#0f7a5f;--shadow:0 10px 30px rgba(20,35,60,.18);
+  --acc:#416f62;--accink:#fff;--f0:#2563eb;--f1:#d97706;--f2:#0f8a6c;--f3:#7c3aed;
+  font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+:root[data-theme=dark]{
+  --bg:#26272a;--panel:#2d2e32;--ink:#edebe7;--sub:#b1b0ac;--faint:#8b8b88;--edge:#44464b;--line:#3b3d41;
+  --field:#36383c;--fedge:#505258;--track:#232427;--grid:#383a3f;--axis:#a5a4a0;
+  --warn:#d6ab66;--warnbg:#3a352b;--ok:#8cc7ad;--shadow:0 10px 30px rgba(0,0,0,.5);
+  --acc:#94b7a7;--accink:#1d2421;--f0:#8fb3e9;--f1:#e0a45e;--f2:#7cc7a8;--f3:#b9a0ea;color-scheme:dark}
+:root{--wash:color-mix(in srgb,var(--acc) 13%,var(--panel));--aline:color-mix(in srgb,var(--acc) 48%,var(--panel))}
+*{box-sizing:border-box}
+body{margin:0}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;white-space:nowrap}
+button:disabled{cursor:default;opacity:.45}
+:focus{outline:none}:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+[hidden]{display:none!important}
+
+/* 页头：不属于软件 */
+.top{display:flex;gap:10px 16px;align-items:center;flex-wrap:wrap;padding:11px 16px}
+.top h1{font-size:15px;margin:0;font-weight:600}
+.steps{display:flex;gap:6px;flex-wrap:wrap}
+.steps button{border:1px solid var(--fedge);background:var(--panel);border-radius:7px;padding:5px 11px}
+.steps button:hover{border-color:var(--acc)}
+.opts{margin-left:auto;display:flex;gap:12px;align-items:center;color:var(--sub);font-size:12px}
+.seg{display:inline-flex;background:var(--track);border-radius:7px;padding:2px}
+.seg button{padding:3px 10px;border-radius:5px;color:var(--sub)}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--acc);font-weight:600;box-shadow:0 0 0 1px var(--aline)}
+.foot{padding:9px 16px 20px;color:var(--sub);font-size:12px}
+
+/* 软件窗口 */
+.frame{margin:0 16px;overflow-x:auto}
+.app{min-width:1120px;height:min(790px,calc(100vh - 104px));min-height:600px;display:grid;
+  grid-template:46px minmax(0,1fr)/272px minmax(0,1fr) 236px;background:var(--bg);border:1px solid var(--edge);border-radius:11px;overflow:hidden;position:relative}
+.bar{grid-column:1/-1;background:var(--panel);border-bottom:1px solid var(--edge);display:flex;align-items:center;gap:8px;padding:0 12px}
+.btn{border:1px solid var(--fedge);border-radius:7px;padding:4px 11px;background:var(--panel);height:29px}
+.btn:hover:not(:disabled){border-color:var(--acc)}
+.btn.pri{background:var(--acc);color:var(--accink);border-color:var(--acc);font-weight:600}
+.btn.soft{background:var(--wash);border-color:var(--aline);color:var(--acc);font-weight:600}
+.modes{display:flex;gap:2px;margin:0 auto;color:var(--sub)}
+.modes span{padding:5px 14px;border-radius:7px}.modes .on{background:var(--wash);color:var(--acc);font-weight:600}
+.left,.right{background:var(--panel);min-height:0;display:flex;flex-direction:column}
+.left{border-right:1px solid var(--edge)}.right{border-left:1px solid var(--edge);padding:12px;gap:14px;overflow:auto}
+.sec{display:flex;align-items:center;justify-content:space-between;font-weight:600;padding:10px 12px 6px}
+.sec small{font-weight:400;color:var(--sub)}
+.files{padding:0 10px 8px;display:grid;gap:6px;max-height:230px;overflow:auto}
+.file{border:1px solid var(--line);border-radius:8px;padding:6px 9px;display:grid;grid-template-columns:1fr auto;align-items:center;gap:0 8px}
+.file.in{border-color:var(--aline);background:var(--wash)}
+.file.new{animation:fl 1.4s}
+@keyframes fl{0%,40%{box-shadow:0 0 0 2px var(--acc)}100%{box-shadow:none}}
+.file b{font-weight:600}.file small{color:var(--sub);grid-column:1}
+.file button{grid-column:2;grid-row:1/3;width:24px;height:24px;border-radius:6px;color:var(--sub);font-size:16px}
+.file button:hover{background:var(--track)}
+.tree{flex:1;overflow:auto;border-top:1px solid var(--line);padding:2px 10px 10px;min-height:0}
+.tree h4{margin:9px 0 3px;font-size:12px;font-weight:600;display:flex;gap:6px;align-items:center}
+.dot{width:9px;height:9px;border-radius:5px;flex:none;display:inline-block}
+.tree label{display:flex;gap:7px;align-items:center;padding:3px 4px 3px 14px;border-radius:5px}
+.tree label:hover{background:var(--track)}
+input[type=checkbox],input[type=radio]{accent-color:var(--acc);margin:0;width:14px;height:14px;flex:none}
+.oldbar{border-top:1px solid var(--line);padding:8px 10px;display:flex;gap:6px}
+.oldbar .tplbtn{flex:1;min-width:0}
+
+.mid{display:grid;grid-template-rows:42px minmax(0,1fr) 42px;min-width:0;min-height:0;background:var(--panel)}
+.tools{display:flex;align-items:center;gap:5px;padding:0 10px;border-bottom:1px solid var(--line)}
+.ico{width:29px;height:29px;border-radius:6px;display:grid;place-items:center;color:var(--sub)}
+.tools .sp{flex:1}
+.stage{position:relative;min-height:0;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+canvas.al{cursor:ew-resize;touch-action:none}
+.vbar{display:flex;align-items:center;gap:6px;padding:0 10px;border-top:1px solid var(--line);min-width:0}
+.tplbtn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--fedge);border-radius:7px;height:29px;padding:0 9px;background:var(--panel);max-width:230px}
+.tplbtn:hover,.tplbtn[aria-expanded=true]{border-color:var(--acc)}
+.tplbtn span{overflow:hidden;text-overflow:ellipsis;flex:1;text-align:left}
+.tplbtn i{font-style:normal;font-size:11px;color:var(--warn);background:var(--warnbg);border-radius:4px;padding:0 5px}
+.tplbtn svg{flex:none}
+.vtabs{display:flex;gap:4px;overflow-x:auto;min-width:0;scrollbar-width:none}
+.vtabs button{padding:0 11px;height:29px;border-radius:7px;color:var(--sub);border:1px solid transparent;flex:none}
+.vtabs button:hover{background:var(--track)}
+.vtabs button[aria-selected=true]{background:var(--wash);border-color:var(--aline);color:var(--ink);font-weight:600}
+.plus{width:28px;height:28px;border-radius:7px;color:var(--sub);font-size:17px;flex:none}.plus:hover{background:var(--track)}
+.uv{margin-left:auto;color:var(--sub);flex:none}
+
+.right h3{font-size:13px;margin:0 0 7px;font-weight:600;display:flex;justify-content:space-between;align-items:center}
+.row{display:flex;align-items:center;gap:8px;min-height:29px;margin-bottom:5px}.row>label{flex:0 0 40px;color:var(--sub)}
+.fi{background:var(--field);border:1px solid var(--fedge);border-radius:6px;height:28px;padding:0 7px;min-width:0;width:100%}
+.right .seg{width:100%}.right .seg button{flex:1;padding:3px 4px}
+.sw{width:34px;height:19px;border-radius:10px;background:var(--fedge);position:relative;flex:none}
+.sw::after{content:"";position:absolute;left:2px;top:2px;width:15px;height:15px;border-radius:8px;background:#fff;transition:left .12s}
+.sw[aria-checked=true]{background:var(--acc)}.sw[aria-checked=true]::after{left:17px}
+
+.oldbar .tplbtn{flex:1;min-width:0;max-width:none}
+.st{flex:none;height:29px;border-radius:7px;padding:0 9px;border:1px solid var(--fedge)}
+.st.same{border-color:transparent;color:var(--ok);padding:0 5px;display:inline-flex;align-items:center}
+.st.diff{background:var(--wash);border-color:var(--aline);color:var(--acc);font-weight:600}
+.st.miss{background:var(--warnbg);border-color:color-mix(in srgb,var(--warn) 40%,var(--panel));color:var(--warn);font-weight:600}
+.file{outline-offset:-1px}.file .sh{color:var(--warn);font-size:12px;margin-left:7px;font-weight:400}
+.file.mv{box-shadow:0 0 0 2px var(--acc)}
+canvas.al{cursor:crosshair}
+/* 浮层 */
+.pop{position:absolute;z-index:20;background:var(--panel);border:1px solid var(--edge);border-radius:10px;box-shadow:var(--shadow);width:344px;padding:7px}
+.pop.sm{width:216px;padding:5px}
+.pop .cap{padding:4px 9px 6px;font-weight:600}.pop .cap small{display:block;font-weight:400;color:var(--sub)}
+.pop .q{margin:0 2px 5px;width:calc(100% - 4px)}
+.pop .list{max-height:236px;overflow:auto}
+.trow{display:grid;grid-template-columns:1fr auto;width:100%;text-align:left;padding:6px 9px;border-radius:7px;gap:0 10px;white-space:normal}
+.trow:hover,.trow:focus-visible{background:var(--track)}.trow.cur{background:var(--wash)}
+.trow b{font-weight:600}.trow small{color:var(--sub);grid-column:1}
+.trow em{font-style:normal;font-size:12px;color:var(--warn);grid-row:1/3;grid-column:2;align-self:center}
+.tag{font-size:11px;font-weight:400;color:var(--acc);background:var(--wash);border-radius:4px;padding:1px 5px;margin-left:6px;white-space:nowrap}
+.pop hr{border:0;border-top:1px solid var(--line);margin:6px 2px}
+.act{display:block;width:100%;text-align:left;padding:6px 9px;border-radius:7px;white-space:normal}
+.act:hover:not(:disabled),.act:focus-visible{background:var(--track)}.act small{display:block;color:var(--sub)}
+.dif{display:grid;grid-template-columns:62px 1fr 14px 1fr;gap:6px;padding:5px 9px;align-items:start;border-top:1px solid var(--line)}
+.dif span:nth-child(2){color:var(--sub)}.dif i{font-style:normal;color:var(--faint)}
+.mis{display:grid;grid-template-columns:1fr 132px;gap:8px;padding:5px 9px;align-items:center;border-top:1px solid var(--line)}
+.mis small{display:block;color:var(--sub)}
+.pend{display:flex;gap:7px;padding:8px 7px 4px}.pend .btn{flex:1;padding:4px 6px}
+.strip{background:var(--wash);border:1px solid var(--aline);border-radius:8px;padding:2px 3px 2px 12px;display:flex;gap:12px;align-items:center;white-space:nowrap}.strip .btn{height:27px}
+.strip b{color:var(--acc)}
+.toast{position:absolute;z-index:40;bottom:58px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--panel);border-radius:8px;padding:8px 14px;display:flex;gap:14px;box-shadow:var(--shadow);white-space:nowrap}
+.toast button{font-weight:600;text-decoration:underline;text-underline-offset:2px}
+.scrim{position:absolute;inset:0;z-index:30;background:rgba(15,23,35,.32);display:grid;place-items:center}
+.dlg{background:var(--panel);border-radius:12px;box-shadow:var(--shadow);width:470px;max-height:94%;overflow:auto;padding:17px 18px}
+.dlg h2{font-size:15px;margin:0 0 11px}.dlg p{color:var(--sub);margin:9px 0 0;font-size:12px}
+.dlg .end{display:flex;justify-content:flex-end;gap:8px;margin-top:15px}
+.it{display:grid;grid-template-columns:34px 72px 1fr;gap:10px;align-items:center;min-height:34px;border-bottom:1px solid var(--line)}
+.it b{font-weight:600}.it span{color:var(--sub);overflow-wrap:anywhere}.it.off b{color:var(--sub);font-weight:400}
+.fl{display:grid;grid-template-columns:14px 1fr auto;gap:9px;align-items:center;min-height:38px;border-bottom:1px solid var(--line)}
+.fl .ok{color:var(--ok)}.fl .bad{color:var(--warn);display:flex;gap:7px;align-items:center}.fl select{width:122px}
+.rad{display:flex;gap:18px;margin-top:12px}.rad label{display:flex;gap:6px;align-items:center}
+/* 管理窗口 */
+.dlg.mg{width:850px;height:min(610px,94%);padding:0;display:grid;grid-template:minmax(0,1fr) 54px/262px minmax(0,1fr);overflow:hidden}
+.ml{border-right:1px solid var(--line);display:flex;flex-direction:column;min-height:0;padding:14px 10px 10px}
+.ml h2{margin:0 6px 9px}.ml .list{flex:1;overflow:auto;margin-top:7px;display:grid;gap:2px;align-content:start}
+.ml .lf{display:flex;gap:7px;padding-top:9px}.ml .lf .btn:first-child{flex:1}
+.md{padding:14px 18px;overflow:auto;min-width:0}
+.md .hd{display:flex;gap:7px;margin-bottom:10px}.md .hd input{font-size:15px;font-weight:600;height:31px}
+.up{display:flex;align-items:center;gap:10px;background:var(--wash);border-radius:8px;padding:8px 11px;margin-bottom:8px;color:var(--sub)}.up span{flex:1}
+.md h3{font-size:13px;margin:16px 0 2px;display:flex;justify-content:space-between;align-items:center;font-weight:600}
+.cr{display:grid;grid-template-columns:minmax(0,1fr) auto 86px 24px;gap:10px;align-items:center;min-height:34px;border-bottom:1px solid var(--line)}
+.cr .alt{color:var(--sub);font-size:12px;margin-left:7px}.cr .alt button{color:var(--faint);padding:0 3px}
+.cr em{font-style:normal;color:var(--ok);font-size:12px}.cr em.bad{color:var(--warn)}
+.cr .x{color:var(--sub);font-size:15px;width:24px;height:24px;border-radius:6px}.cr .x:hover{background:var(--track)}
+.def{display:flex;gap:8px;align-items:center;margin-top:16px}
+.mf{grid-column:1/-1;border-top:1px solid var(--line);display:flex;align-items:center;gap:8px;padding:0 16px}.mf span{color:var(--sub);margin-right:auto}
+.lbl{color:var(--sub);font-size:12px}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>模板状态与两点对齐</h1>
+  <div class="steps"><span class="lbl" style="align-self:center">左下角的四种状态</span>
+    <button data-s="none">没用模板</button><button data-s="same">一致</button><button data-s="diff">改过</button><button data-s="miss">缺通道</button>
+    <span style="width:8px"></span><button data-s="mgr">管理模板</button><button data-s="open">打开新文件</button><button data-s="align">两点对齐</button></div>
+  <div class="opts"><button class="btn" id="theme">深色</button><button class="btn" id="reset">重来</button></div>
+</header>
+
+<div class="frame"><div class="app" id="app">
+  <div class="bar">
+    <button class="btn" id="open">打开</button><span class="btn" style="color:var(--faint)">保存</span><span class="btn" style="color:var(--faint)">批处理</span>
+    <div class="modes"><span class="on">时域</span><span>频谱</span><span>时频</span><span>阶次</span><span>频响</span></div>
+    <b style="font-weight:600;color:var(--sub)">TraceLab</b>
+  </div>
+  <aside class="left">
+    <div class="sec">文件 <small id="fcount"></small></div>
+    <div class="files" id="files"></div>
+    <div class="sec" style="border-top:1px solid var(--line)">通道 <small id="ccount"></small></div>
+    <div class="tree" id="tree"></div>
+    <div class="oldbar" id="tbar"></div>
+  </aside>
+  <section class="mid">
+    <div class="tools">
+      <button class="ico" id="home" title="复位视图"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M2 8l6-5 6 5M4 7v6h8V7"/></svg></button>
+      <span class="lbl">滚轮缩放时间轴</span><span class="sp"></span><div id="over"></div><span class="sp"></span>
+      <span class="seg" id="mode"><button data-m="split">分屏</button><button data-m="overlay">叠加</button></span>
+    </div>
+    <div class="stage" id="stage"><canvas id="cv"></canvas></div>
+    <div class="vbar"><div class="vtabs" id="vtabs" role="tablist"></div><button class="plus" id="plus" title="新建空白 View">＋</button><span class="uv">UltraView</span></div>
+  </section>
+  <aside class="right" id="insp"></aside>
+  <div id="layer"></div>
+</div></div>
+<div class="foot">示例数据是合成的。为了看清效果，参数改动立即生效；正式软件仍按现在的规则点「绘图」。</div>
+
+<script>
+const $=s=>document.querySelector(s),FS=250,N=5000;
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const wait=(f,ms)=>setTimeout(f,ms);
+const UNIT={'Wheel Torque':'Nm','Wheel Angle':'deg','SteerAngle':'deg','Wheel Speed':'deg/s','Motor Drive':'A'};
+
+/* ---------- 合成数据 ---------- */
+function make(seed,delay,fr,rip,angName){
+  let r=seed;const rnd=()=>(r=(r*16807)%2147483647)/2147483647-.5;
+  const T=6.4,A=72,a=new Float32Array(N),q=new Float32Array(N),v=new Float32Array(N),m=new Float32Array(N);
+  let st=0;
+  for(let i=0;i<N;i++){
+    const t=i/FS-delay,on=t>0&&t<2.5*T;
+    const ph=2*Math.PI*Math.min(Math.max(t,0),2.5*T)/T;
+    a[i]=A*Math.sin(ph);v[i]=on?A*2*Math.PI/T*Math.cos(ph):0;
+    st+=((v[i]>1?1:v[i]<-1?-1:0)-st)*.03;
+    q[i]=fr*st+.009*a[i]+rip*Math.sin(a[i]*Math.PI/18)+.09*fr*Math.sin(a[i]*Math.PI/72+1)+rnd()*.24;
+    m[i]=q[i]*3.1+rnd()*.6;
+  }
+  return {'Wheel Torque':q,[angName||'Wheel Angle']:a,'Wheel Speed':v,'Motor Drive':m};
+}
+const LIB=[
+  {id:'A',name:'样件 A',ch:make(11,1.2,1.25,.10)},
+  {id:'B',name:'样件 B',ch:make(27,2.36,1.62,.13)},
+  {id:'C',name:'样件 C',ch:make(53,.55,1.42,.24)},
+  {id:'D',name:'样件 D',ch:make(91,1.8,1.32,.12,'SteerAngle')}];
+const file=id=>LIB.find(f=>f.id===id),col=id=>`var(--f${LIB.findIndex(f=>f.id===id)})`;
+const cssv=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const fcol=id=>cssv('--f'+LIB.findIndex(f=>f.id===id));
+const memo={};
+function lp(id,name,fc){
+  const k=id+name+fc;if(memo[k])return memo[k];
+  const y=Float32Array.from(file(id).ch[name]),al=1-Math.exp(-2*Math.PI*fc/FS);
+  for(let p=0;p<2;p++){let s=y[0];for(let i=0;i<N;i++)y[i]=s+=al*(y[i]-s);s=y[N-1];for(let i=N-1;i>=0;i--)y[i]=s+=al*(y[i]-s)}
+  return memo[k]=y}
+
+/* ---------- 状态 ---------- */
+const ITEMS=[['x','横坐标'],['filter','滤波'],['mode','排布'],['yr','纵轴范围']];
+const tp=(id,name,checked,o={})=>({id,name,checked,alt:{},on:{x:!!o.x,filter:!!o.filter,mode:!!o.mode,yr:false},x:o.x||'time',filter:o.filter||{on:false,fc:50},mode:o.mode||'overlay',yr:null});
+const init=()=>({files:['A','B'],def:'t1',active:0,seq:4,
+  tpls:[tp('t1','扭矩-转角',['Wheel Torque'],{x:'Wheel Angle',filter:{on:true,fc:10},mode:'overlay'}),
+    tp('t2','四通道总览',['Wheel Torque','Wheel Angle','Wheel Speed','Motor Drive'],{x:'time',filter:{on:false,fc:50},mode:'split'}),
+    tp('t3','常用两通道',['Wheel Torque','Motor Drive'])],
+  views:[{...blank(1,'A · 扭矩-转角',['A']),checked:['Wheel Torque'],x:'Wheel Angle',filter:{on:true,fc:10},tpl:'t1'},
+    {...blank(2,'A 和 B 对比',['A','B']),checked:['Wheel Torque','Wheel Angle'],mode:'split',filter:{on:true,fc:10}}]});
+function blank(id,name,files){return {id,name,files,checked:[],alt:{},x:'time',filter:{on:false,fc:50},mode:'overlay',yr:null,off:{},tpl:null}}
+let S=init(),al=null,flash=null,back=null,geo=null;
+const V=()=>S.views[S.active],T=(id,l=S.tpls)=>l.find(t=>t.id===id),clone=o=>JSON.parse(JSON.stringify(o));
+const res=(id,n,alt)=>file(id).ch[n]?n:((alt||{})[n]||[]).find(a=>file(id).ch[a])||null;
+const needs=t=>[...new Set([...t.checked,...(t.on.x&&t.x!=='time'?[t.x]:[])])];
+const miss=(t,id)=>needs(t).filter(n=>!res(id,n,t.alt));
+const val=(o,k)=>k==='x'?(o.x==='time'?'时间':o.x):k==='filter'?(o.filter.on?`低通 ${o.filter.fc} Hz`:'不滤波'):k==='mode'?(o.mode==='split'?'分屏':'叠加'):o.yr?Object.values(o.yr).map(r=>r.map(n=>n.toFixed(1)).join(' ~ ')).join('；'):'自动';
+const brief=t=>!ITEMS.some(([k])=>t.on[k])?t.checked.length+' 个通道 · 只管通道':[t.checked.length+' 个通道',...ITEMS.filter(([k])=>t.on[k]&&(k!=='yr'||t.yr)).map(([k])=>k==='x'?'横轴 '+val(t,k):k==='yr'?'固定纵轴':val(t,k))].join(' · ');
+const put=(v,t)=>{v.checked=[...t.checked];v.alt=clone(t.alt);if(t.on.x)v.x=t.x;if(t.on.filter)v.filter=clone(t.filter);if(t.on.mode)v.mode=t.mode;if(t.on.yr)v.yr=clone(t.yr);v.zoom=null;v.tpl=t.id};
+const take=(t,v)=>{t.checked=[...v.checked];t.alt={...t.alt,...clone(v.alt)};if(t.on.x)t.x=v.x;if(t.on.filter)t.filter=clone(v.filter);if(t.on.mode)t.mode=v.mode;if(t.on.yr)t.yr=v.yr?clone(v.yr):ranges()};
+const ranges=()=>geo?Object.fromEntries(geo.rows.map(r=>[r.key,[+r.y0.toFixed(2),+r.y1.toFixed(2)]])):null;
+function diffs(v,t){const o=[],J=JSON.stringify,m=t.checked.filter(n=>!v.checked.includes(n)),p=v.checked.filter(n=>!t.checked.includes(n));
+  if(m.length||p.length)o.push(['通道',m.length?m.join('、'):'没有 '+p.join('、'),p.length?'多了 '+p.join('、'):'没勾选']);
+  for(const [k,l] of ITEMS)if(t.on[k]&&(k==='filter'?val(t,k)!==val(v,k):J(t[k])!==J(v[k])))o.push([l,val(t,k),val(v,k)]);return o}
+const lacks=(v,t)=>v.files.flatMap(f=>miss(t,f).map(n=>[f,n]));
+function status(v=V()){const t=T(v.tpl);if(!t)return {k:'none'};const l=lacks(v,t);if(l.length)return {k:'miss',t,l};const d=diffs(v,t);return d.length?{k:'diff',t,d}:{k:'same',t}}
+function newView(t,files){const v=blank(S.seq++,`${files.join('+')} · ${t.name}`,files);put(v,t);S.views.push(v);S.active=S.views.length-1;return v}
+
+/* ---------- 绘图 ---------- */
+function curves(v){const out=[];
+  for(const id of v.files)for(const n of v.checked){const rn=res(id,n,v.alt);if(!rn)continue;
+    const g=c=>v.filter.on?lp(id,c,v.filter.fc):file(id).ch[c];let x=null;
+    if(v.x!=='time'){const xn=res(id,v.x,v.alt);if(!xn)continue;x=g(xn)}out.push({id,n,y:g(rn),x})}
+  return out}
+const nice=(a,b,k)=>{const r=(b-a)/k,p=10**Math.floor(Math.log10(r)),s=[1,2,5,10].map(m=>m*p).find(m=>m>=r),o=[];for(let t=Math.ceil(a/s)*s;t<=b+1e-9;t+=s)o.push(+t.toFixed(6));return o};
+const sgn=o=>(o>0?'+':'−')+Math.abs(o).toFixed(2)+' s';
+function draw(){
+  const c=$('#cv'),W=c.clientWidth,H=c.clientHeight,d=devicePixelRatio||1;c.width=W*d;c.height=H*d;
+  const g=c.getContext('2d');g.scale(d,d);g.font='12px '+getComputedStyle(document.body).fontFamily;
+  const v=V(),cs=curves(v),L=58,R=16,B=40,top=14,ink=cssv('--axis'),grid=cssv('--grid');
+  if(!cs.length){const s=status(v);g.fillStyle=ink;g.textAlign='center';g.fillText(s.k==='miss'?`${file(s.l[0][0]).name} 没有 ${s.l[0][1]}，点左下角「缺 ${s.l.length} 个」指定用哪个通道`:v.files.length?'勾选左侧通道，或在左下角选一个模板':'当前 View 还没有文件：点文件卡片的 ＋ 加入',W/2,H/2);geo=null;return}
+  const rows=v.mode==='split'?v.checked.filter(n=>cs.some(c=>c.n===n)):[null],rh=(H-B-top)/rows.length;let x0,x1;
+  if(v.x==='time'){const os=v.files.map(f=>v.off[f]||0);x0=Math.min(0,...os);x1=N/FS+Math.max(0,...os);if(v.zoom)[x0,x1]=v.zoom}
+  else{x0=1/0;x1=-1/0;for(const c of cs)for(let i=0;i<N;i+=9){x0=Math.min(x0,c.x[i]);x1=Math.max(x1,c.x[i])}const p=(x1-x0)*.04;x0-=p;x1+=p}
+  const X=t=>L+(t-x0)/(x1-x0)*(W-L-R);geo={X,x0,x1,L,W,R,rows:[]};
+  rows.forEach((rn,ri)=>{
+    const mine=cs.filter(c=>rn===null||c.n===rn),a=top+ri*rh,b=a+rh-(ri<rows.length-1?12:0),key=rn||'*',fix=v.yr&&v.yr[key];
+    let y0=1/0,y1=-1/0;for(const c of mine)for(let i=0;i<N;i+=3){y0=Math.min(y0,c.y[i]);y1=Math.max(y1,c.y[i])}
+    const p=(y1-y0)*.12||1;y0-=p;y1+=p*1.3;if(fix)[y0,y1]=fix;const Y=u=>b-(u-y0)/(y1-y0)*(b-a);
+    g.strokeStyle=grid;g.fillStyle=ink;g.lineWidth=1;g.textAlign='right';g.textBaseline='middle';
+    for(const t of nice(y0,y1,Math.max(3,(b-a)/70))){g.beginPath();g.moveTo(L,Math.round(Y(t))+.5);g.lineTo(W-R,Math.round(Y(t))+.5);g.stroke();g.fillText(t,L-7,Y(t))}
+    g.textAlign='center';for(const t of nice(x0,x1,9)){g.beginPath();g.moveTo(Math.round(X(t))+.5,a);g.lineTo(Math.round(X(t))+.5,b);g.stroke();if(ri===rows.length-1)g.fillText(t,X(t),H-B+13)}
+    g.save();g.beginPath();g.rect(L,a,W-L-R,b-a);g.clip();g.lineJoin='round';
+    const many=rn===null&&v.checked.length>1;
+    for(const c of mine){const o=v.off[c.id]||0,hot=!al||(al.p?c.id!==al.move:c.id===al.move);g.strokeStyle=fcol(c.id);g.globalAlpha=(many?1-.55*(v.checked.indexOf(c.n)/v.checked.length):1)*(hot?1:.28);g.lineWidth=al&&hot?2:1.5;
+      const i0=c.x?0:Math.max(0,Math.floor((x0-o)*FS)-2),i1=c.x?N:Math.min(N,Math.ceil((x1-o)*FS)+2),st=i1-i0>2500?2:1;
+      g.beginPath();for(let i=i0;i<i1;i+=st){const px=X(c.x?c.x[i]:i/FS+o),py=Y(c.y[i]);i===i0?g.moveTo(px,py):g.lineTo(px,py)}g.stroke();g.globalAlpha=1}
+    g.restore();g.textAlign='left';let ly=a+13;
+    for(const c of mine){const o=v.x==='time'?v.off[c.id]||0:0;g.fillStyle=fcol(c.id);g.fillRect(L+10,ly-5,11,3);g.fillStyle=cssv('--ink');g.fillText(`${file(c.id).name}  ${c.n} (${UNIT[c.n]||''})`+(Math.abs(o)>.004?`  移动 ${sgn(o)}`:''),L+27,ly-3);ly+=17}
+    geo.rows.push({a,b,Y,mine,key,y0,y1})});
+  g.fillStyle=ink;g.textAlign='center';g.fillText(v.x==='time'?'时间 (s)':`${v.x} (${UNIT[v.x]})`,L+(W-L-R)/2,H-9);
+  if(al){const mark=(q,col)=>{g.fillStyle=col;g.strokeStyle=cssv('--panel');g.lineWidth=2;g.beginPath();g.arc(q.x,q.y,5.5,0,7);g.fill();g.stroke()},vl=(x,col)=>{g.strokeStyle=col;g.lineWidth=1;g.setLineDash([4,3]);g.beginPath();g.moveTo(x,top);g.lineTo(x,H-B);g.stroke();g.setLineDash([])};
+    if(al.p){const q={x:X(al.p.t),y:geo.rows[al.p.r].Y(al.p.y)};vl(q.x,fcol(al.move));mark(q,fcol(al.move));
+      if(al.h){vl(al.h.x,fcol(al.h.id));const y=top+58;g.strokeStyle=cssv('--ink');g.beginPath();g.moveTo(q.x,y);g.lineTo(al.h.x,y);const s=Math.sign(al.h.x-q.x)*6;if(Math.abs(al.h.x-q.x)>9){g.moveTo(al.h.x-s,y-4);g.lineTo(al.h.x,y);g.lineTo(al.h.x-s,y+4)}g.stroke();
+        const tx=sgn(al.h.t-al.p.t),w=g.measureText(tx).width+12,mx=Math.max(q.x,al.h.x)+8;g.fillStyle=cssv('--ink');g.fillRect(mx,y-10,w,20);g.fillStyle=cssv('--panel');g.textAlign='left';g.fillText(tx,mx+6,y)}}
+    if(al.h)mark(al.h,fcol(al.h.id))}}
+
+/* ---------- 界面 ---------- */
+const icon='<svg width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><rect x="1.5" y="1.5" width="12" height="12" rx="2"/><path d="M1.5 5.5h12M5.5 5.5v8"/></svg>';
+function render(){
+  const v=V(),s=status(v),t=T(v.tpl);
+  $('#fcount').textContent=S.files.length+' 个';
+  $('#files').innerHTML=S.files.map(id=>{const inn=v.files.includes(id),o=v.x==='time'&&inn&&v.off[id]||0;return `<div class="file ${inn?'in':''} ${flash===id?'new':''} ${al&&al.move===id?'mv':''}" tabindex="0" data-card="${id}"><b>${file(id).name}.wwt${Math.abs(o)>.004?`<span class="sh">${sgn(o)}</span>`:''}</b><small>${N} 点 · ${FS} Hz · 20 s</small><button data-f="${id}" title="${inn?'从当前 View 移除':'加入当前 View'}">${inn?'×':'＋'}</button></div>`}).join('');flash=null;
+  $('#ccount').textContent='已选 '+v.checked.length;
+  $('#tree').innerHTML=v.files.map(id=>`<h4><i class="dot" style="background:${col(id)}"></i>${file(id).name}</h4>`+Object.keys(file(id).ch).map(n=>`<label><input type="checkbox" data-c="${n}" ${v.checked.some(c=>res(id,c,v.alt)===n)?'checked':''}>${n}</label>`).join('')).join('')||'<p style="color:var(--sub);padding:6px 4px">还没有文件</p>';
+  $('#tbar').innerHTML=`<button class="tplbtn" id="tplbtn" aria-haspopup="true">${icon}<span>${t?esc(t.name):'选模板'}</span>▾</button>`+
+    (s.k==='none'?`<button class="st" id="stbtn">存为模板</button>`:s.k==='same'?`<span class="st same" title="当前 View 和模板一致">✓ 一致</span>`:s.k==='diff'?`<button class="st diff" id="stbtn">${s.d.length} 处不同</button>`:`<button class="st miss" id="stbtn">缺 ${s.l.length} 个</button>`);
+  $('#vtabs').innerHTML=S.views.map((w,i)=>`<button role="tab" data-v="${i}" aria-selected="${i===S.active}">${esc(w.name)}</button>`).join('');
+  $('#vtabs [aria-selected=true]')?.scrollIntoView({block:'nearest',inline:'nearest'});
+  $('#mode').querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===v.mode));$('#cv').className=al?'al':'';
+  const chs=[...new Set(v.files.flatMap(id=>Object.keys(file(id).ch)))];
+  $('#insp').innerHTML=`<div><h3>时间范围</h3><span class="seg"><button aria-pressed="true">全时段</button><button disabled aria-pressed="false">指定范围</button></span></div>
+  <div><h3>滤波 <button class="sw" role="switch" id="fsw" aria-label="滤波" aria-checked="${v.filter.on}"></button></h3>${v.filter.on?`<div class="row"><label>低通</label><select class="fi" id="fc">${[5,10,20,50].map(f=>`<option ${f===v.filter.fc?'selected':''} value="${f}">${f} Hz</option>`).join('')}</select></div>`:''}</div>
+  <div><h3>横坐标</h3><span class="seg" id="xm"><button data-x="time" aria-pressed="${v.x==='time'}">时间</button><button data-x="ch" aria-pressed="${v.x!=='time'}">指定通道</button></span>${v.x!=='time'?`<div class="row" style="margin-top:7px"><label>通道</label><select class="fi" id="xc">${[...new Set([v.x,...chs])].map(n=>`<option ${n===v.x?'selected':''}>${n}</option>`).join('')}</select></div>`:''}</div>`;
+  strip();draw()}
+function strip(){$('#over').innerHTML=al?`<div class="strip" role="status"><span><b>${al.p?'第 2 步':'第 1 步'}</b>　${al.p?'在另一个文件的曲线上，点对应的位置':`在 ${file(al.move).name} 的曲线上，点一个好认的位置`}</span><button class="btn" id="acancel">取消</button></div>`:''}
+
+/* ---------- 浮层 ---------- */
+const layer=$('#layer');
+function close(){const had=layer.querySelector('.pop,.scrim');layer.innerHTML='';layer.onclick=layer.oninput=layer.onchange=null;if(had&&back){document.querySelector(back)?.focus();back=null}}
+function toast(msg,undo){close();layer.innerHTML=`<div class="toast" role="status"><span>${esc(msg)}</span>${undo?'<button>撤销</button>':''}</div>`;const el=layer.firstChild;if(undo)el.querySelector('button').onclick=()=>{S=undo;al=null;close();render()};wait(()=>el.isConnected&&el.remove(),5600)}
+function pop(html,x,y,up,cls=''){close();const a=$('#app').getBoundingClientRect();layer.innerHTML=`<div class="pop ${cls}" style="left:${x-a.left}px;${up?`bottom:${a.bottom-y+6}px`:`top:${y-a.top}px`}">${html}</div>`;return layer.firstChild}
+function anchor(){const r=$('#tbar').getBoundingClientRect();return [r.left+10,r.top+8]}
+function apply(id){const u=clone(S),t=T(id);put(V(),t);render();const s=status();toast(s.k==='miss'?`已套用「${t.name}」，缺 ${s.l.length} 个通道`:`已套用「${t.name}」`,u)}
+function menu(){
+  const v=V(),p=pop(`<input class="fi q" type="search" placeholder="搜索模板" aria-label="搜索模板"><div class="list"></div><hr><button class="act" data-a="save">把当前 View 存为新模板…</button><button class="act" data-a="multi">套用到多个文件…</button><button class="act" data-a="mgr">管理模板…</button>`,...anchor(),true);back='#tplbtn';
+  const list=()=>{const q=p.querySelector('.q').value.trim().toLowerCase();p.querySelector('.list').innerHTML=S.tpls.filter(t=>t.name.toLowerCase().includes(q)).map(t=>{const n=new Set(lacks(v,t).map(l=>l[1])).size;return `<button class="trow ${t.id===v.tpl?'cur':''}" data-t="${t.id}"><b>${esc(t.name)}${S.def===t.id?'<span class="tag">新文件自动套用</span>':''}</b><small>${esc(brief(t))}</small>${n?`<em>缺 ${n} 个</em>`:''}</button>`}).join('')||'<p style="margin:6px 9px;color:var(--sub)">没有找到</p>'};
+  list();p.querySelector('.q').oninput=list;p.querySelector('.q').focus();
+  p.onclick=e=>{const b=e.target.closest('[data-t],[data-a]');if(!b)return;if(b.dataset.t)apply(b.dataset.t);else ({save:saveDlg,multi:multiDlg,mgr:()=>manager(V().tpl)})[b.dataset.a]()}}
+function statePop(){
+  const s=status(),v=V();if(s.k==='none')return saveDlg();if(s.k==='same')return;
+  if(s.k==='diff'){
+    const p=pop(`<div class="cap">和「${esc(s.t.name)}」有 ${s.d.length} 处不同<small>左边是模板，右边是当前 View</small></div>${s.d.map(d=>`<div class="dif"><span>${d[0]}</span><span>${esc(d[1])}</span><i>→</i><b style="font-weight:600">${esc(d[2])}</b></div>`).join('')}<div class="pend"><button class="btn" data-a="back">恢复成模板</button><button class="btn" data-a="new">另存…</button><button class="btn pri" data-a="upd">更新模板</button></div>`,...anchor(),true);back='#stbtn';
+    p.querySelector('.pri').focus();p.onclick=e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;const u=clone(S);
+      if(a==='back'){put(v,s.t);render();toast(`已恢复成「${s.t.name}」`,u)}else if(a==='upd'){take(s.t,v);render();const n=S.views.filter(w=>w!==v&&w.tpl===s.t.id).length;toast(`已更新「${s.t.name}」`+(n?`，另外 ${n} 个 View 的图不变`:''),u)}else saveDlg()}}
+  else{const p=pop(`<div class="cap">「${esc(s.t.name)}」有通道没找到<small>选一次就记在模板里，下次自动用</small></div>${s.l.map(([f,n],i)=>`<div class="mis"><span>${n}<small>${file(f).name}</small></span><select class="fi" data-i="${i}" aria-label="${file(f).name} 用哪个通道代替 ${n}"><option value="">选通道</option>${Object.keys(file(f).ch).map(c=>`<option>${c}</option>`).join('')}</select></div>`).join('')}`,...anchor(),true);back='#tplbtn';
+    p.querySelector('select').focus();p.onchange=e=>{const [f,n]=s.l[+e.target.dataset.i],c=e.target.value;if(!c)return;const u=clone(S);for(const o of [s.t.alt,v.alt])(o[n]??=[]).includes(c)||o[n].push(c);render();toast(`${n} 也认 ${c} 了，已记在「${s.t.name}」`,u)}}}
+function dialog(html,cls=''){close();layer.innerHTML=`<div class="scrim"><div class="dlg ${cls}" role="dialog" aria-modal="true">${html}</div></div>`;return layer.querySelector('.dlg')}
+const sw=(k,on,l)=>`<button class="sw" role="switch" data-k="${k}" aria-label="${l}" aria-checked="${on}"></button>`;
+const itemRows=(t,src)=>ITEMS.map(([k,l])=>`<div class="it ${t.on[k]?'':'off'}">${sw(k,t.on[k],l)}<b>${l}</b><span>${t.on[k]?esc(k==='yr'?val({yr:src.yr||null},k):val(src,k)):'不管，保持 View 原来的'}</span></div>`).join('');
+function saveDlg(){
+  const v=V();if(!v.checked.length)return toast('先勾选通道，再存为模板');
+  const old=T(v.tpl),t={...tp('t'+S.seq,old?old.name+' 2':'新模板',[...v.checked]),alt:clone(v.alt),x:v.x,filter:clone(v.filter),mode:v.mode,yr:v.yr?clone(v.yr):ranges(),on:old?clone(old.on):{x:true,filter:true,mode:true,yr:false}};
+  const d=dialog(`<h2>存为新模板</h2><input class="fi" type="text" id="tn" aria-label="模板名称" value="${esc(t.name)}" style="margin-bottom:8px"><div class="it"><span></span><b>通道</b><span>${esc(v.checked.join('、'))}</span></div><div id="its"></div><p>关掉的项目，套用时不会改动 View。文件、标注和对齐不进模板。</p><div class="end"><button class="btn" id="no">取消</button><button class="btn pri" id="ok">保存</button></div>`);
+  const rows=()=>d.querySelector('#its').innerHTML=itemRows(t,t);rows();const n=d.querySelector('#tn'),ok=d.querySelector('#ok');n.focus();n.select();
+  const dup=()=>S.tpls.find(x=>x.name===n.value.trim());n.oninput=()=>{ok.textContent=dup()?'覆盖同名模板':'保存';ok.disabled=!n.value.trim()};
+  d.onclick=e=>{const b=e.target.closest('button');if(!b)return;if(b.dataset.k){t.on[b.dataset.k]=!t.on[b.dataset.k];rows();d.querySelector(`[data-k=${b.dataset.k}]`).focus()}
+    if(b.id==='no')close();if(b===ok){const u=clone(S),o=dup();t.name=n.value.trim();if(o){t.id=o.id;S.tpls[S.tpls.indexOf(o)]=t}else{S.seq++;S.tpls.unshift(t)}v.tpl=t.id;if(t.on.yr)v.yr=clone(t.yr);close();render();toast(`已保存模板「${t.name}」`,u)}}}
+function multiDlg(){
+  let tid=T(V().tpl)?V().tpl:S.tpls[0]?.id,how='each';if(!tid)return toast('还没有模板');
+  const has=id=>S.views.some(v=>v.tpl===tid&&v.files.join()===id&&!diffs(v,T(tid)).length),pick=new Set(S.files.filter(f=>!has(f))),d=dialog('');
+  const go=()=>{const t=T(tid),ids=()=>S.files.filter(f=>pick.has(f)&&!miss(t,f).length);
+    d.innerHTML=`<h2>套用到多个文件</h2><div class="row"><label style="flex-basis:52px">模板</label><select class="fi" id="mt">${S.tpls.map(x=>`<option value="${x.id}" ${x.id===tid?'selected':''}>${esc(x.name)}</option>`).join('')}</select></div>${S.files.map(id=>{const m=miss(t,id);return `<div class="fl"><input type="checkbox" data-id="${id}" aria-label="${file(id).name}" ${pick.has(id)&&!m.length?'checked':''} ${m.length?'disabled':''}><b style="font-weight:600">${file(id).name}</b>${m.length?`<span class="bad">缺 ${m[0]}，改用<select class="fi" data-al="${id}" aria-label="替代通道"><option value="">选通道</option>${Object.keys(file(id).ch).map(c=>`<option>${c}</option>`).join('')}</select></span>`:`<span class="ok">${has(id)?'已有这个 View':'通道齐全'}</span>`}</div>`}).join('')}<div class="rad"><label><input type="radio" name="how" value="each" ${how==='each'?'checked':''}>每个文件一个 View</label><label><input type="radio" name="how" value="one" ${how==='one'?'checked':''}>全部叠在一个 View</label></div><div class="end"><button class="btn" id="no">取消</button><button class="btn pri" id="ok"></button></div>`;
+    const lab=()=>{const n=ids().length,o=d.querySelector('#ok');o.textContent=how==='each'?`新建 ${n} 个 View`:`叠加 ${n} 个文件`;o.disabled=!n};lab();
+    d.onchange=e=>{const x=e.target;if(x.id==='mt'){tid=x.value;go()}else if(x.dataset.id){x.checked?pick.add(x.dataset.id):pick.delete(x.dataset.id);lab()}else if(x.name==='how'){how=x.value;lab()}else if(x.dataset.al&&x.value){const n=miss(t,x.dataset.al)[0];(t.alt[n]??=[]).push(x.value);pick.add(x.dataset.al);go();render()}};
+    d.onclick=e=>{if(e.target.id==='no')close();if(e.target.id==='ok'){const u=clone(S),l=ids(),f=S.views.length;how==='each'?l.forEach(i=>newView(t,[i])):newView(t,l);S.active=f;close();render();toast(how==='each'?`已新建 ${l.length} 个 View`:`已把 ${l.length} 个文件叠在一起`,u)}}};go();d.querySelector('#mt').focus()}
+
+/* ---------- 管理模板 ---------- */
+function manager(sel){
+  let L=clone(S.tpls),def=S.def,cur=T(sel,L)?sel:L[0]?.id,seq=S.seq,q='';const v=V(),orig=JSON.stringify([L,def]),d=dialog('','mg');d.setAttribute('aria-label','管理模板');
+  const dirty=()=>JSON.stringify([L,def])!==orig,dup=()=>L.some((t,i)=>!t.name.trim()||L.findIndex(o=>o.name.trim()===t.name.trim())!==i);
+  const rows=()=>L.filter(t=>t.name.toLowerCase().includes(q)).map(t=>`<button class="trow ${t.id===cur?'cur':''}" data-t="${t.id}"><b>${esc(t.name||'未命名')}${def===t.id?'<span class="tag">自动套用</span>':''}</b><small>${esc(brief(t))}</small></button>`).join('')||'<p style="margin:6px 9px">没有模板</p>';
+  const foot=()=>{const o=d.querySelector('.mf');o.querySelector('span').textContent=dup()?'名称不能为空，也不能重复':dirty()?'有未保存的更改':`${L.length} 个模板`;o.querySelector('.pri').disabled=!dirty()||dup();o.querySelector('#no').textContent=dirty()?'放弃更改':'关闭'};
+  function detail(){const t=T(cur,L);if(!t)return '<p>从当前 View 新建一个模板，或从文件导入。</p>';const df=v.checked.length?diffs(v,t):[];
+    return `<div class="hd"><input class="fi" id="nm" aria-label="模板名称" value="${esc(t.name)}"><button class="btn" data-a="copy">复制</button><button class="btn" data-a="out">导出</button><button class="btn" data-a="del">删除</button></div>
+    ${df.length?`<div class="up"><span>当前 View 和它有 ${df.length} 处不同：${esc(df.map(x=>x[0]).join('、'))}</span><button class="btn" data-a="upd">用当前 View 更新</button></div>`:''}
+    <h3 style="margin-top:6px">套用时改哪些</h3>${itemRows(t,t)}
+    <h3>通道 <button class="btn" data-a="add" ${v.checked.some(n=>!t.checked.includes(n))?'':'disabled'}>＋ 当前勾选的</button></h3>
+    ${needs(t).map(n=>{const y=v.files.filter(f=>res(f,n,t.alt)).length,x=!t.checked.includes(n);return `<div class="cr"><span>${n}${(t.alt[n]||[]).map(a=>`<span class="alt">也认 ${a}<button data-alt="${n}|${a}" aria-label="去掉 ${a}">×</button></span>`).join('')}</span><span class="lbl">${x?'横坐标':UNIT[n]||''}</span><em class="${y<v.files.length?'bad':''}">${!v.files.length?'':y===v.files.length?'当前有':`${v.files.length-y} 个文件缺`}</em>${x||t.checked.length<2?'<span></span>':`<button class="x" data-rm="${n}" aria-label="移除 ${n}">×</button>`}</div>`}).join('')}
+    <label class="def"><input type="checkbox" id="df" ${def===t.id?'checked':''}>打开新文件时，自动用它建一个 View</label>`}
+  d.innerHTML=`<div class="ml"><h2>模板</h2><input class="fi" type="search" id="mq" placeholder="搜索" aria-label="搜索模板"><div class="list"></div><div class="lf"><button class="btn" data-a="new" ${v.checked.length?'':'disabled'}>＋ 从当前 View 新建</button><button class="btn" data-a="in">导入</button></div></div><div class="md"></div><div class="mf"><span></span><button class="btn" id="no">关闭</button><button class="btn pri" id="ok">保存</button></div>`;
+  const list=()=>d.querySelector('.ml .list').innerHTML=rows(),all=()=>{list();d.querySelector('.md').innerHTML=detail();foot()};all();d.querySelector('#mq').focus();
+  d.oninput=e=>{if(e.target.id==='mq'){q=e.target.value.trim().toLowerCase();list()}if(e.target.id==='nm'){T(cur,L).name=e.target.value;list();foot()}};
+  d.onchange=e=>{if(e.target.id==='df'){def=e.target.checked?cur:null;list();foot()}};
+  d.onclick=e=>{const b=e.target.closest('button');if(!b)return;const t=T(cur,L),D=b.dataset;
+    if(b.id==='no')return close();
+    if(b.id==='ok'){const u=clone(S);S.tpls=L;S.def=def;S.seq=seq;for(const w of S.views)if(!T(w.tpl))w.tpl=null;close();render();return toast('模板已保存，已有的 View 不变',u)}
+    if(D.t){cur=D.t;return all()}
+    if(D.k){t.on[D.k]=!t.on[D.k];if(D.k==='yr'&&t.on.yr&&!t.yr)t.yr=ranges();all();return d.querySelector(`[data-k=${D.k}]`).focus()}
+    if(D.rm){t.checked=t.checked.filter(n=>n!==D.rm);return all()}
+    if(D.alt){const [n,a]=D.alt.split('|');t.alt[n]=t.alt[n].filter(x=>x!==a);if(!t.alt[n].length)delete t.alt[n];return all()}
+    if(D.a==='upd')take(t,v);else if(D.a==='add')t.checked=[...new Set([...t.checked,...v.checked])];
+    else if(D.a==='del'){const i=L.indexOf(t);L.splice(i,1);if(def===t.id)def=null;cur=(L[i]||L[i-1])?.id}
+    else if(D.a==='copy'||D.a==='new'){const o=D.a==='copy'?clone(t):{...tp('','新模板',[...v.checked]),on:{x:true,filter:true,mode:true,yr:false},x:v.x,filter:clone(v.filter),mode:v.mode,alt:clone(v.alt)};o.id='t'+seq++;let n=D.a==='copy'?t.name+' 副本':'新模板',k=2,z=n;while(L.some(x=>x.name===z))z=n+' '+k++;o.name=z;L.unshift(o);cur=o.id;all();const i=d.querySelector('#nm');i.focus();return i.select()}
+    else if(D.a==='in'||D.a==='out'){d.querySelector('.mf span').textContent='demo 不读写文件；正式软件沿用现有的导入导出';return}else return;all()};}
+
+/* ---------- 打开文件与两点对齐 ---------- */
+function openFile(id){close();al=null;const f=id?file(id):LIB.find(f=>!S.files.includes(f.id));if(!f)return toast('4 个示例文件都已打开，点「重来」可重新开始');
+  const u=clone(S),t=T(S.def);S.files.push(f.id);flash=f.id;
+  if(!t){render();return toast(`已打开 ${f.name}`,u)}newView(t,[f.id]);render();const s=status();toast(s.k==='miss'?`已打开 ${f.name}，「${t.name}」缺 ${s.l.length} 个通道`:`已打开 ${f.name}，自动套用「${t.name}」`,u)}
+function cardMenu(id,x,y){const v=V(),inn=v.files.includes(id),o=v.off[id]||0,why=!inn?'先把它加入当前 View':v.files.length<2?'当前 View 里只有一个文件':v.x!=='time'?'横坐标不是时间，不用对齐':!v.checked.length?'先勾选通道':'';
+  const p=pop(`<button class="act" data-a="al" ${why?'disabled':''}>和其他文件对齐时间…${why?`<small>${why}</small>`:''}</button>${Math.abs(o)>.004?`<button class="act" data-a="rs">取消对齐（${sgn(o)}）</button>`:''}<button class="act" data-a="io">${inn?'从当前 View 移除':'加入当前 View'}</button>`,x,y,false,'sm');back=`[data-card=${id}]`;p.querySelector('button:not(:disabled)').focus();
+  p.onclick=e=>{const a=e.target.closest('[data-a]')?.dataset.a;if(!a)return;const u=clone(S);close();
+    if(a==='al'){al={move:id,p:null,h:null};render()}else if(a==='rs'){delete v.off[id];render();toast(`${file(id).name} 已回到原来的时间`,u)}else toggleFile(id)}}
+function toggleFile(id){const v=V();al=null;v.files=v.files.includes(id)?v.files.filter(x=>x!==id):[...v.files,id];delete v.off[id];render()}
+function snap(e){if(!geo)return null;const r=cv.getBoundingClientRect(),mx=e.clientX-r.left,my=e.clientY-r.top,v=V(),ri=geo.rows.findIndex(q=>my>=q.a&&my<=q.b);if(ri<0)return null;const row=geo.rows[ri];let best=45,h=null;
+  for(const c of row.mine){if(al.p?c.id===al.move:c.id!==al.move)continue;const o=v.off[c.id]||0,k=(geo.x1-geo.x0)/(geo.W-geo.L-geo.R),t0=geo.x0+(mx-geo.L)*k-o,a=Math.max(0,Math.floor((t0-14*k)*FS)),b=Math.min(N-1,Math.ceil((t0+14*k)*FS));
+    for(let i=a;i<=b;i++){const x=geo.X(i/FS+o),y=row.Y(c.y[i]),D=Math.hypot(x-mx,y-my);if(D<best){best=D;h={id:c.id,t:i/FS+o,y:c.y[i],x,r:ri};h.py=y}}}
+  if(h)h={...h,v:h.y,y:h.py};return h}
+const cv=$('#cv');
+cv.addEventListener('pointermove',e=>{if(!al)return;al.h=snap(e);draw()});
+cv.addEventListener('pointerleave',()=>{if(al){al.h=null;draw()}});
+cv.addEventListener('click',e=>{if(!al)return;const h=snap(e);if(!h)return;
+  if(!al.p){al.p={t:h.t,y:h.v,r:h.r};al.h=null;strip();draw()}
+  else{const v=V(),u=clone(S),id=al.move,dt=h.t-al.p.t;v.off[id]=(v.off[id]||0)+dt;v.zoom=null;al=null;render();toast(`${file(id).name} 的所有通道一起移动了 ${sgn(dt)}`,u)}});
+cv.addEventListener('wheel',e=>{const v=V();if(v.x!=='time'||!geo)return;e.preventDefault();const r=cv.getBoundingClientRect(),f=(e.clientX-r.left-geo.L)/(geo.W-geo.L-geo.R),c=geo.x0+f*(geo.x1-geo.x0),k=Math.exp(e.deltaY*.0016),w=Math.max(.2,Math.min(40,(geo.x1-geo.x0)*k));v.zoom=[c-f*w,c-f*w+w];if(al)al.h=null;draw()},{passive:false});
+
+/* ---------- 事件 ---------- */
+$('#app').addEventListener('click',e=>{const q=s=>e.target.closest(s),v=V();let b;
+  if(q('#layer'))return;const open=layer.querySelector('.pop')&&back;if(open)close();
+  if(q('#tplbtn'))return open==='#tplbtn'?0:menu();if(q('#stbtn'))return open==='#stbtn'?0:statePop();if(q('#open'))return openFile();if(q('#acancel')){al=null;return render()}
+  if(b=q('[data-v]')){al=null;S.active=+b.dataset.v;return render()}
+  if(q('#plus')){al=null;const n=blank(S.seq++,'',[]);n.name='View '+n.id;S.views.push(n);S.active=S.views.length-1;return render()}
+  if(b=q('[data-m]')){v.mode=b.dataset.m;al=null;return render()}if(q('#home')){v.zoom=v.yr=null;return render()}
+  if(b=q('[data-f]'))return toggleFile(b.dataset.f);if(q('#fsw')){v.filter.on=!v.filter.on;return render()}
+  if(b=q('#xm [data-x]')){al=null;v.x=b.dataset.x==='time'?'time':'Wheel Angle';return render()}});
+$('#app').addEventListener('contextmenu',e=>{const c=e.target.closest('[data-card]');if(!c)return;e.preventDefault();const r=c.getBoundingClientRect();cardMenu(c.dataset.card,e.clientX||r.left+40,e.clientY||r.bottom)});
+$('#app').addEventListener('change',e=>{const t=e.target,v=V();if(t.closest('#layer'))return;
+  if(t.dataset.c){const n=v.checked.find(c=>v.files.some(f=>res(f,c,v.alt)===t.dataset.c))||t.dataset.c;v.checked=t.checked?[...v.checked,n]:v.checked.filter(c=>c!==n);al=null;render()}
+  if(t.id==='fc'){v.filter.fc=+t.value;render()}if(t.id==='xc'){v.x=t.value;render()}});
+addEventListener('keydown',e=>{if(e.key==='Escape'){if(layer.querySelector('.pop,.scrim'))close();else if(al){al=null;render()}}
+  const d=layer.querySelector('.dlg');if(d&&e.key==='Tab'){const f=[...d.querySelectorAll('button,input,select')].filter(x=>!x.disabled),i=f.indexOf(document.activeElement);if(e.shiftKey&&i<=0){e.preventDefault();f.at(-1).focus()}else if(!e.shiftKey&&i===f.length-1){e.preventDefault();f[0].focus()}}});
+function scene(k){close();al=null;if(k==='open')return openFile();S=init();
+  if(k==='none')S.active=1;if(k==='diff'){const v=V();v.filter.fc=50;v.checked.push('Motor Drive');v.mode='split'}
+  if(k==='miss'){S.files.push('D');newView(T('t1'),['D'])}if(k==='mgr'){T('t1').alt={'Wheel Angle':['SteerAngle']};V().alt=clone(T('t1').alt);V().filter.fc=50}
+  if(k==='align')S.active=1;render();
+  if(k==='diff'||k==='miss')statePop();if(k==='mgr')manager('t1');
+  if(k==='align'){const r=$('[data-card=B]').getBoundingClientRect();cardMenu('B',r.left+70,r.top+30)}}
+document.querySelector('.steps').onclick=e=>{const b=e.target.closest('[data-s]');if(b)scene(b.dataset.s)};
+$('#theme').onclick=e=>{const d=document.documentElement,on=d.dataset.theme!=='dark';d.dataset.theme=on?'dark':'light';e.target.textContent=on?'浅色':'深色';draw()};
+$('#reset').onclick=()=>{S=init();al=null;close();render()};
+new ResizeObserver(draw).observe($('#stage'));
+render();
+</script>
+</body>
+</html>

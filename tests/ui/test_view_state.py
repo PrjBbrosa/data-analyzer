@@ -11,6 +11,24 @@ from mf4_analyzer.ui.view_state import (
 from mf4_analyzer.ui.project_io import remap_view_fids
 
 
+def test_template_link_is_optional_portable_and_copied():
+    manager = ViewManager()
+    state = manager.get(0)
+    assert "template_link" not in state.to_dict()
+    assert is_reusable_blank_view(state)
+    for invalid in ([], 12, {}, {"id": "t"}, {"id": 12, "name": "模板"},
+                    {"id": "t", "name": " "}):
+        payload = dict(state.to_dict(), template_link=invalid)
+        assert "template_link" not in ViewState.from_dict(payload).to_dict()
+    link = {"id": "t", "name": "扫频"}
+    state.template_link = link
+    assert not is_reusable_blank_view(state)
+    copied = manager.get(manager.duplicate(0))
+    assert copied.template_link == link
+    assert copied.template_link is not link
+    assert copied.view_id != state.view_id
+
+
 def test_viewstate_roundtrips_through_dict():
     st = ViewState(
         name="转速对比",

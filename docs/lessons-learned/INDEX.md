@@ -433,6 +433,8 @@ lesson by default.
 | [Match UltraView editor and painted text scaling](ultraview-author-text-scale.md) | Editing the placement or styling of text on a zoomable Board. | See lesson |
 | [Test UltraView Overlap Through the Card Image](ultraview-test-overlap-on-card-child.md) | Changing component selection, hover, or drag over a free-grid card. | See lesson |
 | [Repaint chart strokes at the export density](qt-chart-export-bypass-screen-caches.md) | Changing chart copy, PNG export, render density or screen curve caches. | See lesson |
+| [模板撤销要覆盖首次显示后的默认值](view-template-undo-after-initial-projection.md) | 按 View 的前后快照决定能否撤销，尤其是懒绘制和 Windows 延迟激活。 | See lesson |
+| [区分本机历史配置和外部模板的限制](local-migration-and-portable-template-limits.md) | 迁移本机配置、复用导入校验或新增可选设置。 | See lesson |
 
 ## Selection Rules
 

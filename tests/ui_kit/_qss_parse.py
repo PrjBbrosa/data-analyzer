@@ -6,8 +6,8 @@ share this module so the two tests never drift onto separate parsers.
 Pitfalls copied from spec §5.1 (2026-08-15-qss-consolidation-spec):
 
 1. Prefix swallowing: a substring scan lets ``#chartHint`` match inside
-   ``#chartHintBar``, and ``#channelConfigManager`` inside
-   ``#channelConfigManagerHtml``. Extract full ``#objectName`` tokens with
+   ``#chartHintBar``, and ``#viewTemplateManager`` inside
+   ``#viewTemplateManagerHtml``. Extract full ``#objectName`` tokens with
    a word-boundary regex (the character after the name must not be
    ``[A-Za-z0-9_]``) and compare them as an exact set against Python
    string literals — never ``in``/substring.

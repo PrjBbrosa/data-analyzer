@@ -301,9 +301,9 @@ def test_chart_options_return_activates_ok_not_color_picker(qapp, qtbot, monkeyp
     assert len(ok_spy) >= 1 or len(accepted_spy) >= 1, f"Return must activate OK/accept; {ctx}"
 
 
-def test_channel_config_search_return_never_activates_import(qapp, qtbot, monkeypatch):
+def test_view_template_search_return_never_activates_import(qapp, qtbot, monkeypatch):
     """SDI-A01: Channel Config search Return stays in search; it must not import."""
-    from tests.ui.test_channel_config_manager import _config, _dialog
+    from tests.ui.test_view_template_manager import _config, _dialog
 
     dialog = _dialog(
         qtbot,
@@ -332,7 +332,7 @@ def test_channel_config_search_return_never_activates_import(qapp, qtbot, monkey
     defaults = _default_push_buttons(dialog)
     ctx = _focus_ctx(
         dialog.config_search,
-        command="channel_config.search",
+        command="view_template.search",
         extra=(
             f"import_clicks={len(import_spy)} save_clicks={len(save_spy)} "
             f"open_file={opened} search_text={dialog.config_search.text()!r} "
@@ -1696,7 +1696,7 @@ def test_view_and_list_keyboard_paths_cover_sdi_a12(qapp, qtbot):
 
 def test_file_and_config_focus_share_mutation_owner_sdi_a13(qapp, qtbot):
     """SDI-A13: config table/file rows are focusable; keyboard uses the same owners."""
-    from tests.ui.test_channel_config_manager import _config, _dialog
+    from tests.ui.test_view_template_manager import _config, _dialog
     from tests.ui.test_file_navigator import FakeFd, _shown_file_nav
 
     nav = _shown_file_nav(qtbot, ("f0", FakeFd(filename="alpha.csv")))
@@ -1717,11 +1717,11 @@ def test_file_and_config_focus_share_mutation_owner_sdi_a13(qapp, qtbot):
     qtbot.keyClick(table, Qt.Key_Space)
     qapp.processEvents()
     assert dialog._chosen_channels == {"EPS_CRC"}
-    assert dialog.drafts[0].channel_names == original.channel_names
+    assert dialog.drafts[0].channels == original.channels
     qtbot.keyClick(table, Qt.Key_Delete)
     qapp.processEvents()
-    assert dialog.drafts[0].channel_names == ("Torque",)
-    assert original.channel_names == ("EPS_CRC", "Torque")
+    assert tuple(c.name for c in dialog.drafts[0].channels) == ("Torque",)
+    assert tuple(c.name for c in original.channels) == ("EPS_CRC", "Torque")
 
 
 # ---------------------------------------------------------------------------

@@ -102,9 +102,12 @@ def test_old_project_opens_and_saves_back_whole(sample, qtbot, qapp):
     version, path = sample
     old = json.loads(path.read_text(encoding="utf-8"))
     window = _open(path, qtbot, qapp)
+    assert not window._project_dirty.is_dirty
+    assert all(view.template_link is None for view in window.view_manager.views)
     copy = path.with_name("again.tlproj")
     assert window.save_project(copy) is not False
     new = json.loads(copy.read_text(encoding="utf-8"))
+    assert all("template_link" not in view for view in new["views"])
     assert new["schema_version"] == version
     # Old versions also stored facts that each computation finds again.
     for params in _request_params(old):

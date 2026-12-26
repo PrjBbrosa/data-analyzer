@@ -43,9 +43,8 @@ _EXPECTED_CALL_SITE_ROLES = {
         ("self._add_button", "quiet"),
         ("remove", "quiet"),
     ),
-    "mf4_analyzer/ui/widgets/channel_config_manager.py": (
-        ("self.btn_batch", "quiet"),
-        ("self.btn_delete_configs", "danger"),
+    "mf4_analyzer/ui/widgets/view_template_manager.py": (
+        ("self.btn_update", "quiet"),
         ("self.btn_delete_config", "danger"),
         ("self.btn_remove_channels", "danger"),
         ("discard", "danger"),
@@ -155,10 +154,10 @@ def test_ambiguous_file_and_config_actions_match_their_rendered_content(
     qapp, qtbot,
 ):
     """The two classification exceptions are proved from actual widget geometry."""
-    from mf4_analyzer.ui.channel_config import ChannelSelectionConfig
+    from mf4_analyzer.ui.view_template import CHANNELS_ONLY, TemplateChannel, ViewTemplate
     from mf4_analyzer.ui.file_navigator import FileNavigator
-    from mf4_analyzer.ui.widgets.channel_config_manager import (
-        ChannelConfigManagerDialog,
+    from mf4_analyzer.ui.widgets.view_template_manager import (
+        ViewTemplateManagerDialog,
     )
     from mf4_analyzer.ui_kit import load_stylesheet
 
@@ -182,17 +181,15 @@ def test_ambiguous_file_and_config_actions_match_their_rendered_content(
         assert auto_attach.width() >= auto_attach.sizeHint().width()
         assert auto_attach.toolTip() and auto_attach.accessibleName()
 
-        config = ChannelSelectionConfig.create(
-            "config-1", "转向基础", ("SteerTorque",), now="2026-08-09T00:00:00+00:00",
-        )
-        manager = ChannelConfigManagerDialog([config], selected_id="config-1")
+        config = ViewTemplate("drive", "动力分析", (TemplateChannel("Torque"),), CHANNELS_ONLY)
+        manager = ViewTemplateManagerDialog([config], selected_id="drive")
         qtbot.addWidget(manager)
         manager.show()
         qtbot.wait(20)
 
-        batch = manager.btn_batch
+        batch = manager.btn_update
         assert batch.property("role") == "quiet"
-        assert batch.text() == "批量管理配置"
+        assert batch.text() == "用当前 View 更新"
         _assert_text_button_fits(batch)
     finally:
         qapp.setStyleSheet(previous_stylesheet)

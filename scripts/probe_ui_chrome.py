@@ -47,7 +47,7 @@ CARET_GLYPHS = ("▾", "▼", "⌄")
 # missing here are reported as "unlisted" and fail, so a new menu button
 # forces a decision instead of slipping through.
 EXPECTED_CARET = {
-    "channelConfigHtmlExport": True,
+    "viewTemplateHtmlExport": True,
     "ultraViewExportButton": True,
     "ultraViewDisplayButton": True,
     "analysisCompareToggle": True,
@@ -106,22 +106,15 @@ def _save(image, path: Path) -> str:
 # ---------------------------------------------------------------- hosts
 
 
-def _host_channel_config(tmp):
-    from mf4_analyzer.ui.channel_config import ChannelConfigPreview, ChannelSelectionConfig
-    from mf4_analyzer.ui.widgets.channel_config_manager import ChannelConfigManagerDialog
+def _host_view_template(tmp):
+    from mf4_analyzer.ui.view_template import CHANNELS_ONLY, TemplateChannel, ViewTemplate
+    from mf4_analyzer.ui.widgets.view_template_manager import ViewTemplateManagerDialog
 
-    config = ChannelSelectionConfig.create(
-        "c1", "EPS 默认", ["Torque", "MotorSpeed"], now="2026-12-12T10:00:00+00:00",
-        channel_unit_hints={"Torque": "Nm"},
+    config = ViewTemplate(
+        "drive", "动力分析", (TemplateChannel("Torque", "Nm"), TemplateChannel("MotorSpeed")),
+        CHANNELS_ONLY, updated_at="2026-12-12T10:00:00+00:00",
     )
-    preview = ChannelConfigPreview(
-        target_file_count=1, available_names=frozenset({"Torque"}),
-        unit_hints=(("Torque", "Nm"),), inconsistent_unit_names=frozenset(),
-    )
-    dialog = ChannelConfigManagerDialog(
-        [config], selected_id="c1", preview=preview,
-        checked_channel_hints={"Torque": "Nm"}, id_factory=iter(("n1", "n2")).__next__,
-    )
+    dialog = ViewTemplateManagerDialog([config], selected_id="drive")
     dialog._confirm_discard_changes = lambda: True
     return dialog
 
@@ -248,7 +241,7 @@ def _host_main_window_compare(tmp):
 
 
 HOSTS = (
-    ("channel_config", _host_channel_config),
+    ("view_template", _host_view_template),
     ("board_toolbar", _host_board_toolbar),
     ("markup", _host_markup),
     ("cockpit", _host_cockpit),

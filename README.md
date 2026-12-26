@@ -4,6 +4,12 @@ TraceLab 是用于工程测量数据浏览、时域/频域/阶次分析、批处
 
 源码环境使用 `python -m pip install -r requirements.txt` 安装依赖。TraceLab 使用官方 asammdf wheel，读取 MF4 数组前按需修正步长。
 
+### 时域 View 模板
+
+在通道树左下角点「存为模板」，可一起保存横坐标、滤波和排布。纵轴范围需单独勾选。换文件后打开「View 模板」并点名称即可套用，底部提示可撤销。旧通道配置会显示为只管通道的模板。在「管理模板」中勾选未记录的项目，即可从当前 View 补入对应设置，保留原通道和别名。
+
+在「管理模板」中可以导入、导出，或指定一个模板供时域打开新文件时自动建图。套用后的图独立保存，修改或删除模板不会改动它。
+
 ### 更新依赖
 
 按 `python -m pip install -r requirements.txt` 安装后运行 `python -m pip check`。避免批量升级所有过期包，以免覆盖项目钉版。更新 asammdf 前先运行 `python tools/review_asammdf_release.py --version <版本>`，按输出审核源码差异及 wheel 探针结果，然后更新 `requirements.txt`。

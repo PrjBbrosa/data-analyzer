@@ -959,6 +959,12 @@ class ProjectIOMixin:
                         # No notice card for a batch (2026-12-12 decision):
                         # the summary toast plus a badge flash per card.
                         self._flash_import_badges(notice_fids)
+                if notify and request.template_fallbacks:
+                    reasons = "、".join(dict.fromkeys(request.template_fallbacks))
+                    self.toast(
+                        f"{len(request.template_fallbacks)} 个文件未自动套用模板（{reasons}），已按原设置处理",
+                        "warning",
+                    )
             finally:
                 from PyQt5 import sip
                 if not sip.isdeleted(self):
@@ -1749,10 +1755,18 @@ class ProjectIOMixin:
             outcome is not None and outcome.created and request.target is not None
             and request.target[0] == "time"
         )
-        attached = () if layout_owns_attachment else self._finish_import_attachment(
-            request.target, new_fids,
-            notify=notify and not (diagnostic and diagnostic["state"] != "complete"),
+        template_owns_attachment = (
+            not self._restoring_project and not replace_fids
+            and not (outcome is not None and outcome.accepted)
+            and request.target is not None and request.target[0] == "time"
+            and self._view_templates.creation.try_auto_apply(request, new_fids)
         )
+        attached = ()
+        if not (layout_owns_attachment or template_owns_attachment):
+            attached = self._finish_import_attachment(
+                request.target, new_fids,
+                notify=notify and not (diagnostic and diagnostic["state"] != "complete"),
+            )
         request.attached_fids.extend(attached)
         self._note_user_project_mutation()
         self._update_info()
@@ -1793,7 +1807,6 @@ class ProjectIOMixin:
         if target == self._imports.capture_target():
             if section == "time":
                 self._project_view_controls(index)
-                self._refresh_channel_config_context()
             else:
                 self._project_analysis_attachments(section, state)
                 self._refresh_analysis_candidates(section)
@@ -2648,6 +2661,7 @@ class ProjectIOMixin:
         if getattr(self, "_applying_view", False):
             return False
 
+        self._view_templates.clear()
         self._end_analysis_session()
         ctrl = getattr(getattr(self, "_analysis_context", None), "time_range", None)
         if ctrl is not None:
@@ -3518,6 +3532,7 @@ class ProjectIOMixin:
                 page._overlay_session_bound = False
 
         self._imports.invalidate_session(keep_reader=True)
+        self._view_templates.clear()
 
         def workflow(request):
             dirty = getattr(self, "_project_dirty", None)
@@ -3903,6 +3918,7 @@ class ProjectIOMixin:
 
     def _purge_empty_bound_session_contents(self):
         """Cleanup path when ``close_all`` would early-return on zero files."""
+        self._view_templates.clear()
         stack = getattr(self, "chart_stack", None)
         if stack is not None:
             stack.cancel_page_transition("files-closed")

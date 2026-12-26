@@ -91,9 +91,9 @@ def _batch_preview_demo() -> QWidget:
 
 
 def _config_manager_demo() -> QWidget:
-    from mf4_analyzer.ui.widgets.channel_config_manager import ChannelConfigManagerDialog
+    from mf4_analyzer.ui.widgets.view_template_manager import ViewTemplateManagerDialog
 
-    dialog = ChannelConfigManagerDialog((), parent=None)
+    dialog = ViewTemplateManagerDialog((), parent=None)
     return dialog
 
 
@@ -169,7 +169,7 @@ def run_layout_probe(app: QApplication | None = None) -> int:
         owned.append(manager)
         manager.show()
         app.processEvents()
-        _record(records, manager, prompt_id="probe_channel_config_manager", output_dir=output_dir)
+        _record(records, manager, prompt_id="probe_view_template_manager", output_dir=output_dir)
 
         unsaved = _unsaved_project_demo()
         owned.append(unsaved)

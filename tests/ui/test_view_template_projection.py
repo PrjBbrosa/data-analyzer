@@ -1,0 +1,424 @@
+import json
+import random
+import timeit
+from dataclasses import replace
+
+import pytest
+
+from mf4_analyzer.ui.time_xaxis import (
+    CHANNEL_MODE, EXACT_SOURCE, PER_SOURCE_NAME, CustomXAxisSpec,
+)
+from mf4_analyzer.ui.view_state import (
+    ViewState, appearance_channel_key, appearance_group_key, default_time_filter,
+)
+from mf4_analyzer.ui.view_template import (
+    CHANNELS_ONLY, KeepFlags, MissingChannel, TemplateChannel, TemplateLayout,
+    TemplateStatus, TemplateXAxis, ViewTemplate, add_alias, alias_candidates,
+    apply_projection, apply_replacement, can_capture_x, capture_template, compare, physical_groups,
+    project_template, summary, update_from_view, x_source_changed,
+)
+
+
+class Source:
+    def __init__(self, *names, units=None, path=None, suffix=""):
+        self.names = list(names)
+        self.channel_units = units or {}
+        self.filepath = path
+        self.label_suffix = suffix
+
+    def get_signal_channels(self):
+        return list(self.names)
+
+    def get_prefixed_channel(self, name):
+        return f"[测试] {name}"
+
+
+def key(fid, name):
+    return json.dumps([fid, name], ensure_ascii=False, separators=(",", ":"))
+
+
+def sample():
+    return ViewTemplate(
+        "template", "试验", (
+            TemplateChannel("Torque", "Nm", ("Trq", "T"), (-10.0, 2.0)),
+            TemplateChannel("Angle", "deg", (), (0.0, 5.0)),
+        ),
+        KeepFlags(y=True), TemplateXAxis(CHANNEL_MODE, "Speed", ("RPM",), "rpm"),
+        dict(default_time_filter(), enabled=True), TemplateLayout("overlay", (("Torque", "Angle"),)),
+    )
+
+
+def test_physical_match_is_case_sensitive_and_ignores_reference_files():
+    files = {
+        "a": Source("Trq", "Torque", "Speed", path="a.h5", suffix=" #1"),
+        "b": Source("Angle", "T", path="a.h5", suffix=" #2"),
+        "c": Source("Torque", "Speed", path="a.h5", suffix=" #3"),
+        "d": Source("Trq", "RPM", "T"),
+        "ref": Source("torque", "angle", "Speed"),
+        "other": Source("Torque"),
+    }
+    selected = ["a", "b", "c", "d", "ref", "a", "deleted"]
+    assert physical_groups(selected, files) == {"a.h5": ("a", "b", "c"), "d": ("d",), "ref": ("ref",)}
+    projection = project_template(sample(), selected, files)
+    assert projection.matched == (("a", "Torque"), ("b", "Angle"), ("c", "Torque"), ("d", "Trq"))
+    assert projection.x.channel == "RPM"  # one complete physical file beats two partial sources
+    assert projection.missing == (MissingChannel("d", "Angle", "deg"),
+                                  MissingChannel("a.h5", "Speed", "rpm", True))
+    no_match = project_template(sample(), ["ref"], files)
+    assert not no_match.matched
+    assert [item.name for item in no_match.missing] == ["Torque", "Angle"]
+
+
+def test_x_coverage_tie_prefers_primary_and_ignores_files_without_y():
+    files = {"b": Source("Torque", "RPM"), "a": Source("Trq", "Speed"), "ref": Source("RPM")}
+    projection = project_template(sample(), list(files), files)
+    assert projection.x.channel == "Speed"
+    assert [m.group for m in projection.missing if m.is_x] == ["b"]
+
+
+def test_x_missing_on_y_source_cannot_borrow_sibling_preserves_current_x():
+    files = {"a": Source("Torque", path="g", suffix="1"),
+             "b": Source("Speed", path="g", suffix="2")}
+    projection = project_template(sample(), list(files), files)
+    assert projection.x is None
+    assert MissingChannel("g", "Speed", "rpm", True) in projection.missing
+    before = ViewState("name", "#fff", list(files), xlim=(1, 2))
+    result = apply_projection(before, projection)
+    assert not x_source_changed(before, result)
+    assert result.xlim == before.xlim
+
+
+def test_alias_candidate_order_no_guess_and_no_collision():
+    template = sample()
+    files = {"a": Source("T", "Speed", "v", "angle", "missing",
+                         units={"v": "V", "angle": "deg", "missing": "m"})}
+    missing, = project_template(template, ["a"], files).missing
+    candidates = alias_candidates(template, missing, files, ["a"])
+    assert candidates[0] == ("angle", "deg")
+    assert ("v", "V") in candidates
+    assert "T" not in dict(candidates)
+    with pytest.raises(ValueError):
+        add_alias(template, missing, "Trq")
+    updated = add_alias(template, missing, "angle")
+    assert not project_template(updated, ["a"], files).missing
+    assert template.channels[1].also == ()
+
+
+def test_channel_only_keeps_unmanaged_fields_and_prunes_retired_selection():
+    files = {"a": Source("Torque")}
+    template = replace(sample(), keep=CHANNELS_ONLY)
+    before = ViewState("A", "color", ["a"], [("a", "Torque"), ("a", "gone")])
+    before.hidden_channels = list(before.checked)
+    before.colors = {("a", "Torque"): "red", ("a", "gone"): "blue"}
+    before.overlay_primary = ("a", "gone")
+    before.xlim = (12, 13)
+    before.axis_opts = {"range_filter": {"enabled": True}, "tick_density": {"x": 10}}
+    projection = project_template(template, ["a"], files)
+    result = apply_projection(before, projection)
+    assert result.checked == result.hidden_channels == [("a", "Torque")]
+    assert result.colors == {("a", "Torque"): "red"}
+    assert result.overlay_primary is None
+    assert result.xlim == before.xlim and result.axis_opts == before.axis_opts
+    assert result.time_filter == before.time_filter and result.plot_mode == before.plot_mode
+    assert not result.ylims and result.template_link == {"id": "template", "name": "试验"}
+    assert not compare(result, projection).differences
+    assert "只管通道" in summary(template)
+    assert before.checked == [("a", "Torque"), ("a", "gone")]
+
+
+def test_effective_x_title_filter_and_layout_are_compared_by_semantics():
+    files = {"a": Source("Torque", "Angle", "Speed"), "b": Source("T", "Angle", "Speed")}
+    before = ViewState("name", "red", list(files), xlim=(10, 20))
+    projection = project_template(sample(), list(files), files)
+    result = apply_projection(before, projection)
+    assert x_source_changed(before, result) and result.xlim is None
+    assert result.axis_opts["x_axis"]["resolver"] == PER_SOURCE_NAME
+    assert result.plot_mode == "overlay"
+    assert len(set(result.axis_opts["channel_axis_groups"].values())) == 1
+    assert len(result.ylims) == 8 and set(result.ylims.values()) == {(-10, 5)}
+    assert key("b", "[测试] T (LP 100Hz)") in result.ylims
+    result.checked.reverse()
+    result.hidden_channels = result.checked[:1]
+    result.axis_opts["channel_axis_groups"] = {key(*pair): "32" for pair in result.checked}
+    result.axis_opts["x_axis"]["label"] = ""
+    assert compare(result, projection) == TemplateStatus()
+    result.axis_opts["x_axis"]["label"] = "转速"
+    result.axis_opts.pop("channel_axis_groups")
+    result.time_filter["show_original"] = False
+    result.ylims[key("a", "[测试] Torque")] = (1, 2)
+    assert {d.label for d in compare(result, projection).differences} == {
+        "排布", "滤波", "横坐标", "纵轴范围",
+    }
+
+
+def test_regrouping_does_not_move_log_scale_to_unrelated_channels():
+    files = {"f": Source("a", "b", "c", "d")}
+    template = ViewTemplate(
+        "id", "name", tuple(TemplateChannel(name) for name in "abcd"),
+        KeepFlags(False, False, True, False), layout=TemplateLayout("overlay", (("a", "b"),)),
+    )
+    first = project_template(template, list(files), files)
+    state = apply_projection(ViewState("A", "", list(files)), first)
+    old_group = appearance_group_key(first.groups[key("f", "a")])
+    state.chart_appearance["axes"][old_group] = {"y_scale": "log"}
+
+    changed = replace(template, layout=TemplateLayout("overlay", (("c", "d"),)))
+    second = project_template(changed, list(files), files)
+    axes = apply_projection(state, second).chart_appearance["axes"]
+    new_group = appearance_group_key(second.groups[key("f", "c")])
+    assert axes.get(new_group, {}).get("y_scale", "linear") == "linear"
+    for name in ("a", "b"):
+        assert axes[appearance_channel_key("f", name)]["y_scale"] == "log"
+
+
+def test_disabled_filter_frequency_and_singleton_group_not_different():
+    files = {"a": Source("Torque")}
+    projection = project_template(replace(sample(), filter=default_time_filter()), ["a"], files)
+    result = apply_projection(ViewState("A", "", ["a"]), projection)
+    result.axis_opts.pop("channel_axis_groups", None)
+    result.time_filter["spec"]["cutoff"] = 999
+    assert not compare(result, projection).differences
+
+
+def test_capture_uses_ordinary_channels_applied_x_first_source_and_prefixed_keys():
+    files = {"a": Source("Torque", "Speed", units={"Speed": "rpm"}),
+             "b": Source("Torque", "Speed", units={"Torque": "Nm"})}
+    state = ViewState("A", "", ["a", "b"], [("b", "Torque"), ("a", "Torque")])
+    state.axis_opts["x_axis"] = CustomXAxisSpec(
+        mode=CHANNEL_MODE, resolver=EXACT_SOURCE, channel="Speed", source_fid="a", label="转速",
+    ).to_axis_opts()
+    state.ylims = {key("a", "[测试] Torque"): (-1.0, 2.0), key("b", "[测试] Torque"): (2.0, 3.0)}
+    assert not can_capture_x(state, files)
+    with pytest.raises(ValueError):
+        capture_template(state, files, KeepFlags(), name="A", template_id="id")
+    template = capture_template(state, files, KeepFlags(x=False, y=True), name="A", template_id="id")
+    assert template.channels == (TemplateChannel("Torque", "Nm", (), (-1.0, 2.0)),)
+    assert not template.x
+    state.attached_file_ids = ["a"]
+    state.checked = [("a", "Torque")]
+    assert can_capture_x(state, files)
+    template = capture_template(state, files, KeepFlags(), name="A", template_id="id")
+    assert template.x == TemplateXAxis("channel", "Speed", unit="rpm", label="转速")
+    assert template.channels[0].y is None
+
+
+def test_update_preserves_missing_x_channels_and_axis_membership():
+    files = {"a": Source("T", "Extra")}
+    state = ViewState("A", "", ["a"], [("a", "T"), ("a", "Extra")])
+    updated = update_from_view(sample(), state, files)
+    assert updated.x == sample().x
+    assert updated.channels == (*sample().channels, TemplateChannel("Extra"))
+    assert updated.layout.axis_groups == (("Torque", "Angle"),)
+    assert updated.layout.plot_mode == state.plot_mode
+
+
+def test_available_but_unchecked_in_one_participating_file_is_removed():
+    files = {"a": Source("T", "Angle"), "b": Source("T")}
+    state = ViewState("A", "", list(files), [("a", "T"), ("b", "T")])
+    updated = update_from_view(sample(), state, files)
+    assert updated.channels == sample().channels[:1]
+    assert not updated.layout.axis_groups
+
+
+def test_projection_idempotence_randomized():
+    rng = random.Random(127)
+    for _ in range(200):
+        files = {str(i): Source(*rng.sample(["Trq", "T", "Torque", "Angle", "Speed", "RPM"],
+                                            rng.randrange(7))) for i in range(3)}
+        files["0"].names.append("T")
+        keep = KeepFlags(*rng.choices((False, True), k=4))
+        template = replace(sample(), keep=keep)
+        before = ViewState("A", "", list(files), [("0", "T")], xlim=(10, 20))
+        projection = project_template(template, list(files), files)
+        result = apply_projection(before, projection)
+        assert not compare(result, projection).differences
+        assert apply_projection(result, projection).to_dict() == result.to_dict()
+
+
+def test_projection_cost_on_metadata_only():
+    files = {str(i): Source(*(f"c{n}" for n in range(500))) for i in range(4)}
+    channels = tuple(TemplateChannel(f"c{i}") for i in range(50))
+    template = ViewTemplate("1", "test", channels, KeepFlags(),
+                            TemplateXAxis(), default_time_filter(), TemplateLayout())
+    state = apply_projection(ViewState("A", "", list(files)), project_template(template, list(files), files))
+
+    def exercise():
+        assert compare(state, project_template(template, list(files), files)) == TemplateStatus()
+
+    ms = min(timeit.repeat(exercise, number=10, repeat=3)) * 100
+    print(f"4×500 channels, 50-row template: {ms:.3f} ms per projection and comparison")
+    assert ms < 50
+
+
+def test_shared_range_updates_sibling_without_explicit_limit_to_prevent_union_drift():
+    original = sample()
+    template = replace(original, channels=(original.channels[0], TemplateChannel("Angle")))
+    files = {"f": Source("Torque", "Angle", "Speed")}
+    projection = project_template(template, ["f"], files)
+    before = ViewState("A", "", ["f"], ylims={key("f", "[测试] Angle"): (-1000, 1000)})
+    result = apply_projection(before, projection)
+    assert set(result.ylims.values()) == {(-10.0, 2.0)}
+
+
+def test_user_facing_diff_disambiguates_files_without_exposing_fids():
+    source = Source("Torque", "Angle", "Speed")
+    source.filename = "drive.mf4"
+    reference = Source("Torque", "Speed")
+    reference.filename = "reference.mf4"
+    files = {"internal": source, "second": reference}
+    state = ViewState("A", "", list(files), [("second", "Torque")])
+    status = compare(state, project_template(sample(), list(files), files))
+    channels = next(row for row in status.differences if row.label == "通道")
+    assert "drive.mf4" in channels.expected
+    assert "internal" not in channels.expected
+    assert channels.summary == "少了 drive.mf4 / Torque、Angle"
+
+
+def test_first_enable_only_captures_requested_field_retaining_draft_membership():
+    from mf4_analyzer.ui.view_template import enable_field
+
+    rows = (TemplateChannel("Torque", "Nm", ("T",)), TemplateChannel("Angle"),
+            TemplateChannel("Missing"), TemplateChannel("Unchecked"))
+    source = Source("T", "Angle", "Other", "Unchecked", "RPM")
+    files = {"a": source}
+    state = ViewState("A", "", ["a"], [("a", ch) for ch in ("T", "Angle", "Other")])
+    state.axis_opts["channel_axis_groups"] = {key(*k): "1" for k in state.checked}
+    state.axis_opts["x_axis"] = CustomXAxisSpec(
+        mode=CHANNEL_MODE, resolver=PER_SOURCE_NAME, channel="RPM",
+    ).to_axis_opts()
+    state.time_filter["enabled"] = True
+    state.ylims = {key("a", "[测试] T"): (-1, 2), key("a", "[测试] Other"): (1, 10)}
+    initial = ViewTemplate("id", "旧配置", rows, CHANNELS_ONLY)
+    before = state.to_dict()
+    x = enable_field(initial, "x", state, files)
+    assert x == replace(initial, keep=replace(initial.keep, x=True), x=TemplateXAxis("channel", "RPM"))
+    f = enable_field(x, "filter", state, files)
+    assert f == replace(x, keep=replace(x.keep, filter=True), filter=state.time_filter)
+    layout = enable_field(f, "layout", state, files)
+    assert layout.channels == initial.channels
+    assert set(layout.layout.axis_groups[0]) == {"Torque", "Angle"}
+    y = enable_field(layout, "y", state, files)
+    assert y == replace(layout, keep=KeepFlags(y=True), channels=(replace(rows[0], y=(-1, 2)), *rows[1:]))
+    assert state.to_dict() == before
+    state.ylims.clear()
+    assert enable_field(replace(y, keep=KeepFlags()), "y", state, files) == y
+    with pytest.raises(ValueError, match="纵轴"):
+        enable_field(initial, "y", state, files)
+
+
+@pytest.mark.parametrize("kind", ["low", "high", "band", "bandstop"])
+def test_filter_only_reports_active_parameters(kind):
+    files = {"a": Source("Torque", "Angle", "Speed")}
+    template = sample()
+    template.filter["spec"]["kind"] = kind
+    projection = project_template(template, ["a"], files)
+    state = apply_projection(ViewState("A", "", ["a"]), projection)
+    active = {"cutoff": "截止频率"} if kind in ("low", "high") else {
+        "cutoff_lo": "下限", "cutoff_hi": "上限",
+    }
+    for name in ("cutoff", "cutoff_lo", "cutoff_hi"):
+        state.time_filter["spec"][name] += 10
+        diffs = compare(state, projection).differences
+        if name in active:
+            assert len(diffs) == 1 and active[name] in diffs[0].summary
+        else:
+            assert not diffs
+        state.time_filter["spec"][name] -= 10
+    state.time_filter["spec"]["order"] = 2
+    state.time_filter["show_filtered"] = False
+    state.time_filter["show_original"] = False
+    diff, = compare(state, projection).differences
+    assert all(word in diff.summary for word in ("阶数", "原始", "滤波后"))
+
+
+def test_diff_only_describes_changed_keys_and_shared_axes():
+    files = {"a": Source("Torque", "Angle", "Speed", "Other")}
+    files["a"].filename = "run.mf4"
+    projection = project_template(sample(), ["a"], files)
+    state = apply_projection(ViewState("A", "", ["a"]), projection)
+    state.checked = [("a", "Torque"), ("a", "Other")]
+    state.axis_opts["channel_axis_groups"] = {key(*pair): "g" for pair in state.checked}
+    channels, layout = compare(state, projection).differences
+    assert "少了 Angle" in channels.summary and "多了 Other" in channels.summary
+    assert "Torque" not in channels.summary and "run.mf4" not in channels.summary
+    assert all(name in layout.summary for name in ("共轴", "Torque", "Angle", "Other"))
+
+
+def test_fixed_x_equivalence_depends_on_actual_logical_sources():
+    files = {"a": Source("Torque", "Speed", path="g", suffix="1"),
+             "b": Source("Angle", "Speed", path="g", suffix="2")}
+    for fids, equal in [(["a"], True), (["a", "b"], False)]:
+        projection = project_template(sample(), fids, files)
+        state = apply_projection(ViewState("A", "", fids), projection)
+        state.axis_opts["x_axis"] = CustomXAxisSpec(
+            mode=CHANNEL_MODE, resolver=EXACT_SOURCE, channel="Speed", source_fid="a",
+        ).to_axis_opts()
+        assert (not compare(state, projection).differences) == equal
+        assert x_source_changed(state, apply_projection(state, projection)) != equal
+
+
+def test_explicit_time_column_available_for_x_only_including_alias_picker():
+    from mf4_analyzer.io.file_data import FileData
+    import pandas as pd
+
+    df = pd.DataFrame({"t_ms": [0., 1., 2.], "Torque": [4., 5., 6.]})
+    fd = FileData("demo.csv", df, list(df.columns), {}, source_metadata={"time_column": "t_ms"})
+    files = {"f": fd}
+    template = replace(sample(), x=TemplateXAxis("channel", "t_ms"),
+                       channels=(TemplateChannel("Torque"), TemplateChannel("t_ms")))
+    projection = project_template(template, ["f"], files)
+    assert projection.x.channel == "t_ms"
+    assert projection.matched == (("f", "Torque"),)
+    missing, = projection.missing
+    assert not missing.is_x
+    assert "t_ms" not in dict(alias_candidates(template, missing, files, ["f"]))
+    alias = MissingChannel("f", "Speed", is_x=True)
+    assert "t_ms" in dict(alias_candidates(sample(), alias, files, ["f"]))
+
+
+def test_omitted_curve_is_named_as_missing_group_member():
+    files = {"a": Source("Torque", "Angle", "Speed")}
+    projection = project_template(sample(), ["a"], files)
+    state = apply_projection(ViewState("A", "", ["a"]), projection)
+    state.checked = [("a", "Torque")]
+    _, layout = compare(state, projection).differences
+    assert layout.summary == "Angle 未加入共轴组"
+
+
+def test_filter_delta_keeps_distinguishing_digits():
+    files = {"a": Source("Torque", "Angle", "Speed")}
+    template = sample()
+    template.filter["spec"]["cutoff"] = 123456.7
+    projection = project_template(template, ["a"], files)
+    state = apply_projection(ViewState("A", "", ["a"]), projection)
+    state.time_filter["spec"]["cutoff"] = 123456.8
+    diff, = compare(state, projection).differences
+    assert "123456.7 Hz → 123456.8 Hz" in diff.summary
+    assert diff.expected != diff.actual
+
+
+def test_replacement_respects_split_and_does_not_reapply_unrelated_settings():
+    files = {"f": Source("Speed", "Torque", "Angle", "T2")}
+    template = replace(
+        sample(), channels=(*sample().channels, TemplateChannel("Extra", also=("T2",))),
+        layout=TemplateLayout("overlay", (("Torque", "Angle", "Extra"),)),
+    )
+    projection = project_template(template, ["f"], files)
+    state = ViewState("A", "", ["f"], [("f", "Torque"), ("f", "Angle")])
+    state.ylims = {key("f", "[测试] Torque"): (-3., 1.)}
+    before = state.to_dict()
+    result = apply_replacement(state, projection, [("f", "T2")])
+    assert result.checked == [*state.checked, ("f", "T2")]
+    assert result.plot_mode == "subplot" and result.axis_opts == state.axis_opts
+    assert result.time_filter == state.time_filter and result.ylims == state.ylims
+    assert state.to_dict() == before
+
+
+def test_replacement_without_bounds_keeps_zoom_on_existing_shared_axis():
+    files = {"f": Source("Torque", "A")}
+    template = replace(sample(), channels=(sample().channels[0], TemplateChannel("Angle", also=("A",))))
+    projection = project_template(template, ["f"], files)
+    state = ViewState("A", "", ["f"], [("f", "Torque")])
+    state.ylims = {key("f", "[测试] Torque"): (-3., 1.)}
+    result = apply_replacement(state, projection, [("f", "A")])
+    assert result.ylims[key("f", "[测试] Torque")] == (-3., 1.)

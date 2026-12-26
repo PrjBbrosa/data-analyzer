@@ -10,7 +10,6 @@ QSS_MANIFEST = (
     "controls/inputs.qss",
     "controls/search.qss",
     "controls/input_subcontrols.qss",
-    "dialogs/channel_config_popup.qss",
     "controls/checks.qss",
     "batch/parameters.qss",
     "batch/file_manager.qss",
@@ -31,7 +30,7 @@ QSS_MANIFEST = (
     "controls/message_box.qss",
     "dialogs/message.qss",
     "controls/tool_buttons.qss",
-    "analyzer/channel_config_rail.qss",
+    "analyzer/view_template_rail.qss",
     "analyzer/toolbar.qss",
     "batch/methods.qss",
     "cockpit/toolbar.qss",
@@ -71,7 +70,7 @@ QSS_MANIFEST = (
     "analyzer/workspace.qss",
     "cockpit/review.qss",
     # Keep the local SearchField exception after its dialog-wide buttons.
-    "dialogs/channel_config.qss",
+    "dialogs/view_template.qss",
     # Must follow Inspector choice buttons to preserve the shared signature.
     "controls/segmented_choice.qss",
     "ultraview/page.qss",

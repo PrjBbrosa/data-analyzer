@@ -1,0 +1,40 @@
+/* Match the 30 px View rail with the navigator's 2 px bottom inset. */
+QToolButton#viewTemplateMenu,
+QPushButton#viewTemplateStatus {
+    min-height: 0;
+    padding: 2px 8px;
+}
+QLabel#viewTemplateCaret {
+    background-color: transparent;
+    image: url("{{ICON_COMBO_DOWN_REST}}");
+}
+QFrame#viewTemplatePopup {
+    background-color: {{SURFACE_PANEL_BG}};
+    border-style: solid;
+    border-color: {{SURFACE_STRONG_HAIRLINE}};
+    border-width: 1px;
+    border-radius: 10px;
+}
+QLabel#viewTemplateHeading {
+    font-size: 14px;
+    font-weight: 700;
+}
+QListWidget#viewTemplateRows {
+    background-color: transparent;
+    color: {{SURFACE_BODY_TEXT}};
+    outline: none;
+    border-width: 0;
+    border-style: none;
+}
+QListWidget#viewTemplateRows::item {
+    padding: 0 8px;
+    border-radius: 7px;
+}
+QListWidget#viewTemplateRows::item:hover,
+QListWidget#viewTemplateRows::item:selected {
+    background-color: {{CONTROL_ITEM_SELECTED_BG}};
+    color: {{CONTROL_ITEM_SELECTED_TEXT}};
+}
+QListWidget#viewTemplateRows::item:disabled {
+    color: {{SURFACE_CAPTION_TEXT}};
+}

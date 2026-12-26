@@ -357,6 +357,8 @@ def _coerce_appearance_channel_color_key(value: Any) -> str:
 
 def is_reusable_blank_view(state: "ViewState") -> bool:
     """True for an untouched initial time View that import may replace."""
+    if state.template_link is not None:
+        return False
     if state.attached_file_ids or state.checked or state.hidden_channels:
         return False
     if state.curve_bindings or state.remarks or state.cursor_placement:
@@ -407,8 +409,9 @@ class ViewState:
     chart_appearance: dict[str, Any] = field(
         default_factory=default_chart_appearance
     )
-    # Last for positional-compat. Optional; missing JSON → empty collection.
+    # Append optional fields to preserve positional compatibility.
     pinned_cursors: PinnedCursorCollection = field(default_factory=empty_collection)
+    template_link: dict[str, str] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -436,6 +439,11 @@ class ViewState:
             self.chart_appearance
         )
         data["pinned_cursors"] = collection_to_dict(self.pinned_cursors)
+        link = _template_link(self.template_link)
+        if link is None:
+            data.pop("template_link")
+        else:
+            data["template_link"] = link
         return data
 
     @classmethod
@@ -481,7 +489,17 @@ class ViewState:
                 data.get("chart_appearance")
             ),
             pinned_cursors=collection_from_dict(data.get("pinned_cursors")),
+            template_link=_template_link(data.get("template_link")),
         )
+
+
+def _template_link(value: Any) -> dict[str, str] | None:
+    if not isinstance(value, dict):
+        return None
+    keys = ("id", "name")
+    if any(not isinstance(value.get(key), str) or not value[key].strip() for key in keys):
+        return None
+    return {key: value[key] for key in keys}
 
 
 def _normalize_axis_opts(value: Any) -> dict[str, Any]:

@@ -57,7 +57,12 @@ def _content(view):
 
 
 def _exercise(w, app, seed):
+    from mf4_analyzer.ui.view_template import CHANNELS_ONLY, TemplateChannel, ViewTemplate
+
     rng = random.Random(seed)
+    coordinator = w._view_templates
+    template = ViewTemplate("test", "随机", (TemplateChannel("rpm"),), CHANNELS_ONLY)
+    assert coordinator.commit([template], None)
     m, stack = w.view_manager, w.chart_stack
     fid = next(iter(w.files))
 
@@ -80,6 +85,20 @@ def _exercise(w, app, seed):
         if m.split_with is not None:
             choices += ["focus", "unsplit"]
         op = rng.choice(choices)
+        # Keep the original seed streams (including the known teardown case).
+        # Interleave template commands against the current randomly chosen pane.
+        if step == 12 + seed % 10 and target.checked:
+            saved = {v.view_id: _content(v) for v in m.views}
+            assert coordinator.apply(template.id)
+            assert target.checked == [(fid, "rpm")]
+            assert coordinator.undo()
+            assert {v.view_id: _content(v) for v in m.views} == saved
+            assert coordinator.apply(template.id)
+            assert coordinator.restore()
+            assert target.checked == [(fid, "rpm")]
+            for v in m.views:
+                if v is not target:
+                    assert _content(v) == saved[v.view_id]
         i, j = rng.sample(range(n), 2) if n > 1 else (0, 0)
         print(f"seed={seed} step={step} {op} {i} {j} active={m.active} "
               f"peer={m.split_with} focus={w._focused_view_idx}", flush=True)

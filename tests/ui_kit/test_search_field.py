@@ -31,8 +31,8 @@ _SEARCH_CALL_SITES = {
     "mf4_analyzer/ui/chart_stack/ultraview/library_widgets.py": (
         ("self._search", "搜索 View、信号或分析类型…"),
     ),
-    "mf4_analyzer/ui/widgets/channel_config_manager.py": (
-        ("self.config_search", "搜索配置…"),
+    "mf4_analyzer/ui/widgets/view_template_manager.py": (
+        ("self.config_search", "搜索模板…"),
         ("self.channel_search", "搜索通道…"),
     ),
     "mf4_analyzer/ui/widgets/recent_open_popup.py": (
@@ -123,7 +123,7 @@ def test_search_field_reuses_cached_painter_icons(qapp, monkeypatch):
     monkeypatch.setattr(search_field.SearchField, "_cached_clear_icon", None)
 
     first = search_field.SearchField("搜索信号…")
-    second = search_field.SearchField("搜索配置…")
+    second = search_field.SearchField("搜索模板…")
 
     assert calls == {"search": 1, "clear": 1}
     assert first._search_button.icon().cacheKey() == second._search_button.icon().cacheKey()
@@ -190,11 +190,11 @@ def test_empty_search_escape_with_listener_stays_in_search_domain(qapp, qtbot):
 def test_eight_visible_search_surfaces_render_on_the_base_track(qapp, qtbot):
     from mf4_analyzer.acquisition_ui.history_tab import HistoryTab
     from mf4_analyzer.acquisition_ui.widgets.left_pane import LeftPane
-    from mf4_analyzer.ui.channel_config import ChannelSelectionConfig
+    from mf4_analyzer.ui.view_template import CHANNELS_ONLY, TemplateChannel, ViewTemplate
     from mf4_analyzer.ui.drawers.batch.signal_picker import SignalPickerPopup
     from mf4_analyzer.ui.file_navigator import FileNavigator
     from mf4_analyzer.ui.quickref_panel import QuickRefPanel
-    from mf4_analyzer.ui.widgets.channel_config_manager import ChannelConfigManagerDialog
+    from mf4_analyzer.ui.widgets.view_template_manager import ViewTemplateManagerDialog
     from mf4_analyzer.ui.widgets.channel_tree import MultiFileChannelWidget
     from mf4_analyzer.ui_kit.control_style import CONTROL_HEIGHTS
 
@@ -204,10 +204,8 @@ def test_eight_visible_search_surfaces_render_on_the_base_track(qapp, qtbot):
         navigator = FileNavigator()
         quickref = QuickRefPanel()
         picker = SignalPickerPopup(available_signals=["EPS_CRC"])
-        config = ChannelSelectionConfig.create(
-            "drive", "动力分析", ("EPS_CRC",), now="2026-08-09T00:00:00+00:00"
-        )
-        manager = ChannelConfigManagerDialog([config], selected_id="drive")
+        config = ViewTemplate("drive", "动力分析", (TemplateChannel("Torque"),), CHANNELS_ONLY)
+        manager = ViewTemplateManagerDialog([config], selected_id="drive")
         left_pane = LeftPane()
         history = HistoryTab(resolve_async=False)
 
@@ -222,8 +220,8 @@ def test_eight_visible_search_surfaces_render_on_the_base_track(qapp, qtbot):
             "FileNavigator": navigator.channel_list.search,
             "QuickRef": quickref._search,
             "Batch SignalPicker": picker._search,
-            "ChannelConfig config": manager.config_search,
-            "ChannelConfig channel": manager.channel_search,
+            "ViewTemplate config": manager.config_search,
+            "ViewTemplate channel": manager.channel_search,
             "Cockpit LeftPane": left_pane._search,
             "Cockpit History": history._search_box,
         }

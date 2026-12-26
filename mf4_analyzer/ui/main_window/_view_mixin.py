@@ -347,6 +347,7 @@ class ViewMixin:
         self._capture_chart_appearance_from_handle(state, canvas, handle, before)
         self._sync_custom_x_label_from_handle(state, canvas, handle, before)
         self._view_bridge.capture_canvas_ranges_into(state, canvas)
+        self._view_templates.schedule_refresh()
         self._note_user_project_mutation()
 
     def _capture_chart_appearance_from_handle(self, state, canvas, handle, before):
@@ -579,7 +580,10 @@ class ViewMixin:
         idx = self._view_index_for_canvas(canvas)
         if idx is None or not (0 <= idx < len(self.view_manager.views)):
             return
-        self._view_bridge.capture_canvas_ranges_into(self.view_manager.get(idx), canvas)
+        state = self.view_manager.get(idx)
+        self._view_bridge.capture_canvas_ranges_into(state, canvas)
+        if state.template_link and idx == self._focused_view_idx:
+            self._view_templates.ranges_changed(state)
 
     def _prepare_time_panes_for_close(self, fids):
         """Resolve plotted dependencies before removal prunes the View records."""
@@ -703,6 +707,7 @@ class ViewMixin:
         if callable(empty):
             empty(section_label='时域', view_name=state.name)
         self._sync_record_curve_tree(state)
+        self._view_templates.schedule_refresh()
 
     def _sync_focus_accent(self):
         idx = self._focused_view_idx
@@ -1549,6 +1554,7 @@ class ViewMixin:
         from ..view_bridge import capture_time_filter
 
         self.view_manager.get(idx).time_filter = capture_time_filter(self)
+        self._view_templates.schedule_refresh()
 
     def _time_filter_config_for_view(self, idx):
         from ..view_state import default_time_filter, normalize_time_filter

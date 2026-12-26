@@ -19,11 +19,11 @@ SHARED_DOMAINS = {"base", "controls"}
 # Namespaces are deliberately limited to existing component families.
 DOMAIN_IDS = {
     "analyzer": re.compile(
-        r"(?:autoAttachFiles|centralTray|channel(?:Card|Config(?:Apply|Combo|Save)|InsertLine|Search|Tree)"
+        r"(?:autoAttachFiles|centralTray|channel(?:Card|InsertLine|Search|Tree)"
         r"|file(?:Area|InsertLine|Row|Scroll|TreeInsertLine)|import(?:Notice|ProgressBar)"
         r"|computeProgress|mode(?:ActiveDot|Segment|Zone)|pane(?:Count|Header)|peekOverlay|plotRiskLabel"
         r"|recentOpen|sidePanelStrip|surface(?:HelpButton|StatusBar|TopBar|VersionButton)"
-        r"|toast|toolbar|view(?:Overflow|SectionAnchor|Split|Tab))"
+        r"|toast|toolbar|view(?:Overflow|SectionAnchor|Split|Tab|Template(?:Menu|Status|Caret|Popup|Heading|Rows)$))"
     ),
     "batch": re.compile(r"Batch|batchPreviewWarnings$"),
     "charts": re.compile(
@@ -40,7 +40,7 @@ DOMAIN_IDS = {
     ),
     "dialogs": re.compile(
         r"ChannelEditorDialog$|DbReferenceDefaultsDialog$|Dbc(?:Choice|Library)|DrawerSurface$|appMessage"
-        r"|channel(?:ConfigHtml|ConfigManagerHtml$|Editor|ExportList$|Expr)|dbReferenceDialog|heatmap(?:Selection(?:Action|Context|Dialog|Messages|Note|Table)|Snapshot)"
+        r"|viewTemplate(?:Html|ManagerHtml$)|channel(?:Editor|ExportList$|Expr)|dbReferenceDialog|heatmap(?:Selection(?:Action|Context|Dialog|Messages|Note|Table)|Snapshot)"
         r"|tableLayout"
     ),
     "inspector": re.compile(
@@ -54,7 +54,6 @@ DOMAIN_IDS = {
 DOMAIN_ANCHORS = {
     "analyzer": re.compile(r"^(?:FileNavigator|Toolbar)\b"),
     "charts": re.compile(r"^(?:ChartStack|StatsStrip)\b"),
-    "dialogs": re.compile(r'\[popupStyle="channel-config"\]'),
     "inspector": re.compile(r'^Inspector\b|\[role="preset-(?:load|save)"\]'),
     "ultraview": re.compile(r'\[chrome="ultraview"\]'),
 }
@@ -67,10 +66,10 @@ UNSCOPED = {
 }
 # Referencing an owned ID from another domain needs an exact selector and owner.
 CROSS_DOMAIN_IDS = {
-    "searchFieldIconButton": ("controls/search.qss", "dialogs/channel_config.qss", {
-        "QDialog#channelConfigManagerHtml QToolButton#searchFieldIconButton" + state
+    "searchFieldIconButton": ("controls/search.qss", "dialogs/view_template.qss", {
+        "QDialog#viewTemplateManagerHtml QToolButton#searchFieldIconButton" + state
         for state in ("", ":hover", ":pressed", ":disabled")
-    }, "Neutralize dialog-wide button chrome", "test_channel_config_manager"),
+    }, "Neutralize dialog-wide button chrome", "test_view_template_manager"),
     "DrawerSurface": ("charts/popovers.qss", "dialogs/channel_editor.qss", {
         "QDialog#DrawerSurface #ChannelEditorDialog",
     }, "Channel editor mounts in the shared drawer shell", "test_surface_layering"),
@@ -104,18 +103,18 @@ DIALOG_DESCENDANTS = {
             "QTabBar", "QTabWidget::pane", "QTabBar::tab", "QTabBar::tab:selected",
         )
     }, "test_chart_stack"),
-    "dialogs/channel_config.qss": ({
-        f"QDialog#channelConfigManagerHtml {button}{state}"
+    "dialogs/view_template.qss": ({
+        f"QDialog#viewTemplateManagerHtml {button}{state}"
         for button in ("QPushButton", "QToolButton")
         for state in ("", ":hover", ":disabled", '[role="primary"]', '[role="primary"]:hover')
     } | {
-        f"QDialog#channelConfigHtml{dialog}Dialog QPushButton{state}"
+        f"QDialog#viewTemplateHtml{dialog}Dialog QPushButton{state}"
         for dialog in ("Rename", "Import", "Discard") for state in ("", '[role="primary"]')
     } | {
-        f"QDialog#channelConfigHtml{dialog}Dialog {control}{state}"
+        f"QDialog#viewTemplateHtml{dialog}Dialog {control}{state}"
         for dialog, control in (("Rename", "QLineEdit"), ("Import", "QComboBox"))
         for state in ("", ":focus")
-    }, "test_channel_config_manager"),
+    }, "test_view_template_manager"),
     "dialogs/channel_editor.qss": ({
         '#ChannelEditorDialog QGroupBox',
         '#ChannelEditorDialog QGroupBox::title',
@@ -236,7 +235,7 @@ def cascade_order_errors(parts):
     return [f'{before} must precede {after}' for before, after in (
         ('inspector/actions.qss', 'controls/segmented_choice.qss'),
         ('ultraview/page.qss', 'ultraview/islands.qss'),
-        ('controls/search.qss', 'dialogs/channel_config.qss'),
+        ('controls/search.qss', 'dialogs/view_template.qss'),
     ) if before not in order or after not in order or order[before] >= order[after]]
 
 
@@ -263,10 +262,10 @@ def test_bare_business_selector_and_out_of_scope_comma_branch_are_rejected(rule)
 
 
 def test_existing_cross_domain_id_cannot_gain_a_new_selector():
-    parts = _with_appended_rule(iter_style_fragments(), 'dialogs/channel_config.qss',
+    parts = _with_appended_rule(iter_style_fragments(), 'dialogs/view_template.qss',
                                 'QToolButton#searchFieldIconButton:checked {}')
     errors = fragment_scope_errors(parts)
-    assert any('dialogs/channel_config.qss:' in error and 'controls/search.qss:' in error
+    assert any('dialogs/view_template.qss:' in error and 'controls/search.qss:' in error
                and 'QToolButton#searchFieldIconButton:checked' in error for error in errors)
 
 
@@ -555,22 +554,22 @@ def test_private_combo_shell_and_dynamic_plot_swatch_have_local_owners():
 
 
 @pytest.mark.parametrize("selector", [
-    "#channelConfigManagerHtml QLineEdit",
-    "QDialog#channelConfigManagerHtml > QToolButton",
-    "#channelConfigManagerHtml>QWidget>QToolButton:hover",
-    "QDialog#channelConfigManagerHtml QFrame#channelConfigHtmlHeader QLineEdit",
-    '#channelConfigManagerHtml[active="true"] QWidget > QPushButton[role="primary"]',
-    "QDialog#channelConfigManagerHtml QLineEdit#channelConfigHtmlConfigSearch, "
-    "#channelConfigManagerHtml QLineEdit",
+    "#viewTemplateManagerHtml QLineEdit",
+    "QDialog#viewTemplateManagerHtml > QToolButton",
+    "#viewTemplateManagerHtml>QWidget>QToolButton:hover",
+    "QDialog#viewTemplateManagerHtml QFrame#viewTemplateHtmlHeader QLineEdit",
+    '#viewTemplateManagerHtml[active="true"] QWidget > QPushButton[role="primary"]',
+    "QDialog#viewTemplateManagerHtml QLineEdit#viewTemplateHtmlConfigSearch, "
+    "#viewTemplateManagerHtml QLineEdit",
 ])
 def test_dialog_descendants_cannot_bypass_nested_control_guard(selector):
-    parts = _with_appended_rule(iter_style_fragments(), "dialogs/channel_config.qss",
+    parts = _with_appended_rule(iter_style_fragments(), "dialogs/view_template.qss",
                                 selector + " { min-height: 55px; }")
-    assert any("dialogs/channel_config.qss:" in error and "nested dialog controls" in error
+    assert any("dialogs/view_template.qss:" in error and "nested dialog controls" in error
                for error in fragment_scope_errors(parts))
 
 
 def test_dialog_descendant_with_an_explicit_target_stays_scoped():
-    parts = _with_appended_rule(iter_style_fragments(), "dialogs/channel_config.qss",
-                                "#channelConfigManagerHtml > QWidget QLineEdit#channelConfigHtmlConfigSearch:focus {}")
+    parts = _with_appended_rule(iter_style_fragments(), "dialogs/view_template.qss",
+                                "#viewTemplateManagerHtml > QWidget QLineEdit#viewTemplateHtmlConfigSearch:focus {}")
     assert not fragment_scope_errors(parts)

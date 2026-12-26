@@ -17,6 +17,7 @@ def _run_case(initial, tmp_path, *args):
 
 @pytest.mark.parametrize("initial", ["precision_light", "graphite"])
 def test_hot_switch_is_reversible_without_replotting(initial, tmp_path):
+    _run_case("precision_light", tmp_path, "cold-light")
     _run_case(initial, tmp_path)
 
 
@@ -99,7 +100,6 @@ def _check_first_visit(app, window):
 
 
 def _run(root):
-    import hashlib
     from time import monotonic, sleep
     from unittest.mock import patch
 
@@ -113,9 +113,8 @@ def _run(root):
     from mf4_analyzer.ui.main_window import MainWindow
     from mf4_analyzer.ui.ultraview_state import PreviewMeta, UltraViewRef
     from mf4_analyzer.ui_kit.combo_popup_shell import prepare_combo_popup
-    from mf4_analyzer.ui_kit.icons import QSS_ICON_KEYS
     from mf4_analyzer.ui_kit.motion import POLICY_OFF
-    from mf4_analyzer.ui_kit.stylesheet import load_stylesheet, read_qss_template, render_application_qss
+    from mf4_analyzer.ui_kit.stylesheet import load_stylesheet
     from mf4_analyzer.ui_kit.theme_runtime import switch_theme
     from mf4_analyzer.ui_kit.themes.active import decorative_effects, theme_id
     from scripts.capture_qss_offscreen_baseline import _isolate_qsettings
@@ -126,6 +125,11 @@ def _run(root):
     _isolate_qsettings(root)
     fusion = QPalette(app.palette())
     load_stylesheet(app)
+    cold_light = root / "cold-light.qss"
+    if "cold-light" in sys.argv:
+        assert theme_id() == "precision_light" and app.styleSheet()
+        cold_light.write_bytes(app.styleSheet().encode())
+        return
 
     window = MainWindow()
     window.resize(1260, 810)
@@ -290,9 +294,9 @@ def _run(root):
     if initial != "precision_light":
         assert switch_theme(app, "precision_light") is True
     assert app.palette() == fusion
-    text = render_application_qss(read_qss_template(), {key: f"ICON/{key}" for key in QSS_ICON_KEYS})
-    # The light sheet a fresh process renders. Update it after a QSS change.
-    assert hashlib.sha256(text.encode()).hexdigest() == "a420b114a66d6e50777c1ebd126faed00e65b1955a8ca8d8636d0e685087cf50"
+    # Compare the installed sheet (including theme-specific icon paths)
+    # with the same checkout started without any hot switches.
+    assert app.styleSheet().encode() == cold_light.read_bytes()
 
 
 if __name__ == "__main__":
