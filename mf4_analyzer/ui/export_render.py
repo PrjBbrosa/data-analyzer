@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import math
 from contextlib import ExitStack, contextmanager
+from contextvars import ContextVar
 
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QPen, QPixmap
@@ -11,6 +12,16 @@ from PyQt5.QtWidgets import QGraphicsView, QWidget
 
 MAX_EXPORT_EDGE = 8192
 MAX_EXPORT_PIXELS = 32_000_000
+
+_RENDER_DENSITY: ContextVar[float] = ContextVar("chart_render_density", default=0.0)
+
+
+def render_density() -> float:
+    """Pixels per logical pixel of the running off-screen render, else 0.
+
+    A widget painted through ``QWidget.render`` still reports the monitor DPR.
+    """
+    return _RENDER_DENSITY.get()
 
 
 def export_density(width: int, height: int, requested: float) -> float:
@@ -80,7 +91,11 @@ def render_widget(widget: QWidget, scale: float) -> QPixmap:
     pix.setDevicePixelRatio(density)
     pix.fill(Qt.transparent)
     view = getattr(widget, "_glw", widget)
-    with _paint_curves_at_density(view, density / widget.devicePixelRatioF()):
-        QWidget.render(widget, pix)
+    token = _RENDER_DENSITY.set(density)
+    try:
+        with _paint_curves_at_density(view, density / widget.devicePixelRatioF()):
+            QWidget.render(widget, pix)
+    finally:
+        _RENDER_DENSITY.reset(token)
     pix.setDevicePixelRatio(1.0)
     return pix

@@ -133,7 +133,7 @@ def test_missing_placeholder_and_stale_keep_old_image(qapp):
     statuses = {missing: STATUS_MISSING, stale: STATUS_STALE}
     image = compose_board(board, records, statuses, scale=1)
     assert image.width() == 1600
-    # 2× contain-fit must not upscale a 16×16 raw preview past 100%.
+    # A 16×16 raw preview keeps its 1× share of the card at 2×, no more.
     tiny_ref = make_ref("frf", "tiny")
     board2 = default_board()
     set_layout(board2, "split_horizontal")
@@ -148,7 +148,7 @@ def test_missing_placeholder_and_stale_keep_old_image(qapp):
         for x in range(composed.width()):
             if QColor(composed.pixel(x, y)).name() == "#ff00aa":
                 magenta += 1
-    assert 0 < magenta <= 16 * 16
+    assert magenta == 32 * 32
 
 
 def test_free_grid_export_includes_far_cards_not_live_viewport(qapp):
@@ -922,3 +922,31 @@ def test_original_frf_uses_live_render_and_keeps_displayed_ranges(qtbot):
     assert capture.store.get(ref).image is preview
     assert canvas.get_visible_xlim() == before
     assert win.chart_stack.current_mode() == "frf"
+
+
+def test_cached_cards_keep_their_share_beside_a_live_redraw(qapp):
+    import numpy as np
+
+    board = default_board()
+    set_layout(board, "split_horizontal")
+    live, cached = make_ref("time", "live"), make_ref("time", "cached")
+    add_ref(board, live)
+    add_ref(board, cached)
+    store = PreviewStore()
+    store.publish(live, _image(1600, 900, color="#ff0000"), digest="a", meta=_meta(live))
+    store.publish(cached, _image(1600, 900, color="#00ff00"), digest="b", meta=_meta(cached))
+    records = {ref: store.get(ref) for ref in (live, cached)}
+    # The live View is redrawn at twice the cached density for this export.
+    records[live].image = _image(3200, 1800, color="#ff0000")
+
+    def drawn(image, argb):
+        raw = image.constBits().asstring(image.byteCount())
+        yy, xx = np.where(np.frombuffer(raw, np.uint32).reshape(image.height(), image.width()) == argb)
+        return int(np.ptp(xx)) + 1, int(np.ptp(yy)) + 1
+
+    for scale in (0, 1, 2, 4):
+        image = compose_board(board, records, dict.fromkeys(records, "fresh"), scale=scale)
+        # Smooth scaling may blend the outermost column with the card.
+        assert np.allclose(drawn(image, 0xffff0000), drawn(image, 0xff00ff00), atol=2), scale
+    native = compose_board(board, records, dict.fromkeys(records, "fresh"), scale=0)
+    assert drawn(native, 0xffff0000) == (3200, 1800)

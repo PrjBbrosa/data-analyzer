@@ -62,7 +62,9 @@ def test_time_copy_menu_zoom_is_one_shot_and_save_matches_default(qtbot, monkeyp
     QApplication.sendEvent(button, QContextMenuEvent(QContextMenuEvent.Mouse, QPoint(3, 3)))
     menu = button.findChild(QMenu)
     assert menu and menu.isVisible()
-    assert [a.data() for a in menu.actions()] == [0, 1, 2, 4]
+    default = 2 * canvas.devicePixelRatioF()
+    assert [a.data() for a in menu.actions()] == [s for s in (0, 1, 2, 4) if s != default]
+    assert menu.actions()[0].text() == f"默认高清（{default:g}×）"
     menu.actions()[-1].trigger()
     menu.close()
     assert captured[-1].width() == canvas.width() * 4
@@ -135,3 +137,67 @@ def test_output_budget_applies_to_combined_panes_before_rendering(qtbot):
     density = combined_scale([left, right], 4) * left.devicePixelRatioF()
     assert (2 * round(1600 * density) + 8) * round(1600 * density) <= 32_000_000
     assert export_density(3000, 600, 4) * 3000 == pytest.approx(8192)
+
+
+def _spectrum(qtbot):
+    from mf4_analyzer.ui.pg_canvas.line_canvas import PgLineCanvas
+
+    canvas = PgLineCanvas()
+    qtbot.addWidget(canvas)
+    canvas.resize(1600, 900)
+    canvas.show()
+    freq = np.linspace(0, 2000, 65536)
+    amp = np.abs(np.random.default_rng(7).standard_normal(freq.size))
+    amp += 20 * np.exp(-((freq - 300) ** 2) / 40)
+    t = np.linspace(0, 10, 4000)
+    canvas.plot_spectra([dict(label="a", color="#1769e0", freq=freq, amp=amp, time=t, signal=np.sin(t))],
+                        xlim=(0, 2000), amp_label="A", title="t")
+    qtbot.waitUntil(lambda: canvas._aa_on and canvas._aa_latch.session_open)
+    return canvas
+
+
+def test_copy_cost_never_reaches_the_screen_aa_latch(qtbot):
+    canvas = _spectrum(qtbot)
+    canvas._glw.viewport().repaint()
+    latch = canvas._aa_latch
+    # Any frame offered to the latch would now trip it.
+    latch.first_ms = latch.steady_ms = 0.0
+    before = (latch.epoch, latch.frames, canvas._last_frame_paint_ms)
+    assert canvas.grab_pixmap(scale=2).width() == round(3200 * canvas.devicePixelRatioF())
+    assert (latch.epoch, latch.frames, canvas._last_frame_paint_ms) == before
+    assert latch.session_open and not latch.blacklist
+    # The guard is scoped to the capture. Screen frames still count.
+    canvas._glw.viewport().repaint()
+    assert latch.blacklist
+
+
+@pytest.mark.parametrize("kind", ["fft", "time"])
+@pytest.mark.parametrize("scale", [1.5, 2, 4])
+def test_tiled_export_matches_the_whole_path(qtbot, monkeypatch, kind, scale):
+    import mf4_analyzer.ui.pg_canvas.time_tiled_aa as tiles
+
+    if kind == "fft":
+        canvas = _spectrum(qtbot)
+    else:
+        from mf4_analyzer.ui.pg_canvases import TimeDomainCanvasPG
+
+        canvas = TimeDomainCanvasPG()
+        qtbot.addWidget(canvas)
+        canvas.resize(900, 600)
+        canvas.show()
+        x = np.linspace(0, 60, 60000)
+        canvas.plot_channels([(f"c{i}", True, x, np.sin(2 * (i + 1) * x)
+                               + .01 * np.random.default_rng(i).standard_normal(x.size), color, "Nm", "f")
+                              for i, color in enumerate(("#1769e0", "#00a67d"))], mode="subplot")
+        qtbot.waitUntil(lambda: canvas._quality.aa_on)
+    draw, hits = tiles.draw_tiled_path, []
+
+    def observe(*args, **kwargs):
+        hits.append(draw(*args, **kwargs))
+        return hits[-1]
+
+    monkeypatch.setattr(tiles, "draw_tiled_path", observe)
+    tiled = canvas.grab_pixmap(scale=scale).toImage()
+    assert any(hits)
+    monkeypatch.setattr(tiles, "draw_tiled_path", lambda *args, **kwargs: False)
+    assert tiled == canvas.grab_pixmap(scale=scale).toImage()

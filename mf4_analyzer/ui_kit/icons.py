@@ -539,7 +539,6 @@ class Icons:
     ultraview_author_laser = _ultraview_factory("author_laser")
     ultraview_author_connector = _ultraview_factory("author_connector")
     ultraview_display = _ultraview_factory("display")
-    ultraview_presentation = _ultraview_factory("presentation")
     ultraview_overview = _ultraview_factory("overview")
     ultraview_fit = _ultraview_factory("fit")
     ultraview_fit_to_image = _ultraview_factory("fit_to_image")

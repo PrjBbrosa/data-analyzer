@@ -13,6 +13,7 @@ from PyQt5.QtWidgets import QGraphicsItem, QWidget
 from . import _binding  # noqa: F401
 import pyqtgraph as pg
 
+from ..export_render import render_density
 from ..time_xaxis import TIME_MODE
 from .render_profile import envelope_ink_dev_px
 from .renderer import _TIME_CAPTURE
@@ -26,6 +27,12 @@ _TILE = 16
 _PENS = {
     (Qt.SquareCap, Qt.BevelJoin): ((1.2, 1.4, 1.5, 1.6), 4),
     (Qt.FlatCap, Qt.MiterJoin): ((1.35, 1.5, 1.9), 6),
+}
+# Exports scale the pen with the output density, so its width is open-ended.
+# Same reach per pen width as above, rounded up, plus the same AA allowance.
+_EXPORT_REACH = {
+    (Qt.SquareCap, Qt.BevelJoin): 0.75,
+    (Qt.FlatCap, Qt.MiterJoin): 2.0,
 }
 
 
@@ -41,6 +48,9 @@ class TimePlotCurveItem(pg.PlotCurveItem):
     """Time subplots paint into their cache, overlay axes draw directly."""
 
     def paint(self, painter, option, widget):
+        if (_plain_line(self) and render_density() and _export_density(painter.device())
+                and draw_tiled_path(painter, self.xData, self.yData, self.opts['pen'])):
+            return
         if _plain_line(self) and not _TIME_CAPTURE.get():
             canvas = self._time_canvas()
             if (canvas is not None and not sip.isdeleted(canvas)
@@ -96,6 +106,14 @@ class AnalysisPlotCurveItem(pg.PlotCurveItem):
         super().paint(painter, option, widget)
 
 
+def _export_density(device) -> float:
+    """Output density when ``device`` is a widget redirected above its own DPR."""
+    density = render_density()
+    if isinstance(device, QWidget) and density > device.devicePixelRatioF():
+        return density
+    return 0.0
+
+
 def _plain_cached_line(curve):
     return curve.cacheMode() == QGraphicsItem.DeviceCoordinateCache and _plain_line(curve)
 
@@ -122,12 +140,17 @@ def draw_tiled_path(painter, x, y, pen, *, analysis=False):
             or painter.compositionMode() != QPainter.CompositionMode_SourceOver
             or painter.paintEngine().type() != QPaintEngine.Raster):
         return False
-    widths, margin = _PENS.get((pen.capStyle(), pen.joinStyle()), ((), 0))
-    if pen.widthF() not in widths:
-        return False
     dev = painter.device()
     width, height = dev.width(), dev.height()
     dpr = dev.devicePixelRatioF()
+    style = pen.capStyle(), pen.joinStyle()
+    widths, margin = _PENS.get(style, ((), 0))
+    exporting = _export_density(dev)
+    if exporting and style in _EXPORT_REACH:
+        dpr = exporting
+        margin = math.ceil(_EXPORT_REACH[style] * pen.widthF()) + 2
+    elif pen.widthF() not in widths:
+        return False
     # A widget reports logical dimensions. Its backing store may also
     # include a parent offset. Use widget-local device columns for both
     # subdivision and clipping. Pixmap/image dimensions are already pixels.
@@ -137,7 +160,7 @@ def draw_tiled_path(painter, x, y, pen, *, analysis=False):
     # Never walk the source series. This path only accepts a bounded display
     # envelope and a device within Qt's reliable raster coordinate range.
     if (not 0 < width <= 16384 or not 0 < height <= 16384
-            or len(x) > 8 * width or not 1 <= dpr <= 2
+            or len(x) > 8 * width or not (exporting or 1 <= dpr <= 2)
             or transform.type() > QTransform.TxScale or not transform.isInvertible()
             or transform.m11() <= 0 or x.ndim != 1 or y.ndim != 1
             or x.dtype.kind != 'f' or y.dtype.kind != 'f'

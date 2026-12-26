@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QApplication, QGraphicsItem
 
 from mf4_analyzer.ui_kit import native_window
 
+from ..export_render import render_density
 from . import _binding  # noqa: F401
 from ._backref import _CanvasBackref
 
@@ -192,7 +193,9 @@ def _frame_timed_view_class(base):
             finally:
                 try:
                     owner = getattr(self, _FRAME_TIMER_OWNER_ATTR, None)
-                    if owner is not None:
+                    # A copy or preview paints at another density. Its cost
+                    # says nothing about the screen frame the latch guards.
+                    if owner is not None and not render_density():
                         frame_ms = (perf_counter() - t0) * 1000.0
                         owner._last_frame_paint_ms = frame_ms
                         if owner._aa_backstop_armed:

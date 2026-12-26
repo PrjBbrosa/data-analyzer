@@ -60,7 +60,6 @@ from .layouts import (
     card_summary,
     content_rect,
     logical_board_size,
-    preview_reading_box,
     slot_rects,
 )
 from .preview_store import PreviewStore
@@ -536,15 +535,19 @@ def _draw_preview(painter, record, status, x, y, w, h, factor) -> None:
             message += "\nUltraView 不会自动计算"
         painter.drawText(QRect(x, y, w, h), Qt.AlignCenter | Qt.TextWordWrap, message)
         return
-    # Keep cached images at native size when no live chart can be rendered.
-    dw, dh = _contain_size(image.width(), image.height(), w, h)
+    # Every card keeps its 1× proportions. A cached image beside a live redraw
+    # is enlarged with the board instead of shrinking inside its frame.
+    dw, dh = _contain_size(image.width(), image.height(), w, h, factor)
     scaled = image.scaled(dw, dh, Qt.KeepAspectRatio, Qt.SmoothTransformation)
     ox = x + max(0, (w - scaled.width()) // 2)
     oy = y + max(0, (h - scaled.height()) // 2)
     painter.drawImage(ox, oy, scaled)
 
 
-def _contain_size(raw_w: int, raw_h: int, box_w: int, box_h: int) -> tuple[int, int]:
+def _contain_size(
+    raw_w: int, raw_h: int, box_w: int, box_h: int, factor: float = 1.0,
+) -> tuple[int, int]:
     if raw_w <= 0 or raw_h <= 0 or box_w <= 0 or box_h <= 0:
         return 0, 0
-    return preview_reading_box(box_w, box_h, (raw_w, raw_h))
+    scale = min(box_w / raw_w, box_h / raw_h, factor)
+    return max(1, round(raw_w * scale)), max(1, round(raw_h * scale))

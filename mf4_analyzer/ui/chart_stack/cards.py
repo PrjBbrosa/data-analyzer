@@ -37,6 +37,7 @@ from ..pg_canvas.frf_canvas import PgFrfCanvas
 from ..pg_canvas.line_canvas import PgLineCanvas
 
 from ._helpers import (
+    _HIDPI_EXPORT_SCALE,
     _strip_subplots_action,
     _find_action,
     _apply_mdi_icons,
@@ -405,8 +406,11 @@ class _ChartCard(QWidget):
         menu = QMenu(self._copy_btn)
         menu.setAttribute(Qt.WA_DeleteOnClose)
         apply_rounded_menu_chrome(menu)
+        default = _HIDPI_EXPORT_SCALE * self.devicePixelRatioF()
         for scale in (0, 1, 2, 4):
-            label = "原始清晰度（默认高清）" if not scale else f"{scale}×"
+            if scale == default:
+                continue
+            label = f"{scale}×" if scale else f"默认高清（{default:g}×）"
             action = menu.addAction(label)
             action.setData(scale)
             action.triggered.connect(partial(self._copy_at_scale, scale))

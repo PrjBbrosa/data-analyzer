@@ -2386,13 +2386,16 @@ def test_save_figure_uses_hidpi_scale(qapp, qtbot, monkeypatch, tmp_path):
         QFileDialog, "getSaveFileName", staticmethod(lambda *a, **k: (out, "PNG (*.png)"))
     )
     captured = {}
-    real_grab = cs._time_card.canvas.grab_pixmap
+    canvas_type = type(cs._time_card.canvas)
+    real_grab = canvas_type.grab_pixmap
 
-    def _spy_grab(scale=1.0):
+    def _spy_grab(canvas, scale=1.0):
         captured["scale"] = scale
-        return real_grab(scale=scale)
+        return real_grab(canvas, scale=scale)
 
-    monkeypatch.setattr(cs._time_card.canvas, "grab_pixmap", _spy_grab)
+    # The renderer reads undeclared names through the canvas, so an instance
+    # attribute would also replace Renderer.grab_pixmap and recurse.
+    monkeypatch.setattr(canvas_type, "grab_pixmap", _spy_grab)
     cs._time_card.toolbar.save_figure()
 
     assert captured.get("scale", 1.0) > 1.0, (
@@ -3485,7 +3488,7 @@ def test_bottom_hint_bar_discovery_slot_advances_when_marked(qapp, tmp_path):
     assert card._hint_discovery.text() == "顶部按钮支持快捷键，悬停按钮即可查看"
 
     card.mark_discovered("toolbar.shortcuts_exist")
-    assert card._hint_discovery.text() == "点击蓝色双页图标高清复制，右键选清晰度"
+    assert card._hint_discovery.text() == "蓝色双页图标高清复制，右键选清晰度"
 
 
 def test_copy_button_marks_copy_image_discovered(qapp, tmp_path):

@@ -138,14 +138,6 @@ def icon_paths(name: str) -> tuple[QPainterPath, QPainterPath]:
         p.lineTo(14.5, 16.6)
         p.quadTo(16.5, 16.6, 16.5, 14.6)
         p.lineTo(16.5, 12)
-    elif name == "presentation":
-        box(3, 3.8, 14, 9.6, 1.7)
-        line(10, 13.4, 10, 16.4)
-        line(7, 16.6, 13, 16.6)
-        fill.moveTo(8.7, 6.5)
-        fill.lineTo(8.7, 10.7)
-        fill.lineTo(12.1, 8.6)
-        fill.closeSubpath()
     elif name == "overview":
         box(3, 3.5, 14, 13, 2)
         box(9.2, 9.2, 5, 4.4, .9)

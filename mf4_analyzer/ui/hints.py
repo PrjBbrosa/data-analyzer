@@ -315,7 +315,7 @@ _HINTS = (
     ),
     Hint(
         id="chart.copy_image",
-        text="点击蓝色双页图标高清复制，右键选清晰度",
+        text="蓝色双页图标高清复制，右键选清晰度",
         surface="discovery",
         retire_on="copy_image",
         priority=95,
