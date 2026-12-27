@@ -193,3 +193,49 @@ def test_real_filedata_shape_is_supported():
     assert risk.level is PlotRiskLevel.DANGER
     assert risk.channel_count == 1
     assert risk.sample_total == n
+
+
+def _native_file(channels, *, hidden=()):
+    """One clock per channel, as a multi-rate MF4 registers it."""
+    from mf4_analyzer.io.native_signal_store import (
+        AxisSpec,
+        ChannelSpec,
+        NativeSignalStore,
+    )
+
+    axes, specs = [], []
+    for i, (name, time) in enumerate(channels.items()):
+        time = np.asarray(time, dtype=float)
+        axes.append(AxisSpec(f"ax{i}", f"clk-{i}", "time", "s", time))
+        specs.append(ChannelSpec(i, 1, name, f"ax{i}", np.zeros(time.size), unit="Nm"))
+    fd = FileData.from_native_store(
+        "risk.mf4", NativeSignalStore.build("risk", tuple(axes), tuple(specs)),
+    )
+    fd.logical_hidden.update(hidden)
+    return fd
+
+
+def test_native_channels_count_their_own_clocks():
+    files = {0: _native_file({"fast": np.arange(100) / 100, "slow": np.arange(10) / 10})}
+    checked = [(0, "fast", "#1f77b4"), (0, "slow", "#ff7f0e")]
+
+    risk = _estimate(checked, files)
+    assert (risk.channel_count, risk.sample_total) == (2, 110)
+    assert risk.max_channel_samples == 100
+
+    risk = _estimate(checked, files, time_range=(0.0, 0.5))
+    assert risk.sample_total == 51 + 6
+
+
+def test_native_channel_that_cannot_be_drawn_is_skipped():
+    files = {0: _native_file({"a": np.arange(10.0), "gone": np.arange(10.0)}, hidden=("gone",))}
+    risk = _estimate(
+        [(0, "a", "#1f77b4"), (0, "gone", "#ff7f0e"), (0, "missing", "#2ca02c")], files,
+    )
+    assert (risk.channel_count, risk.sample_total) == (1, 10)
+
+
+def test_native_overlay_still_reports_danger():
+    names = {f"ch{i}": np.arange(10.0) for i in range(9)}
+    risk = _estimate([(0, name, "#1f77b4") for name in names], {0: _native_file(names)})
+    assert risk.level is PlotRiskLevel.DANGER

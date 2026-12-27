@@ -10,6 +10,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QTimer
 from PyQt5.QtWidgets import QColorDialog, QMessageBox
 
+from ...io.signal_access import channel_in_source
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
 from ..chart_appearance_model import (
     KIND_AXIS_BINDING,
@@ -438,7 +439,7 @@ class ViewMixin:
             unit = next((
                 channel_unit(fd, applied.channel)
                 for fd in self.files.values()
-                if applied.channel in fd.data.columns
+                if channel_in_source(fd, applied.channel)
             ), "")
         unit = str(unit).strip()
         token = f"({unit})"

@@ -413,6 +413,7 @@ lesson by default.
 | [频谱预览缩放后按最终文字位置检查 Y 轴重叠](fft-preview-y-tick-resize.md) | 调整频谱预览分隔条、共享 Y 轴刻度或端点文字位置。 | See lesson |
 | [曲线标注要按实际鼠标路径和事件限流验证](curve-hover-real-mouse-path.md) | 调整悬停预览、单击与拖动判定、场景事件优先级时。 | See lesson |
 | [独立通道按原始选区确定分析时钟](native-analysis-clock-selection.md) | 修改采样率判定、原生 MF4、时间平移、滤波、分析预览或批处理取数。 | See lesson |
+| [绘图前后的辅助步骤也要支持多采样率来源](native-side-paths-read-legacy-table.md) | 修改绘图前的估算、确认、标签或统计，或其中读取 `fd.data` / `fd.time_array`。 | `pytest tests/ui/test_plot_risk.py tests/ui/test_native_overlay_switch.py` |
 | [时域分屏行高变化与滚动缓存](subplot-height-and-scroll-cache.md) | 调整每屏张数、预览回滚或排查高分屏纵向滚动慢帧。 | See lesson |
 | [并排 View 进出时检查首次重绘](comparison-tab-first-paint.md) | 调整分析页并排布局、重挂 QSplitter 或排查 View 标签切换闪帧。 | See lesson |
 | [Verify the next calculation and export after closing a source](source-close-downstream-results.md) | Changing source removal, automatic file activation, or shared plot reset. | See lesson |

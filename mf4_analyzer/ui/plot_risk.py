@@ -8,6 +8,14 @@ from typing import Mapping, Sequence
 
 import numpy as np
 
+from ..io.file_data import SourceClosedError
+from ..io.signal_access import (
+    SignalAccessError,
+    channel_in_source,
+    has_independent_time,
+    read_signal,
+)
+
 
 class PlotRiskLevel(str, Enum):
     OK = "ok"
@@ -61,12 +69,12 @@ def estimate_time_overlay_risk(
             reasons=(),
         )
 
-    kept = _kept_channels(checked, files)
+    clocks = _channel_clocks(checked, files)
     sample_cache: dict[int, int] = {}
     per_channel_samples = [
-        _count_time_samples(fd, time_range, sample_cache) for fd, _ch in kept
+        _count_time_samples(clock, time_range, sample_cache) for clock in clocks
     ]
-    channel_count = len(kept)
+    channel_count = len(clocks)
     sample_total = int(sum(per_channel_samples))
     max_channel_samples = max(per_channel_samples, default=0)
     effective_filter_enabled = bool(filter_enabled)
@@ -130,10 +138,14 @@ def estimate_time_overlay_risk(
     )
 
 
-def _kept_channels(
+def _channel_clocks(
     checked: Sequence[tuple], files: Mapping[object, object]
-) -> list[tuple[object, object]]:
-    kept = []
+) -> list[object]:
+    """Time axis of every drawable checked channel.
+
+    A multi-rate source has no shared table, so each channel brings its own.
+    """
+    clocks = []
     for item in checked:
         if len(item) < 2:
             continue
@@ -141,11 +153,15 @@ def _kept_channels(
         fd = files.get(fid)
         if fd is None:
             continue
-        columns = getattr(getattr(fd, "data", None), "columns", ())
-        if ch not in columns:
+        if has_independent_time(fd, ch):
+            try:
+                clocks.append(read_signal(fd, ch).time)
+            except (SignalAccessError, SourceClosedError):
+                pass  # The plot shows its own placeholder for this channel.
             continue
-        kept.append((fd, ch))
-    return kept
+        if channel_in_source(fd, ch):
+            clocks.append(getattr(fd, "time_array", None))
+    return clocks
 
 
 def _series_per_channel(
@@ -158,11 +174,10 @@ def _series_per_channel(
 
 
 def _count_time_samples(
-    fd: object,
+    time_axis: object,
     time_range: tuple[float, float] | None,
     sample_cache: dict[int, int],
 ) -> int:
-    time_axis = getattr(fd, "time_array", None)
     if time_axis is None:
         return 0
     cache_key = id(time_axis)
