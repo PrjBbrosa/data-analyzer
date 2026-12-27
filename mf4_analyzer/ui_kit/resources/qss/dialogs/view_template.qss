@@ -202,7 +202,7 @@ QLabel#viewTemplateHtmlImportStatLabel { color: {{DIALOG_CHANNEL_CONFIG_IMPORT_S
 QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRemoveOne {
     min-width: 0;
     min-height: 0;
-    max-height: 34px;
+    max-height: 50px;
     padding: 0;
     border-color: transparent;
     border-radius: 8px;
@@ -244,4 +244,105 @@ QLabel#viewTemplateHtmlError {
 QLabel#viewTemplateHtmlFileStatus {
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 12px;
+}
+/* Values that open an editor. Flat until hovered, after the generic button
+ * rule above. The right padding keeps the text clear of the drawn chevron. */
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlField {
+    min-height: 0;
+    padding: 0 20px 0 4px;
+    border-color: transparent;
+    border-radius: 6px;
+    background-color: transparent;
+    color: {{SURFACE_BODY_TEXT}};
+    font-weight: 400;
+    text-align: left;
+}
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlGroup,
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRange {
+    min-height: 0;
+    padding: 0 20px 0 10px;
+    border-color: transparent;
+    border-radius: 6px;
+    background-color: transparent;
+    color: {{SURFACE_BODY_TEXT}};
+    font-weight: 400;
+    text-align: left;
+}
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlStatus {
+    min-height: 0;
+    padding: 0 20px 0 10px;
+    border-color: transparent;
+    border-radius: 8px;
+    background-color: {{SURFACE_SECTION_BG}};
+    color: {{SURFACE_BODY_TEXT}};
+    font-weight: 600;
+    text-align: left;
+}
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlField[tone="off"],
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlGroup[tone="off"],
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRange[tone="off"] {
+    color: {{SURFACE_CAPTION_TEXT}};
+}
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlGroup[tone="active"] {
+    color: {{SURFACE_ACTIVE_TEXT}};
+    font-weight: 600;
+}
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlGroup[tone="warning"],
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlStatus[tone="warning"] {
+    color: {{SURFACE_WARNING_TEXT}};
+    font-weight: 600;
+}
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlField:hover,
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlGroup:hover,
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRange:hover,
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlStatus:hover {
+    border-color: {{DIALOG_CHANNEL_CONFIG_BUTTON_EDGE_HOVER}};
+    background-color: {{DIALOG_CHANNEL_CONFIG_BUTTON_BG_HOVER}};
+}
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlField:focus,
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlGroup:focus,
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRange:focus,
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlStatus:focus {
+    border-color: {{CONTROL_ACCENT}};
+}
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlField:disabled,
+QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlStatus:disabled {
+    border-color: transparent;
+    background-color: transparent;
+    color: {{SURFACE_CAPTION_TEXT}};
+}
+QDialog#viewTemplateManagerHtml QToolButton#viewTemplateHtmlAlias {
+    /* A zero here would replace the fixed height and let the layout crush it. */
+    min-height: 18px;
+    padding: 0 3px;
+    border-color: transparent;
+    border-radius: 5px;
+    background-color: transparent;
+    color: {{SURFACE_CAPTION_TEXT}};
+    font-size: 11px;
+    font-weight: 400;
+}
+QDialog#viewTemplateManagerHtml QToolButton#viewTemplateHtmlAlias:hover {
+    border-color: transparent;
+    background-color: {{SURFACE_HOVER_TINT}};
+    color: {{SURFACE_BODY_TEXT}};
+}
+QWidget#viewTemplateHtmlNameDetails { background-color: transparent; }
+QLabel#viewTemplateHtmlAbsent {
+    background-color: transparent;
+    color: {{SURFACE_WARNING_TEXT}};
+    font-size: 11px;
+}
+QHeaderView#viewTemplateHtmlChannelHeader {
+    border: none;
+    background-color: {{SURFACE_PANEL_BG}};
+}
+QHeaderView#viewTemplateHtmlChannelHeader::section {
+    padding: 0 11px;
+    border: none;
+    border-bottom: 1px solid {{SURFACE_STRONG_HAIRLINE}};
+    background-color: {{SURFACE_PANEL_BG}};
+    color: {{SURFACE_CAPTION_TEXT}};
+    font-size: 11px;
+    font-weight: 400;
 }

@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import (
     QLabel,
     QPushButton,
     QScrollArea,
+    QWidget,
 )
 
 from mf4_analyzer.ui.view_state import ViewState
@@ -59,6 +60,12 @@ def _action(dialog, label):
 
 def _remove_button(table, index):
     return table.cellWidget(index, 4)
+
+
+def _detail(dialog, row, kind):
+    """A widget on the second line of a channel name, if the row has one."""
+    host = dialog.channel_table.cellWidget(row, 0)
+    return host.findChild(QWidget, f"viewTemplateHtml{kind}") if host else None
 
 
 def _dialog(qtbot, configs, selected_id=None, checked=None, **kwargs):
@@ -120,9 +127,9 @@ def test_sidebar_and_detail_describe_the_active_template(qtbot):
     assert _display_updated(config.updated_at) in dialog.name_edit.toolTip()
     assert dialog.channel_table.columnCount() == 5
     assert dialog.channel_table.item(0, 0).text() == "EPS_CRC"
-    assert dialog.channel_table.item(0, 3).text() == ""
+    assert _detail(dialog, 0, "Absent") is None
     assert dialog.channel_table.item(0, 1).text() == ""
-    assert dialog.channel_table.item(1, 3).text() == "当前文件没有"
+    assert _detail(dialog, 1, "Absent").text() == "当前文件没有"
     assert dialog.channel_table.item(2, 1).text() == "Nm"
     assert "缺 1 个" in dialog.match_chip.text()
     assert set(dialog.checks) == {"x", "filter", "layout", "y"}
@@ -183,7 +190,7 @@ def test_settings_aliases_and_auto_apply_are_draft_only(qtbot):
     assert dialog.checks["filter"].isEnabled() and not dialog.checks["filter"].isChecked()
     dialog.auto.click()
     assert "自动" in dialog.config_row_widget("drive").meta_label.text()
-    dialog.channel_table.cellWidget(0, 2).menu().actions()[0].trigger()
+    _detail(dialog, 0, "Alias").menu().actions()[0].trigger()
     dialog.btn_update.click()
     assert not dialog.drafts[0].keep.x
     assert dialog.drafts[0].x == config.x
@@ -954,7 +961,7 @@ def test_no_view_explains_why_update_is_unavailable(qtbot):
     assert not dialog.btn_new.isEnabled()
     assert not dialog.btn_update.isEnabled()
     assert "View" in dialog.match_chip.text()
-    assert dialog.channel_table.isColumnHidden(3)
+    assert _detail(dialog, 0, "Absent") is None
 
 
 @pytest.mark.parametrize("work", [(760, 540), (720, 420)])
@@ -1020,8 +1027,8 @@ def test_alias_counts_fit_and_menu_retains_full_names(qtbot, qapp):
     dialog = _dialog(qtbot, [template])
     qtbot.waitExposed(dialog)
     qapp.processEvents()
-    for button, names in ((dialog.x_alias, template.x.also),
-                          (dialog.channel_table.cellWidget(0, 2), aliases)):
-        assert button.text() == "也认 2 个"
+    for button, names, text in ((dialog.x_alias, template.x.also, "横坐标也认 2 个"),
+                                (_detail(dialog, 0, "Alias"), aliases, "也认 2 个")):
+        assert button.text() == text
         assert button.width() >= button.sizeHint().width()
         assert [action.text() for action in button.menu().actions()] == [f"去掉 {n}" for n in names]

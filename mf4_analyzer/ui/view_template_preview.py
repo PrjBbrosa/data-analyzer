@@ -29,6 +29,8 @@ class PreviewCurve:
 class TemplatePreview:
     x: tuple[str, str]
     curves: tuple[PreviewCurve, ...]
+    # The template was edited by hand since these curves were drawn.
+    stale: bool = False
 
 
 def point_limit(count):
@@ -180,7 +182,9 @@ def sample_curve(x, y, x_range, y_range, monotonic, limit=2000):
 def encode(preview):
     curves = [[c.name, base64.b64encode(zlib.compress(c.points)).decode("ascii"), c.color]
               for c in preview.curves]
-    raw = json.dumps({"v": 2, "x": preview.x, "curves": curves},
+    # Older versions ignore the extra key and keep showing the old curves.
+    stale = {"stale": True} if preview.stale else {}
+    raw = json.dumps({"v": 2, "x": preview.x, "curves": curves, **stale},
                      ensure_ascii=False, separators=(",", ":"))
     if len(raw.encode()) > _MAX_BYTES:
         raise ValueError("模板小图超过 24 KB")
@@ -236,6 +240,6 @@ def decode(raw):
                 if any((a == 255) != (b == 255) for a, b in zip(points[::2], points[1::2])):
                     return None
             curves.append(PreviewCurve(name, points, tuple(color)))
-        return TemplatePreview(tuple(x), tuple(curves))
+        return TemplatePreview(tuple(x), tuple(curves), obj.get("stale") is True)
     except (ValueError, KeyError, RecursionError, zlib.error):
         return None

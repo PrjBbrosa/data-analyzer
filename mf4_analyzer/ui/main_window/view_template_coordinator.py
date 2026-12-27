@@ -138,7 +138,9 @@ class ViewTemplateCoordinator(QObject):
             not status.missing or any(d.field not in ("channels", "layout") for d in status.differences)
         ):
             return
-        count = len(usable_curves(template, self.previews.get(template.id)))
+        stored = self.previews.get(template.id)
+        # Curves drawn before a manual edit are replaced even by fewer ones.
+        count = 0 if stored and stored.stale else len(usable_curves(template, stored))
         if count >= min(MAX_CURVES, len(template.channels)):
             return
         if template.keep.filter:
@@ -337,7 +339,7 @@ class ViewTemplateCoordinator(QObject):
             projection = project_template(template, before.attached_file_ids, self.window.files)
         if not projection.matched:
             return self._reject(f"“{template.name}”在当前 View 中没有匹配的通道")
-        target = apply_projection(before, projection)
+        target = apply_projection(before, projection, refit=not restoring)
         return self._apply(owner, before, target, f"已套用“{template.name}”")
 
     def restore(self):

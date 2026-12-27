@@ -85,11 +85,13 @@ def _rows(template, compact):
     return list(rows.values())[:4] if compact else list(rows.values())
 
 
-def _caption(template, usable, current):
+def _caption(template, preview, usable, current):
     if not template.keep.x:
         return "横坐标随当前 View"
     if not usable:
         return "当前图还没画完" if current else "套用一次后显示真实曲线"
+    if preview.stale:
+        return "曲线在下次套用后更新"
     name = template.x.name or "时间"
     count = len(template.channels) - len(usable)
     return f"{name} · 另有 {count} 个通道没有曲线" if count else name
@@ -113,7 +115,7 @@ def paint_preview(painter, rect, template, preview=None, colors=None, *, missing
     else:
         rows = tuple(((None, display_data_color(colors[c.name]), False),)
                      for c in template.channels[:12 if large else 6])
-    caption = _caption(template, usable, current) if large else ""
+    caption = _caption(template, preview, usable, current) if large else ""
     pixmap = _bitmap(template.id, int(rect.width()), int(rect.height()),
                      painter.device().devicePixelRatioF(), theme_epoch(), rows, caption)
     painter.drawPixmap(QPointF(rect.topLeft()), pixmap)
@@ -208,7 +210,7 @@ class TemplateThumb(QWidget):
     def set_preview(self, template, preview=None, colors=None, *, missing=()):
         self._template, self._preview = template, preview
         self._colors, self._missing = colors, tuple(missing)
-        caption = _caption(template, usable_curves(template, preview), self._current) if template else ""
+        caption = _caption(template, preview, usable_curves(template, preview), self._current) if template else ""
         self.setToolTip(caption)
         self.update()
 

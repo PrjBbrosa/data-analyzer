@@ -35,6 +35,9 @@ class TemplateChannel:
     unit: str = ""
     also: tuple[str, ...] = ()
     y: tuple[float, float] | None = None
+    # Refit to new data on apply. Without it, a missing ``y`` means the range
+    # was never recorded, and applying leaves the View's own range alone.
+    y_auto: bool = False
 
 
 @dataclass(frozen=True)
@@ -103,6 +106,7 @@ class TemplateProjection:
     # Only the canvas key prefix and numeric ranges, never the source data.
     ranges: dict[ChannelKey, tuple[str, tuple[float, float] | None]]
     source_labels: dict[str, str]
+    auto: frozenset[ChannelKey] = frozenset()
 
 
 def physical_key(fid, fd) -> str:
@@ -213,15 +217,17 @@ def project_template(template: ViewTemplate, fids, files) -> TemplateProjection:
             if row.name in ids
         }
     ranges = {}
+    auto = frozenset()
     if template.keep.y:
         for key, row in matched.items():
             fid, name = key
             ranges[key] = (files[fid].get_prefixed_channel(name), row.y)
+        auto = frozenset(key for key, row in matched.items() if row.y_auto)
     labels = {
         fid: f"{getattr(files[fid], 'filename', fid)}{getattr(files[fid], 'label_suffix', '')}"
         for fid in available
     }
-    return TemplateProjection(template, tuple(matched), tuple(missing), x, axis_groups, ranges, labels)
+    return TemplateProjection(template, tuple(matched), tuple(missing), x, axis_groups, ranges, labels, auto)
 
 
 def _row_names(template):
@@ -270,6 +276,7 @@ def selected_projection(state: ViewState, projection: TemplateProjection) -> Tem
         matched=tuple(key for key in projection.matched if key not in ignored),
         groups={key: gid for key, gid in projection.groups.items() if key not in encoded},
         ranges={key: value for key, value in projection.ranges.items() if key not in ignored},
+        auto=projection.auto - ignored,
     )
 
 
@@ -359,6 +366,24 @@ def _named_ranges(projection, groups, settings):
             yield key, encoded, bounds
 
 
+def _refit(projection, groups, settings, keys=None):
+    """Canvas keys whose saved range must go, so the canvas fits the new data.
+
+    One fixed member decides a shared axis. Otherwise one automatic member
+    refits the whole axis, including members that never recorded a range.
+    """
+    fixed, auto = set(), set()
+    for key, (_, limits) in projection.ranges.items():
+        axis = groups.get(_encode_channel_key(key), key)
+        if limits is not None:
+            fixed.add(axis)
+        elif key in projection.auto:
+            auto.add(axis)
+    for key, (prefix, _) in projection.ranges.items():
+        if (keys is None or key in keys) and groups.get(_encode_channel_key(key), key) in auto - fixed:
+            yield from _y_keys(key[0], prefix, settings)
+
+
 def apply_replacement(state: ViewState, projection: TemplateProjection, keys) -> ViewState:
     """Add one resolved Y row without replaying other template settings."""
     result = deepcopy(state)
@@ -391,11 +416,19 @@ def apply_replacement(state: ViewState, projection: TemplateProjection, keys) ->
             and (key in keys or groups.get(_encode_channel_key(key)) in affected)
         }
         result.ylims.update(_ranges(replace(projection, ranges=ranges), groups, result.time_filter))
+    # A new axis fits its data. A live shared axis keeps the current zoom.
+    alone = {key for key in keys if _encode_channel_key(key) not in groups}
+    for encoded in _refit(projection, groups, result.time_filter, alone):
+        result.ylims.pop(encoded, None)
     return result
 
 
-def apply_projection(state: ViewState, projection: TemplateProjection) -> ViewState:
-    """Build an independent candidate. No widget readback or source mutation."""
+def apply_projection(state: ViewState, projection: TemplateProjection, *, refit=True) -> ViewState:
+    """Build an independent candidate. No widget readback or source mutation.
+
+    Restoring passes ``refit=False``: automatic axes are never reported as
+    different, so restoring must not move them either.
+    """
     result = deepcopy(state)
     template = projection.template
     if not projection.matched:
@@ -428,6 +461,9 @@ def apply_projection(state: ViewState, projection: TemplateProjection) -> ViewSt
         result.chart_appearance, kept_channels=keys, live_group_ids=groups.values(),
     )
     result.ylims.update(_ranges(projection, groups, result.time_filter))
+    if refit:
+        for encoded in _refit(projection, groups, result.time_filter):
+            result.ylims.pop(encoded, None)
     return result
 
 
@@ -441,7 +477,7 @@ def _frequency(value):
 
 def _filter_label(value):
     if not value["enabled"]:
-        return "未启用"
+        return "不滤波"
     spec = value["spec"]
     kind = spec["kind"]
     title = _FILTER_LABELS[kind]
@@ -498,11 +534,12 @@ def _x_label(name, label):
 def describe(template: ViewTemplate) -> dict[str, str]:
     x, layout = template.x, template.layout
     count = sum(row.y is not None for row in template.channels)
+    auto = "自动" if any(row.y_auto for row in template.channels) else ""
     return {
         "x": _x_label(x.name, x.label) if x else "",
         "filter": _filter_label(normalize_time_filter(template.filter)) if template.filter else "",
         "layout": _layout_label(layout.plot_mode, layout.axis_groups) if layout else "",
-        "y": f"{count} 个通道" if count else "",
+        "y": f"{count} 个通道" if count else auto,
     }
 
 
@@ -712,13 +749,30 @@ def _checked_values(state, files, primary, *, capture_y):
     return checked
 
 
+def has_ranges(channels) -> bool:
+    return any(row.y is not None or row.y_auto for row in channels)
+
+
+def _share_fixed(channels, groups):
+    """An automatic channel that joined a fixed axis takes that axis's range."""
+    rows = {row.name: row for row in channels}
+    for group in groups:
+        limits = [rows[name].y for name in group if rows[name].y is not None]
+        if limits:
+            y = min(lo for lo, _ in limits), max(hi for _, hi in limits)
+            for name in group:
+                if rows[name].y_auto:
+                    rows[name] = replace(rows[name], y=y, y_auto=False)
+    return list(rows.values())
+
+
 def enable_field(template: ViewTemplate, key: str, state: ViewState, files) -> ViewTemplate:
     """Enable one recorded value, or seed just that value from the current View."""
     if key not in ("x", "filter", "layout", "y"):
         raise ValueError("未知的模板设置")
     result = replace(template, keep=replace(template.keep, **{key: True}))
     if key == "y":
-        if any(row.y is not None for row in template.channels):
+        if has_ranges(template.channels):
             return result
     elif getattr(template, key) is not None:
         return result
@@ -756,13 +810,15 @@ def _capture(state, files, template):
     for row in template.channels:
         if row.name in checked:
             unit, bounds = checked.pop(row.name)
-            channels.append(replace(row, unit=unit or row.unit, y=(bounds or row.y) if keep.y else row.y))
+            # The View always holds numbers and cannot tell an automatic range.
+            y = (bounds or row.y) if keep.y and not row.y_auto else row.y
+            channels.append(replace(row, unit=unit or row.unit, y=y))
         elif row.name in missing:
             channels.append(row)
     channels.extend(TemplateChannel(name, unit, y=y) for name, (unit, y) in checked.items())
     if not channels:
         raise ValueError("请至少勾选一个普通通道")
-    if keep.y and not any(row.y is not None for row in channels):
+    if keep.y and not has_ranges(channels):
         raise ValueError("当前没有可保存的纵轴范围")
     x = template.x
     unavailable_x = x and x.mode == CHANNEL_MODE and projection.x is None
@@ -772,6 +828,8 @@ def _capture(state, files, template):
     names = {row.name for row in channels}
     if keep.layout:
         layout = _capture_layout(state, primary, layout, missing, names)
+        if keep.y:
+            channels = _share_fixed(channels, layout.axis_groups)
     elif layout:
         groups = tuple(tuple(n for n in group if n in names) for group in layout.axis_groups)
         layout = replace(layout, axis_groups=tuple(g for g in groups if g))
@@ -790,7 +848,7 @@ def capture_template(state, files, keep, *, name, template_id, replacing=None) -
             used = [fid for fid, name in state.checked if name in (row.name, *row.also)]
             # Two of its names checked in one file are two separate curves.
             if used and len(set(used)) == len(used):
-                rows.append(replace(row, y=None))
+                rows.append(replace(row, y=None, y_auto=False))
         x = replacing.x
         same_x = keep.x and x and x.mode == CHANNEL_MODE and _axis(state).channel in (x.name, *x.also)
         draft = replace(draft, channels=tuple(rows), x=x if same_x else None)

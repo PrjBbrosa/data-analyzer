@@ -7,8 +7,8 @@ from datetime import datetime
 from functools import partial
 from pathlib import Path
 
-from PyQt5.QtCore import QEvent, QTimer, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QIcon, QPixmap
+from PyQt5.QtCore import QEvent, QRect, QTimer, Qt, pyqtSignal
+from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QBoxLayout,
@@ -26,6 +26,9 @@ from PyQt5.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableWidget,
     QTableWidgetItem,
     QToolButton,
@@ -34,9 +37,13 @@ from PyQt5.QtWidgets import (
 )
 
 from .. import view_template as model
+from .. import view_template_edit as edit
 from ..view_state import ViewState
 from ..view_template import ViewTemplate
 from .view_template_dialogs import FIELDS
+from .view_template_editors import (
+    ChoicePopup, DifferencePopup, FieldButton, FilterPopup, RangePopup, group_name,
+)
 from .elided_label import ElidedLabel
 from ...ui_kit.control_style import CONTROL_HEIGHTS
 from ...ui_kit.dialog_button_defaults import set_unique_default_button
@@ -53,6 +60,7 @@ from ..data_color import display_data_color
 from .pill_switch import PillSwitch, PillSwitchLabel
 from .view_template_thumb import TemplateThumb, preview_colors
 from ...ui_kit.widgets import SearchField
+from ...ui_kit.widgets.segmented_choice import SegmentedChoice
 from ..view_template_transfer import (
     MAX_TRANSFER_BYTES,
     TRANSFER_SUFFIX,
@@ -62,6 +70,18 @@ from ..view_template_transfer import (
     serialize_transfer,
 )
 from ...ui_kit.themes.active import SURFACE_COLORS
+
+
+_NO_VIEW = "先打开文件并勾选通道"
+_MODES = (("subplot", "分屏"), ("overlay", "叠加"))
+_NAME, _UNIT, _GROUP, _RANGE, _REMOVE = range(5)
+
+
+def _range_text(state):
+    limits, auto = state
+    if limits is not None:
+        return f"{limits[0]:.6g} ~ {limits[1]:.6g}"
+    return "自动" if auto else "未记录"
 
 
 def _display_updated(value: str) -> str:
@@ -168,6 +188,35 @@ class _ConfigRow(QFrame):
         super().mouseReleaseEvent(event)
 
 
+class _CellDelegate(QStyledItemDelegate):
+    def updateEditorGeometry(self, editor, option, index):  # noqa: N802
+        """Cell widgets fill the cell. By default the ::item padding shrinks them."""
+        editor.setGeometry(option.rect)
+
+
+class _NameDelegate(_CellDelegate):
+    """Color bar and name. A second line, if any, belongs to the cell widget."""
+
+    LINE = 30
+
+    def paint(self, painter, option, index):
+        opt = QStyleOptionViewItem(option)
+        self.initStyleOption(opt, index)
+        text, opt.text = opt.text, ""
+        style = opt.widget.style()
+        style.drawControl(QStyle.CE_ItemViewItem, opt, painter, opt.widget)
+        rect = QRect(opt.rect)
+        if index.data(Qt.UserRole + 1):
+            rect.setHeight(self.LINE)
+        painter.save()
+        painter.fillRect(QRect(rect.x() + 6, rect.center().y() - 1, 14, 3), QColor(index.data(Qt.UserRole) or 0))
+        painter.setFont(opt.font)
+        painter.setPen(QColor(SURFACE_COLORS["SURFACE_BODY_TEXT"]))
+        area = rect.adjusted(27, 0, -6, 0)
+        painter.drawText(area, Qt.AlignVCenter, painter.fontMetrics().elidedText(text, Qt.ElideMiddle, area.width()))
+        painter.restore()
+
+
 class ViewTemplateManagerDialog(QDialog):
     """Persist the working templates and their local previews only on Save."""
 
@@ -216,6 +265,10 @@ class ViewTemplateManagerDialog(QDialog):
         self._active_id = self._initial_active_id(selected_id)
         self._baseline_previews = dict(previews or {})
         self._previews = dict(self._baseline_previews)
+        # The template each preview was drawn from, to notice later hand edits.
+        self._basis = {t.id: t for t in self._baseline}
+        # Per template: ranges that channels had before joining an axis group.
+        self._own: dict[str, dict] = {}
         self._capture_preview = capture_preview
         self._undo_callback: Callable[[], None] | None = None
         self._closing = False
@@ -316,7 +369,7 @@ class ViewTemplateManagerDialog(QDialog):
         footer.setSpacing(8)
         footer.setContentsMargins(14, 10, 14, 10)
         self.btn_new = QPushButton("新建", self)
-        self.btn_new.setToolTip("从当前 View 新建" if self._state.checked else "先勾选通道")
+        self.btn_new.setToolTip("从当前 View 新建" if self._state.checked else _NO_VIEW)
         self.btn_new.clicked.connect(self._create_from_checked)
         self.btn_import = QPushButton("导入…", self)
         self.btn_import.clicked.connect(self._import_from_file)
@@ -364,13 +417,13 @@ class ViewTemplateManagerDialog(QDialog):
         detail.addWidget(self.name_error)
 
         self.preview_layout = QBoxLayout(QBoxLayout.LeftToRight)
-        self.preview_layout.setSpacing(12)
+        self.preview_layout.setSpacing(10)
         detail.addLayout(self.preview_layout)
         self.thumb = TemplateThumb(body)
         self.thumb.setFixedSize(300, 168)
         self.preview_layout.addWidget(self.thumb, 0, Qt.AlignCenter)
         options = QGridLayout()
-        options.setHorizontalSpacing(6)
+        options.setHorizontalSpacing(5)
         options.setVerticalSpacing(6)
         options.setColumnStretch(2, 1)
         self.checks, self.values = {}, {}
@@ -380,13 +433,28 @@ class ViewTemplateManagerDialog(QDialog):
             self.checks[key] = switch
             options.addWidget(switch, i, 0)
             options.addWidget(PillSwitchLabel(label, switch, body), i, 1)
-            self.values[key] = ElidedLabel(parent=body)
-            options.addWidget(self.values[key], i, 2)
+            field = self.values[key] = FieldButton(
+                body, down=key in ("x", "layout"), elide=Qt.ElideMiddle if key == "x" else Qt.ElideRight,
+            )
+            field.setFixedHeight(30)
+            field.clicked.connect(getattr(self, f"_edit_{key}"))
+            options.addWidget(field, i, 2)
+            options.setRowMinimumHeight(i, self.CONTROL_HEIGHT)
+        modes = QComboBox(body)
+        for value, label in _MODES:
+            modes.addItem(label, value)
+        self.layout_choice = SegmentedChoice(body).bind(modes)
+        self.layout_choice.currentIndexChanged.connect(self._mode_chosen)
+        options.addWidget(self.layout_choice, 2, 2)
         self.x_alias = QToolButton(body)
-        options.addWidget(self.x_alias, len(FIELDS), 0, 1, 3)
+        self.x_alias.setObjectName("viewTemplateHtmlAlias")
+        self.x_alias.setFixedHeight(20)
+        options.addWidget(self.x_alias, len(FIELDS), 0, 1, 3, Qt.AlignLeft)
         self.preview_layout.addLayout(options, 1)
         status = QHBoxLayout()
-        self.match_chip = ElidedLabel(parent=body)
+        self.match_chip = FieldButton(body, down=True, object_name="viewTemplateHtmlStatus")
+        self.match_chip.setFixedHeight(self.CONTROL_HEIGHT)
+        self.match_chip.clicked.connect(self._show_differences)
         status.addWidget(self.match_chip, 1)
         self.btn_update = QPushButton("用当前 View 更新", body)
         self.btn_update.setProperty("role", "quiet")
@@ -404,32 +472,47 @@ class ViewTemplateManagerDialog(QDialog):
         table.setSelectionMode(QAbstractItemView.SingleSelection)
         table.setSelectionBehavior(QAbstractItemView.SelectRows)
         table.setShowGrid(False)
-        table.setMinimumHeight(76)
+        table.setMinimumHeight(112)
         table.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Ignored)
         table.verticalHeader().hide()
-        table.verticalHeader().setDefaultSectionSize(36)
-        table.horizontalHeader().hide()
-        table.horizontalHeader().setMinimumSectionSize(28)
-        table.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
-        for col, width in enumerate((62, 112, 98, 34), 1):
-            table.setColumnWidth(col, width)
+        table.verticalHeader().setDefaultSectionSize(34)
+        header = table.horizontalHeader()
+        header.setObjectName("viewTemplateHtmlChannelHeader")
+        header.setFixedHeight(26)
+        header.setDefaultAlignment(Qt.AlignLeft | Qt.AlignVCenter)
+        header.setHighlightSections(False)
+        header.setSectionsClickable(False)
+        header.setMinimumSectionSize(28)
+        header.setSectionResizeMode(QHeaderView.Fixed)
+        header.setSectionResizeMode(_NAME, QHeaderView.Stretch)
+        table.setItemDelegate(_CellDelegate(table))
+        table.setItemDelegateForColumn(_NAME, _NameDelegate(table))
         table.installEventFilter(self)
         detail.addWidget(table, 1)
         self.empty_channels = QLabel("没有通道", body)
         self.empty_channels.setAlignment(Qt.AlignCenter)
         detail.addWidget(self.empty_channels, 1)
+        self.bottom_layout = QBoxLayout(QBoxLayout.LeftToRight)
         self.btn_add_current = QPushButton("加入当前勾选的通道", body)
         self.btn_add_current.clicked.connect(self._add_current_checked)
         self._control(self.btn_add_current)
-        detail.addWidget(self.btn_add_current, 0, Qt.AlignLeft)
+        self.bottom_layout.addWidget(self.btn_add_current, 0, Qt.AlignLeft)
+        self.bottom_layout.addStretch(1)
         self.auto = QCheckBox("打开新文件时，自动用它建一个 View", body)
         self.auto.clicked.connect(self._set_auto)
-        detail.addWidget(self.auto)
+        self.bottom_layout.addWidget(self.auto)
+        detail.addLayout(self.bottom_layout)
 
     def _fit_preview(self):
         width = self.body_scroll.viewport().width()
         self.thumb.setFixedSize(*((300, 168) if width >= 520 else (240, 134)))
-        self.preview_layout.setDirection(QBoxLayout.LeftToRight if width >= 460 else QBoxLayout.TopToBottom)
+        direction = QBoxLayout.LeftToRight if width >= 460 else QBoxLayout.TopToBottom
+        self.preview_layout.setDirection(direction)
+        self.bottom_layout.setDirection(direction)
+        roomy = width >= 520
+        for column, size in ((_UNIT, 50 if roomy else 44), (_GROUP, 82 if roomy else 78),
+                             (_RANGE, 146 if roomy else 112), (_REMOVE, 34)):
+            self.channel_table.setColumnWidth(column, size)
 
     def _build_toast(self) -> None:
         self.toast = QFrame(self)
@@ -530,19 +613,62 @@ class ViewTemplateManagerDialog(QDialog):
 
     def is_dirty(self) -> bool:
         active = self._active_config()
-        return (self._drafts != self._baseline or self.default_id != self._baseline_default
+        edited = self._drafts != self._baseline and (
+            [edit.canonical(t) for t in self._drafts] != [edit.canonical(t) for t in self._baseline]
+        )
+        return (edited or self.default_id != self._baseline_default
                 or bool(self._preview_changes()) or bool(active and self.name_edit.text() != active.name))
 
+    def _preview(self, template):
+        """The recorded curves, marked once hand edits no longer match them."""
+        preview, basis = self._previews.get(template.id), self._basis.get(template.id)
+        if preview and not preview.stale and basis and edit.shape_changed(basis, template, preview):
+            return replace(preview, stale=True)
+        return preview
+
     def _preview_changes(self):
-        return {t.id: self._previews.get(t.id) for t in self._drafts
-                if self._previews.get(t.id) != self._baseline_previews.get(t.id)}
+        return {t.id: preview for t in self._drafts
+                if (preview := self._preview(t)) != self._baseline_previews.get(t.id)}
 
     def mark_saved(self):
+        self._previews = {t.id: self._preview(t) for t in self._drafts}
         self._baseline = list(self._drafts)
+        self._basis = {t.id: t for t in self._drafts}
+        self._own.clear()
         self._baseline_default = self.default_id
         self._baseline_previews = dict(self._previews)
         self._flash("模板已保存", None)
         self._sync_chrome()
+
+    def _snapshot(self):
+        return (list(self._drafts), self.default_id, dict(self._previews), dict(self._basis),
+                dict(self._own), self._active_id)
+
+    def _restore(self, before):
+        self._drafts, self.default_id, self._previews, self._basis, self._own, self._active_id = before
+        self._flash("已撤销", None)
+        self._rebuild_all()
+
+    def _changed(self, before, text="", *, undo=True):
+        """Finish a draft change. An older undo would also drop this change."""
+        if text:
+            self._flash(text, partial(self._restore, before) if undo else None)
+        else:
+            self._undo_callback = None
+            self._toast_timer.stop()
+            self.toast.hide()
+        self._rebuild_all()
+
+    def _apply_edit(self, template, text="", *, own=None):
+        """Adopt an edited draft of the active template."""
+        config = self._active_config()
+        if template == config:
+            return
+        before = self._snapshot()
+        self._replace_active(template)
+        if own is not None:
+            self._own[template.id] = own
+        self._changed(before, text)
 
     def export_payload(self, *, current_only: bool) -> bytes:
         configs = [self._active_config()] if current_only else list(self._drafts)
@@ -584,7 +710,7 @@ class ViewTemplateManagerDialog(QDialog):
             config
             for config in self._drafts
             if query in config.name.casefold()
-            or any(query in row.name.casefold() for row in config.channels)
+            or any(query in name.casefold() for row in config.channels for name in (row.name, *row.also))
         ]
 
     def _visible_channels(self, config: ViewTemplate) -> list[str]:
@@ -626,7 +752,7 @@ class ViewTemplateManagerDialog(QDialog):
             row = _ConfigRow(
                 config,
                 active=config.id == self._active_id,
-                preview=self._previews.get(config.id),
+                preview=self._preview(config),
                 parent=self.config_list,
             )
             row.clicked.connect(self._on_config_row_clicked)
@@ -660,8 +786,11 @@ class ViewTemplateManagerDialog(QDialog):
         enabled = config is not None
         self.body_scroll.setVisible(enabled)
         self.no_templates.setVisible(not enabled)
-        self.btn_add_current.setEnabled(enabled and bool(self._state.checked))
-        self.btn_update.setEnabled(enabled and bool(self._state.checked))
+        usable = bool(self._state.checked)
+        self.btn_add_current.setEnabled(enabled and usable)
+        self.btn_add_current.setToolTip("" if usable else _NO_VIEW)
+        self.btn_update.setEnabled(enabled and usable)
+        self.btn_update.setToolTip("录入通道和已开启的设置，自动的纵轴保持自动" if usable else _NO_VIEW)
         self.auto.setChecked(enabled and config.id == self.default_id)
         if not self.name_error.full_text():
             self.name_edit.setText(config.name if config else "")
@@ -671,18 +800,30 @@ class ViewTemplateManagerDialog(QDialog):
         self.channel_search.setVisible(enabled and len(config.channels) > 12)
         if self.channel_search.isHidden():
             self.channel_search.clear()
-        self.thumb.set_preview(config, self._previews.get(self._active_id))
+        self.thumb.set_preview(config, self._preview(config) if config else None)
         values = model.describe(config) if config else {}
         for key, label in FIELDS:
             value = values.get(key, "")
-            hint = value or ("从当前 View 录入" if enabled else "未记录")
-            self.checks[key].setChecked(enabled and getattr(config.keep, key))
-            self.checks[key].setToolTip(f"{label}   {hint}")
+            on = enabled and getattr(config.keep, key)
+            self.checks[key].setChecked(on)
+            self.checks[key].setToolTip(f"{label}   {value or ('从当前 View 录入' if enabled else '未记录')}")
             brief = value.split(" · ")[0]
             if key == "x" and config and config.x:
                 brief = config.x.name or "时间"
-            self.values[key].setText(brief or "未记录")
-            self.values[key].setToolTip(hint)
+            if key == "y" and config:
+                brief = edit.range_summary(config)
+            self.values[key].setAccessibleName(f"编辑{label}")
+            self.values[key].set_value(brief if on else "随 View", tone="" if on else "off",
+                                       hint=value if on else "随当前 View，编辑后启用")
+        by_template = enabled and config.keep.layout and config.layout is not None
+        self.layout_choice.setVisible(by_template)
+        self.values["layout"].setVisible(not by_template)
+        if by_template:
+            combo = self.layout_choice.bound_combo()
+            combo.blockSignals(True)
+            combo.setCurrentIndex(combo.findData(config.layout.plot_mode))
+            combo.blockSignals(False)
+            self.layout_choice.sync_from_bound_combo()
         if not config:
             self.channel_table.setRowCount(0)
             self.empty_channels.show()
@@ -690,41 +831,163 @@ class ViewTemplateManagerDialog(QDialog):
             return
         if config.x and config.x.also:
             self._alias_menu(self.x_alias, None, config.x.also)
+            self.x_alias.setText(f"横坐标{self.x_alias.text()}")
             self.x_alias.show()
         projection = model.view_projection(config, self._state, self._files)
-        status = model.compare(self._state, projection)
+        status = self._status = model.compare(self._state, projection)
         self._matched = {name for _, name in projection.matched}
-        if not self._target_count:
-            text = "无可用 View"
-        elif status.missing:
-            text = f"缺 {len(status.missing)} 个"
-        elif status.differences:
-            text = f"有 {len(status.differences)} 处不同"
+        parts = []
+        if self._target_count:
+            if status.missing:
+                parts.append(f"缺 {len(status.missing)} 个")
+            if status.differences:
+                parts.append(f"有 {len(status.differences)} 处不同")
+            text = "，".join(parts) or "和当前 View 一致"
         else:
-            text = "和当前 View 一致"
-        self.match_chip.setText(text)
+            text = "没有可用的 View，仍可修改模板"
+        self.match_chip.setEnabled(bool(parts))
+        self.match_chip.set_value(text, hint="查看具体差异" if parts else "",
+                                  tone="warning" if status.missing and parts else "")
         self._rebuild_channel_rows()
 
     def _set_auto(self, checked):
-        self._dismiss_error()
+        before = self._snapshot()
+        other = next((t for t in self._drafts if t.id == self.default_id and t.id != self._active_id), None)
         self.default_id = self._active_id if checked else None
-        self._rebuild_config_rows()
-        self._sync_chrome()
+        self._changed(before, f"已改用这个模板，“{other.name}”不再自动套用" if other and checked else "")
 
     def _set_keep(self, key, checked):
         template = self._active_config()
         if checked:
+            recorded = model.has_ranges(template.channels) if key == "y" else getattr(template, key) is not None
+            if not recorded and not self._target_count:
+                # Nothing to record from, so ask for the value itself.
+                self.checks[key].setChecked(False)
+                getattr(self, f"_edit_{key}")()
+                return
             try:
-                source = self._state if self._has_view else None
-                updated = model.enable_field(template, key, source, self._files)
+                updated = model.enable_field(template, key, self._state, self._files)
             except ValueError as exc:
                 self.checks[key].setChecked(False)
                 self.set_error(str(exc))
                 return
         else:
             updated = replace(template, keep=replace(template.keep, **{key: checked}))
-        self._replace_active(updated)
-        self._rebuild_all()
+        self._apply_edit(updated)
+
+    def _note(self, key, verb="确定"):
+        config = self._active_config()
+        return "" if getattr(config.keep, key) else f"{verb}后将启用模板的{dict(FIELDS)[key]}设置。"
+
+    def _open_editor(self, popup, anchor, name):
+        popup.applied.connect(partial(self._editor_applied, name))
+        popup.popup(anchor)
+        return popup
+
+    def _editor_applied(self, name, template, leaving):
+        # 确定 is explicit. Leaving by a click elsewhere should be reversible.
+        self._apply_edit(template, f"已应用{name}的修改" if leaving else "")
+
+    def _edit_x(self, _checked=False):
+        config = self._active_config()
+        rows = [("", "时间", "", False)]
+        for name, unit, available in edit.x_choices(config, self._files, self._state.attached_file_ids):
+            absent = self._target_count and not available
+            rows.append((name, name, " · ".join(p for p in ("当前文件没有" if absent else "", unit) if p), bool(absent)))
+        notes = [] if self._target_count else ["没有打开文件，只列出模板里的通道。"]
+        notes.append(self._note("x", "选择"))
+        popup = ChoicePopup(rows, config.x.name if config.x else None, self, title="横坐标", width=300,
+                            search="搜索横坐标通道…" if len(rows) > 8 else "", note="".join(notes))
+        popup.chosen.connect(partial(self._x_chosen, {name: unit for name, unit, _ in edit.x_choices(
+            config, self._files, self._state.attached_file_ids)}))
+        popup.popup(self.values["x"])
+
+    def _x_chosen(self, units, name):
+        self._apply_edit(edit.set_x(self._active_config(), name, units.get(name, "")))
+
+    def _edit_filter(self, _checked=False):
+        config = self._active_config()
+        self._open_editor(FilterPopup(config, partial(edit.set_filter, config), self, note=self._note("filter")),
+                          self.values["filter"], "滤波")
+
+    def _edit_layout(self, _checked=False):
+        config = self._active_config()
+        popup = ChoicePopup([(value, label, "", False) for value, label in _MODES],
+                            config.layout.plot_mode if config.layout else None, self, title="排布", width=160)
+        popup.chosen.connect(self._layout_chosen)
+        popup.popup(self.values["layout"])
+
+    def _with_layout(self):
+        """Start from the View's groups when the template never recorded any."""
+        config = self._active_config()
+        if config.layout is None and self._target_count:
+            try:
+                return model.enable_field(config, "layout", self._state, self._files)
+            except ValueError:
+                pass  # Same-name channels in different groups: start ungrouped.
+        return config
+
+    def _layout_chosen(self, mode):
+        self._apply_edit(edit.set_plot_mode(self._with_layout(), mode))
+
+    def _mode_chosen(self, index):
+        self._layout_chosen(_MODES[index][0])
+
+    def _edit_y(self, _checked=False, channel=None, anchor=None):
+        config = self._active_config()
+        if not config.channels:
+            self.set_error("请先加入通道")
+            return
+        seeds = edit.view_ranges(config, self._state, self._files) if self._target_count else {}
+        self._open_editor(
+            RangePopup(config, partial(edit.set_ranges, config), self, channel=channel, seeds=seeds,
+                       note=self._note("y")),
+            anchor or self.values["y"], "纵轴范围",
+        )
+
+    def _edit_range(self, channel, _checked=False):
+        self._edit_y(channel=channel, anchor=self.sender())
+
+    def _edit_group(self, channel, _checked=False):
+        config = self._with_layout()
+        groups = config.layout.axis_groups if config.layout else ()
+        units = {row.name: row.unit for row in config.channels}
+        rows = [(None, "独立", "", False)]
+        current = None
+        for i, members in enumerate(groups):
+            if channel in members:
+                current = i
+            kinds = list(dict.fromkeys(units[name] or "无单位" for name in members))
+            clash = any(kind != (units[channel] or "无单位") for kind in kinds)
+            rows.append((i, group_name(i), f"{'单位不同：' if clash else ''}{'、'.join(kinds)} · {len(members)} 个", clash))
+        if current is None or len(groups[current]) > 1:
+            rows.append((len(groups), f"新建 {group_name(len(groups))}", "", False))
+        note = "加入已有组会改用该组的纵轴范围，改回独立时还原。" + self._note("layout", "选择")
+        popup = ChoicePopup(rows, current, self, title=f"{channel} 的共轴组", note=note)
+        popup.chosen.connect(partial(self._group_chosen, config, channel))
+        popup.popup(self.sender())
+
+    def _group_chosen(self, config, channel, target):
+        updated, own = edit.set_axis_group(config, channel, target, self._own.get(config.id, {}))
+        rows = {row.name: row for row in updated.channels}
+        groups = updated.layout.axis_groups
+        members = next((group for group in groups if channel in group), ())
+        if not members:
+            text = f"{channel} 已改为独立"
+        elif len(members) == 1:
+            text = f"已新建 {group_name(groups.index(members))}，再把其他通道选到这一组即可共轴"
+        else:
+            text = f"{channel} 已加入 {group_name(groups.index(members))}"
+            if len({rows[name].unit for name in members}) > 1:
+                text += "（单位不同）"
+        before = {row.name: (row.y, row.y_auto) for row in config.channels}[channel]
+        now = rows[channel].y, rows[channel].y_auto
+        if updated.keep.y and now != before:
+            text += f"，纵轴范围改为 {_range_text(now)}"
+        self._apply_edit(updated, text, own=own)
+
+    def _show_differences(self, _checked=False):
+        DifferencePopup(self._status, self).popup(self.match_chip)
 
     def _update_from_view(self):
         try:
@@ -732,10 +995,13 @@ class ViewTemplateManagerDialog(QDialog):
         except ValueError as exc:
             self.set_error(str(exc))
             return
+        before = self._snapshot()
         self._replace_active(updated)
         if self._capture_preview:
             self._previews[updated.id] = self._capture_preview(updated)
-        self._rebuild_all()
+            self._basis[updated.id] = updated
+        self._own.pop(updated.id, None)
+        self._changed(before, "已用当前 View 更新")
 
     def _alias_menu(self, button, channel, aliases):
         menu = QMenu(button)
@@ -762,8 +1028,7 @@ class ViewTemplateManagerDialog(QDialog):
             template = replace(template, channels=tuple(
                 without(row) if row.name == channel else row for row in template.channels
             ))
-        self._replace_active(template)
-        self._rebuild_all()
+        self._apply_edit(template, f"不再认 {alias}")
 
     def _rebuild_channel_rows(self):
         config = self._active_config()
@@ -773,28 +1038,40 @@ class ViewTemplateManagerDialog(QDialog):
             return
         focused = self.focusWidget()
         restore = focused is table or (focused is not None and table.isAncestorOf(focused))
+        cell = (focused.objectName(), focused.property("channelName")) if restore else None
         previous = table.currentRow()
-        current = table.item(previous, 0)
+        current = table.item(previous, _NAME)
         current_name = current.text() if current else None
         visible = self._visible_channels(config)
         rows = {row.name: row for row in config.channels}
+        groups = {name: i for i, group in enumerate(edit.axis_groups(config)) for name in group}
+        axes = {name: members for members in edit.axes(config) for name in members}
         table.clearContents()
         table.setRowCount(len(visible))
-        table.setColumnHidden(1, not any(row.unit for row in config.channels))
-        table.setColumnHidden(2, not any(row.also for row in config.channels))
-        table.setColumnHidden(3, not self._target_count)
+        table.setHorizontalHeaderLabels((f"通道名称 · {len(config.channels)} 个", "单位", "共轴组", "纵轴范围", ""))
+        table.setColumnHidden(_UNIT, not any(row.unit for row in config.channels))
         for index, channel in enumerate(visible):
             record = rows[channel]
-            matched = any(name in self._matched for name in (channel, *record.also))
-            status = "当前文件没有" if self._target_count and not matched else ""
-            for column, text in ((0, channel), (1, record.unit), (3, status)):
+            absent = self._target_count and not any(name in self._matched for name in (channel, *record.also))
+            for column, text in ((_NAME, channel), (_UNIT, record.unit)):
                 item = QTableWidgetItem(text)
                 item.setToolTip(text)
                 table.setItem(index, column, item)
-            if record.also:
-                aliases = QToolButton(table)
-                self._alias_menu(aliases, channel, record.also)
-                table.setCellWidget(index, 2, aliases)
+            if record.also or absent:
+                table.item(index, _NAME).setData(Qt.UserRole + 1, True)
+                table.setCellWidget(index, _NAME, self._name_details(channel, record.also, absent))
+            table.setRowHeight(index, 50 if record.also or absent else 34)
+            members = axes[channel]
+            units = list(dict.fromkeys(rows[name].unit or "无单位" for name in members))
+            label = group_name(groups[channel]) if channel in groups else "独立"
+            self._cell(index, _GROUP, channel, "共轴组", label if config.keep.layout else "随 View",
+                       self._edit_group, down=True,
+                       tone=("off" if not config.keep.layout else "warning" if len(units) > 1
+                             else "active" if channel in groups else ""),
+                       hint="共轴的单位不同：" + "、".join(units) if len(units) > 1 else "")
+            self._cell(index, _RANGE, channel, "纵轴范围",
+                       _range_text(edit.axis_range(config, members)) if config.keep.y else "随 View",
+                       self._edit_range, tone="" if config.keep.y else "off")
             remove = QPushButton("×", table)
             remove.setObjectName("viewTemplateHtmlRemoveOne")
             remove.setAccessibleName(f"从模板移除 {channel}")
@@ -803,15 +1080,50 @@ class ViewTemplateManagerDialog(QDialog):
             remove.setAutoDefault(False)
             remove.clicked.connect(partial(self._remove_channels, (channel,)))
             remove.installEventFilter(self)
-            table.setCellWidget(index, 4, remove)
+            table.setCellWidget(index, _REMOVE, remove)
         self.refresh_theme()
         self.empty_channels.setVisible(not visible)
         table.setVisible(bool(visible))
         if restore and visible:
             row = visible.index(current_name) if current_name in visible else max(0, min(previous, len(visible)-1))
-            table.setCurrentCell(row, 0)
-            table.setFocus(Qt.OtherFocusReason)
+            column = {"viewTemplateHtmlGroup": _GROUP, "viewTemplateHtmlRange": _RANGE}.get(cell[0])
+            if column is not None and cell[1] in visible:
+                table.cellWidget(visible.index(cell[1]), column).setFocus(Qt.OtherFocusReason)
+            else:
+                table.setCurrentCell(row, 0)
+                table.setFocus(Qt.OtherFocusReason)
         set_unique_default_button(self.btn_save, self)
+
+    def _name_details(self, channel, aliases, absent):
+        """Second line under the name, which the delegate paints above it."""
+        host = QWidget(self.channel_table)
+        host.setObjectName("viewTemplateHtmlNameDetails")
+        line = QHBoxLayout(host)
+        line.setContentsMargins(23, _NameDelegate.LINE - 4, 6, 4)
+        line.setSpacing(8)
+        if aliases:
+            button = QToolButton(host)
+            button.setObjectName("viewTemplateHtmlAlias")
+            button.setProperty("channelName", channel)
+            button.setFixedHeight(20)
+            self._alias_menu(button, channel, aliases)
+            line.addWidget(button)
+        if absent:
+            label = QLabel("当前文件没有", host)
+            label.setObjectName("viewTemplateHtmlAbsent")
+            line.addWidget(label)
+        line.addStretch(1)
+        return host
+
+    def _cell(self, index, column, channel, title, text, slot, *, down=False, tone="", hint=""):
+        name = "viewTemplateHtmlGroup" if column == _GROUP else "viewTemplateHtmlRange"
+        button = FieldButton(self.channel_table, down=down, object_name=name)
+        button.setProperty("channelName", channel)
+        button.setAccessibleName(f"{channel} 的{title}")
+        button.set_value(text, tone=tone, hint=hint)
+        button.clicked.connect(partial(slot, channel))
+        button.installEventFilter(self)
+        self.channel_table.setCellWidget(index, column, button)
 
     def refresh_theme(self):
         config = self._active_config()
@@ -820,12 +1132,8 @@ class ViewTemplateManagerDialog(QDialog):
         colors = preview_colors((row.name for row in config.channels), preview=self._previews.get(config.id))
         for i in range(self.channel_table.rowCount()):
             item = self.channel_table.item(i, 0)
-            swatch = QPixmap(14, 3)
-            swatch.fill(QColor(display_data_color(colors[item.text()])))
-            item.setIcon(QIcon(swatch))
-            status = self.channel_table.item(i, 3)
-            key = "SURFACE_WARNING_TEXT" if status.text() else "SURFACE_CAPTION_TEXT"
-            status.setForeground(QColor(SURFACE_COLORS[key]))
+            item.setData(Qt.UserRole, display_data_color(colors[item.text()]))
+            self.channel_table.item(i, _UNIT).setForeground(QColor(SURFACE_COLORS["SURFACE_CAPTION_TEXT"]))
 
     def _channel_name_for_widget(self, obj) -> str | None:
         widget = obj
@@ -849,6 +1157,8 @@ class ViewTemplateManagerDialog(QDialog):
         key = event.key()
         channel = self._channel_name_for_widget(obj)
         if key in (Qt.Key_Return, Qt.Key_Enter):
+            if isinstance(obj, FieldButton):
+                obj.click()
             event.accept()
             return True
         if key in (Qt.Key_Delete, Qt.Key_Backspace):
@@ -895,6 +1205,10 @@ class ViewTemplateManagerDialog(QDialog):
         name = name.strip()
         if not config or self._name_problem(name):
             return False
+        self._undo_callback = None
+        if self._toast_timer.isActive():
+            self._toast_timer.stop()
+            self.toast.hide()
         self._replace_active(replace(config, name=name))
         self.name_edit.setText(name)
         self.name_edit.setToolTip(f"{name}\n更新于 {_display_updated(config.updated_at)}")
@@ -913,30 +1227,13 @@ class ViewTemplateManagerDialog(QDialog):
         wanted = set(channel_names)
         if config is None or not wanted:
             return
-        remaining = tuple(row for row in config.channels if row.name not in wanted)
-        removed = len(config.channels) - len(remaining)
-        if not removed:
-            return
-        layout = config.layout
-        if layout:
-            groups = tuple(tuple(n for n in group if n not in wanted) for group in layout.axis_groups)
-            layout = replace(layout, axis_groups=tuple(g for g in groups if g))
-        keep = config.keep
-        if keep.y and not any(row.y for row in remaining):
-            keep = replace(keep, y=False)
-        updated = replace(config, channels=remaining, layout=layout, keep=keep)
-        self._replace_active(updated)
-
-        def undo() -> None:
-            if self._active_config() != updated:
-                self.set_error("模板已变化，无法撤销")
-                return
-            self._replace_active(config)
-            self._flash("已撤销通道移除", None)
-            self._rebuild_all()
-
-        self._flash(f"已从“{config.name}”移除 {removed} 个通道", undo)
-        self._rebuild_all()
+        updated, own = config, self._own.get(config.id, {})
+        for row in config.channels:
+            if row.name in wanted:
+                updated, own = edit.remove_channel(updated, row.name, own)
+        removed = len(config.channels) - len(updated.channels)
+        if removed:
+            self._apply_edit(updated, f"已从“{config.name}”移除 {removed} 个通道", own=own)
 
     def _add_current_checked(self) -> None:
         config = self._active_config()
@@ -948,10 +1245,12 @@ class ViewTemplateManagerDialog(QDialog):
         except ValueError as exc:
             self.set_error(str(exc))
             return
-        additions = tuple(row for row in captured.channels if row.name not in existing)
+        additions = tuple(replace(row, y_auto=config.keep.y) for row in captured.channels
+                          if row.name not in existing)
+        before = self._snapshot()
         self._replace_active(replace(config, channels=config.channels + additions))
-        self._flash(f"已添加 {len(additions)} 个新通道", None)
-        self._rebuild_all()
+        self._changed(before, f"已添加 {len(additions)} 个新通道" if additions else "已包含当前 View 的所有通道",
+                      undo=False)
 
     def _create_from_checked(self) -> None:
         base, sequence = "未命名模板", 2
@@ -969,13 +1268,15 @@ class ViewTemplateManagerDialog(QDialog):
         except ValueError as exc:
             self.set_error(str(exc))
             return
+        before = self._snapshot()
         if self._capture_preview:
             self._previews[new.id] = self._capture_preview(new)
+            self._basis[new.id] = new
         self._drafts.insert(0, new)
         self._active_id = new.id
         self.config_search.clear()
         self.channel_search.clear()
-        self._rebuild_all()
+        self._changed(before)
         self.name_edit.setFocus()
         self.name_edit.selectAll()
 
@@ -990,11 +1291,14 @@ class ViewTemplateManagerDialog(QDialog):
             name = f"{stem} {sequence}"
             sequence += 1
         copy = replace(config, id=self._id_factory(), name=name, created_at="", updated_at="")
+        before = self._snapshot()
         self._previews[copy.id] = self._previews.get(config.id)
+        if config.id in self._basis:
+            self._basis[copy.id] = self._basis[config.id]
+        self._own[copy.id] = self._own.get(config.id, {})
         self._drafts.insert(0, copy)
         self._active_id = copy.id
-        self._flash("已复制模板，保存后生效", None)
-        self._rebuild_all()
+        self._changed(before, "已复制模板，保存后生效", undo=False)
 
     def _delete_active_config(self) -> None:
         self._delete_config(self._active_id)
@@ -1005,12 +1309,11 @@ class ViewTemplateManagerDialog(QDialog):
         )
         if config is None:
             return
-        index = self._drafts.index(config)
-        was_default = self.default_id == config_id
-        if was_default:
+        before = self._snapshot()
+        if self.default_id == config_id:
             self.default_id = None
-        self._drafts.pop(index)
-        preview = self._previews.pop(config.id, None)
+        self._drafts.remove(config)
+        self._previews.pop(config.id, None)
         visible = list(self._config_rows)
         restore_focus = config_id in visible and self.focusWidget() is self._config_rows[config_id]
         neighbour = None
@@ -1021,19 +1324,7 @@ class ViewTemplateManagerDialog(QDialog):
         if self._active_id == config_id:
             self._active_id = self._initial_active_id(neighbour)
 
-        def undo():
-            if any(t.id == config.id or t.name.casefold() == config.name.casefold() for t in self._drafts):
-                self.set_error("模板已变化，无法撤销")
-                return
-            self._drafts.insert(index, config)
-            self._previews[config.id] = preview
-            if was_default and self.default_id is None:
-                self.default_id = config.id
-            self._active_id = config.id
-            self._rebuild_all()
-
-        self._flash(f"已移除“{config.name}”，保存后生效", undo)
-        self._rebuild_all()
+        self._changed(before, f"已移除“{config.name}”，保存后生效")
         if restore_focus:
             self._focus_config_row(neighbour or self._active_id)
 
@@ -1213,7 +1504,7 @@ class ViewTemplateManagerDialog(QDialog):
         if error:
             self._toast_timer.stop()
         else:
-            self._toast_timer.start(7000)
+            self._toast_timer.start(10000 if undo else 7000)
 
     def set_error(self, text: str) -> None:
         """Compatibility seam for the host's failed-save notification path."""

@@ -1,0 +1,833 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="data:,">
+<title>管理 View 模板 · TraceLab 交互原型</title>
+<style>
+:root {
+  --bg:#eef1f5; --panel:#fff; --side:#fafbfd; --ink:#111827; --sub:#60708a;
+  --edge:#cad5e4; --line:#e6ebf2; --hover:#f2f6fb; --on:#e9f1fe; --rim:#b6d2ff;
+  --accent:#1769df; --button:#1769df; --danger:#bd302e; --warn:#96590a; --grid:#e5e9ef;
+  font:12px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  font-variant-numeric:tabular-nums; color:var(--ink); background:var(--bg)
+}
+:root.dark {
+  color-scheme:dark; --bg:#202124; --panel:#2d2e32; --side:#28292c; --ink:#edebe7; --sub:#b5b4b0;
+  --edge:#505258; --line:#414247; --hover:#38393d; --on:#343f4e; --rim:#577599;
+  --accent:#a3c5f0; --button:#4f7099; --danger:#ff9d95; --warn:#e3b36b; --grid:#414247
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0; min-height:100dvh; display:grid; place-items:center; padding:16px}
+button,input,select{color:inherit;font:inherit;min-width:0}
+button,select{cursor:pointer}
+button{background:none;border:0;border-radius:6px;white-space:nowrap;padding:0}
+button:hover:not(:disabled){background:var(--hover)}
+button:disabled{opacity:.48;cursor:default}
+:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+input:not([type=checkbox]),select,.btn{
+  background:var(--panel);border:1px solid var(--edge);border-radius:8px;height:32px;padding:0 10px
+}
+.btn{font-weight:600}
+.btn:hover:not(:disabled){border-color:var(--sub)}
+.btn.primary,.btn.primary:hover:not(:disabled){color:white;background:var(--button);border-color:transparent}
+.btn.primary:hover:not(:disabled){filter:brightness(.93)}
+.btn.primary:disabled{color:var(--sub);background:var(--hover);border-color:var(--edge)}
+input[type=checkbox]{margin:0;width:17px;height:17px;accent-color:var(--button);cursor:pointer}
+.row{display:flex;align-items:center;gap:8px}
+.grow{flex:1;min-width:0}
+.cut{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.sub{color:var(--sub)}
+svg{display:block;flex-shrink:0}
+.window{width:min(760px,100%);min-width:0;background:var(--panel);border-radius:12px;overflow:hidden;
+  box-shadow:0 0 0 1px #64748b35,0 16px 52px #15284119,0 3px 9px #1528410a}
+header{height:38px;padding:0 12px;background:var(--side);border-bottom:1px solid var(--edge)}
+header b{font-size:13px}
+header button{color:var(--sub);padding:4px 6px}
+header .sub{font-size:11px}
+header button:hover{color:var(--accent)}
+.work{display:grid;grid-template-columns:224px 1fr;height:clamp(332px,calc(100dvh - 123px),487px)}
+aside{background:var(--side);border-right:1px solid var(--edge);padding:9px 7px 0;overflow:hidden;display:flex;flex-direction:column;gap:6px}
+.search{position:relative;display:block}
+.search svg{position:absolute;left:9px;top:8px;color:var(--sub)}
+.search input[type=search]{width:100%;padding-left:30px}
+#list{overflow:auto;display:grid;align-content:start;gap:4px}
+.item{display:flex;align-items:center;padding:6px;gap:10px;border:1px solid transparent;text-align:left;border-radius:8px;min-width:0}
+.item[aria-current=true],.item[aria-current=true]:hover{background:var(--on);border-color:var(--rim)}
+.item b,.item small{display:block}
+.item small{color:var(--sub);font-size:11px;margin-top:3px}
+.thumb,.plot{background:var(--panel);border:1px solid var(--edge);border-radius:7px;overflow:hidden;flex:none}
+.thumb{width:62px;height:38px}
+.plot{width:300px;height:168px}
+.plot svg,.thumb svg{width:100%;height:100%}
+main{overflow:auto;padding:10px 14px;min-width:0;container-type:inline-size}
+#detail{display:flex;flex-direction:column;min-height:100%;gap:6px}
+#name{font-size:15px;font-weight:650;border-color:var(--line)}
+#more{font-size:17px;width:44px}
+#name[aria-invalid=true]{border-color:var(--danger)}
+.locked{opacity:.48}
+.link{color:var(--sub);font-size:11px;padding:0 3px;border-radius:4px;text-decoration:underline;text-decoration-color:var(--edge);text-underline-offset:3px}
+.link:hover{color:var(--accent)}
+.warn{color:var(--warn)}
+.mid{display:flex;min-width:0}
+.mid span{white-space:pre}
+.mid span:first-child{overflow:hidden;text-overflow:ellipsis;min-width:14px}
+.mid span:last-child{flex:none}
+.preview{display:flex;gap:12px;align-items:center}
+.options{display:grid;gap:8px;flex:1;min-width:0;width:100%}
+.setting{display:grid;align-items:center;grid-template-columns:38px 48px minmax(0,1fr);gap:6px}
+.switch{width:38px;height:20px;border-radius:16px;background:var(--hover);box-shadow:inset 0 0 0 1px var(--edge);padding:2px}
+.switch:before{display:block;content:"";width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 0 0 1px #0f397526,0 1px 2px #0f39752a}
+.switch[aria-checked=true],.switch[aria-checked=true]:hover{background:var(--button);box-shadow:inset 0 0 0 1px #0f39752a}
+.switch[aria-checked=true]:before{transform:translateX(18px)}
+.switch:hover{filter:brightness(.95)}
+.switch:focus-visible{outline-offset:1px}
+.field,.cell{display:flex;align-items:center;justify-content:space-between;gap:3px;text-align:left;height:30px;padding:0 6px}
+.field{border:1px solid var(--edge);border-radius:7px}
+.field svg,.cell svg{color:var(--sub)}
+.field:hover,.cell:hover{color:var(--accent)}
+.seg{display:flex;height:30px;border-radius:7px;background:var(--hover);border:1px solid var(--line);padding:2px}
+.seg button{flex:1;font-weight:500;border-radius:5px;color:var(--sub)}
+.seg button[aria-pressed=true],.seg button[aria-pressed=true]:hover{background:var(--panel);color:var(--accent);font-weight:650;box-shadow:0 1px 3px #18345124,0 0 0 1px #64748b17}
+.status{font-size:12px}
+#diffs{display:flex;align-items:center;gap:3px;height:28px;padding:0 4px;margin-left:-4px}
+#diffs svg{color:var(--sub)}
+#channelSearch{flex:none}
+.table{flex:auto;min-height:100px;position:relative}
+#channels{position:absolute;inset:0;overflow:auto}
+#channels::-webkit-scrollbar{width:9px}
+#channels::-webkit-scrollbar-thumb{background:var(--edge);border:2px solid var(--panel);border-radius:6px}
+.channel{display:grid;align-items:center;grid-template-columns:minmax(110px,1fr) 56px 88px 130px 28px;border-bottom:1px solid var(--line);min-height:32px}
+.channel.tall{min-height:46px}
+.channel .name{display:grid;grid-template-columns:minmax(0,1fr);gap:1px;min-width:0;padding-right:8px}
+.channel .extra{display:flex;gap:8px;padding-left:19px;font-size:11px;line-height:15px}
+.channel>span{padding-left:7px}
+.channel.head{position:sticky;top:0;background:var(--side);font-size:11px;color:var(--sub);min-height:24px;z-index:1}
+.channel:not(.head):hover{background:var(--side)}
+.swatch{width:14px;height:3px;border-radius:2px;flex:none}
+.cell{margin:0 4px 0 0;height:27px}
+.grouped{color:var(--accent);font-weight:550}
+.remove{font-size:18px;color:var(--sub);height:26px}
+.remove:hover,.danger{color:var(--danger)}
+#add{flex:none}
+.auto{cursor:pointer;height:19px}
+footer{padding:10px 14px;border-top:1px solid var(--edge)}
+#message{font-size:12px;color:var(--sub);display:flex;align-items:center;justify-content:center;gap:8px}
+#undo{color:var(--accent);font-weight:600;padding:4px 7px;flex:none}
+.empty{text-align:center;color:var(--sub);padding:25px 0}
+#pop{position:fixed;z-index:5;background:var(--panel);border:1px solid var(--edge);border-radius:10px;
+  box-shadow:0 10px 32px #0e213022,0 2px 7px #0e213013;overflow:auto;max-height:calc(100dvh - 20px);padding:5px}
+.choice{display:flex;gap:8px;align-items:center;padding:0 9px;min-height:32px;width:100%;text-align:left}
+.choice.active{color:var(--accent);background:var(--on)}
+.choice small{color:var(--sub);font-size:11px}
+.choice small.warn{color:var(--warn)}
+#pop .search{margin:4px 3px 6px}
+#pop h3{font-size:13px;margin:0}
+.editor{padding:8px;display:grid;gap:12px}
+.editor label{display:grid;gap:5px;flex:1;min-width:0}
+.editor :is(select,input[type=number]){width:100%}
+.editor .actions{display:flex;gap:7px;justify-content:end}
+.error{color:var(--danger)}
+.error:empty{display:none}
+#pop .checks{display:flex;gap:16px}
+#pop .checks label{display:flex;align-items:center;gap:7px;flex:none}
+.diff{display:grid;grid-template-columns:62px minmax(0,1fr);gap:4px 8px;padding:7px 8px;border-top:1px solid var(--line)}
+.diff:first-of-type{border-top:0}
+.diff b{font-weight:600}
+.diff s{color:var(--sub)}
+.diff div{overflow-wrap:anywhere}
+#pop .note{color:var(--sub);font-size:11px;line-height:1.65}
+.optionList{max-height:224px;overflow:auto}
+hr{border:none;border-top:1px solid var(--line);margin:4px}
+@container (max-width:495px){
+  .plot{width:240px;height:134px}
+  .options{gap:5px}
+  .channel{grid-template-columns:minmax(95px,1fr) 46px 68px 105px 24px}
+}
+@container (max-width:438px){
+  .preview{flex-direction:column}
+  .plot{width:min(100%,300px);height:auto;aspect-ratio:300/168}
+  .channel{grid-template-columns:minmax(74px,1fr) 40px 62px 90px 22px}
+  .cell{margin:0;padding:0 3px}
+  .channel>span{padding-left:3px}
+  .table{min-height:175px}
+  .swatch{width:9px}
+  .channel .row{gap:4px}
+}
+@media(max-width:780px){
+  body{padding:6px}
+  .work{grid-template-columns:185px 1fr}
+  .item{gap:6px}
+}
+@media(max-width:650px){
+  .work{display:block;height:auto}
+  aside{border:0;border-bottom:1px solid var(--edge);padding:7px}
+  #list{display:flex}
+  .item{min-width:158px}
+  main{padding:10px;overflow:visible}
+  .table{min-height:170px}
+  header{gap:4px!important;padding:0 8px}
+  header .sub{display:none}
+  footer{padding:9px;position:sticky;bottom:0;background:var(--panel);z-index:2}
+  #message{font-size:11px}
+  .auto{height:25px}
+  .bottom{flex-wrap:wrap}
+}
+</style>
+</head>
+<body>
+<section class="window">
+  <header class="row">
+    <svg width="21" height="20" viewBox="0 0 22 20" aria-hidden="true"><path d="M1 11h4l3-8 4 14 3-10 2 4h4" stroke="var(--accent)" stroke-width="2" fill="none" stroke-linejoin="round" stroke-linecap="round"/></svg>
+    <b class="grow">管理 View 模板</b><span class="sub">交互原型 · 示例数据</span>
+    <button id="files" title="看看没有可用 View 时哪些还能编辑">模拟未打开文件</button><button id="reset">重置示例</button><button id="theme" title="切换浅色 / 石墨主题">石墨主题</button>
+  </header>
+  <div class="work">
+    <aside><div id="search"></div><div id="list"></div></aside>
+    <main><div id="detail"></div></main>
+  </div>
+  <footer class="row">
+    <button id="new" class="btn">新建</button>
+    <button id="import" class="btn" title="仅导入本原型导出的示例文件">导入…</button>
+    <input type="file" id="file" accept=".json" hidden>
+    <div class="grow" role="status" id="message"></div>
+    <button id="cancel" class="btn">取消</button>
+    <button id="save" class="btn primary" title="仅保存到本次演示，刷新后重置">保存</button>
+  </footer>
+</section>
+<div id="pop" role="dialog" hidden></div>
+<script>
+'use strict';
+const $ = sel => document.querySelector(sel);
+const copy = obj => JSON.parse(JSON.stringify(obj));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const icon = path => '<svg width="14" height="14" viewBox="0 0 16 16" stroke="currentColor" stroke-width="1.5" fill="none" stroke-linecap="round" stroke-linejoin="round">'+path+'</svg>';
+const down = icon('<path d="M4 6l4 4 4-4"/>');
+const next = icon('<path d="M6 4l4 4-4 4"/>');
+const tick = icon('<path d="M3 8l3 3 7-7"/>');
+function searchBox(id, label) {
+  return '<label class="search">'+icon('<circle cx="7" cy="7" r="5"/><path d="M11 11l4 4"/>')+
+    '<input id="'+id+'" type="search" placeholder="'+label+'…" aria-label="'+label+'"></label>';
+}
+$('#search').innerHTML = searchBox('query','搜索模板');
+const kinds = ['不滤波','低通','高通','带通','带阻'];
+const fields = {x:'横坐标',filter:'滤波',layout:'排布',y:'纵轴范围'};
+const signals = [
+  // 示例信号由直流项与若干正弦分量组成，频率单位为 Hz，时长 1 秒。
+  ['MotorSpeed','rpm',3300,[[1,2050,-1.7],[3,300,.35],[6,110,.9],[53,88,0]]],
+  ['TargetSpeed','rpm',3500,[[1,2020,-1.4],[3,300,1.25],[6,100,2.7]]],
+  ['MotorTorque','N·m',16,[[2,50,-.35],[5,14,1],[7,5,.7],[63,6,1]]],
+  ['PhaseCurrent','A',30,[[3,18,.5],[6,7,-1],[10,3,0],[38,5,.5]]],
+  ['SteeringAngle','°',0,[[1,180,0]]],
+  ['SteeringTorque','N·m',0,[[1,6,.7],[3,.7,0],[43,.4,1]]],
+  ['TargetTorque','N·m',17,[[2,48,0],[5,12,1.4],[7,5,1.3]]],
+  ['BusVoltage','V',420,[[1,8,-.9],[8,1,.5],[36,2,0]]],
+  // 名称较长、只有后缀不同的通道，用来检查省略方式、搜索和滚动。
+  ['EPS_MotorControl_ActualRotorSpeed_Filtered_10Hz','rpm',3300,[[1,2050,-1.7],[3,300,.35]]],
+  ['EPS_MotorControl_ActualRotorSpeed_Filtered_100Hz','rpm',3300,[[1,2050,-1.7],[3,300,.35],[53,60,0]]],
+  ['EPS_MotorControl_PhaseCurrent_U_Actual','A',0,[[4,40,0],[9,5,.4]]],
+  ['EPS_MotorControl_PhaseCurrent_V_Actual','A',0,[[4,40,2.1],[9,5,.4]]],
+  ['EPS_MotorControl_PhaseCurrent_W_Actual','A',0,[[4,40,4.2],[9,5,.4]]],
+  ['EPS_SteeringSensor_Torque_Channel1','N·m',0,[[1,6,.7],[3,.7,0]]],
+  ['EPS_SteeringSensor_Torque_Channel2','N·m',0,[[1,6,.75],[3,.6,.2]]],
+  ['EPS_PowerStage_Temperature','°C',55,[[1,6,-1]]],
+  ['VehicleSpeed','km/h',42,[[1,18,-.6]]],
+  ['RackForce','N',0,[[1,5200,.5],[4,420,0]]]
+];
+const colors = ['#2264eb','#069466','#e37b13','#8954cd','#0094aa','#dd4054','#3178a3','#ba7231','#4a6fa5','#7a9a3a','#b8588f','#c08a2d','#5a8f8a','#9a5b4f','#6b6fb5','#a05a2c','#3f8f5f','#8a6d9e'];
+const darkColors = ['#77a7ff','#49ce9f','#ffaf5d','#c796ff','#58cbd9','#ff808d','#6ebada','#efbb8b','#9dbbe4','#bfd98a','#e6a3c8','#e8c480','#9fcfca','#d9a79c','#b3b6ea','#dba981','#93d0ab','#cbb4dc'];
+const color = id => (document.documentElement.classList.contains('dark')? darkColors : colors)[id];
+// y 为 null 表示“自动”：套用时按新数据重新缩放，不沿用 View 当前的范围。
+function sample(name, ids, layout, x=-1, groups='', bounds=[], cutoff=20, also={}, xAlso=[]) {
+  return {name,layout,x,xAlso,filter:{kind:cutoff?1:0,cutoff:cutoff||20,lo:2,hi:30,order:4,show:1},
+    keep:{x:true,filter:true,layout:true,y:bounds.length>0},
+    channels:ids.map((id,i)=>({id,group:groups[i]||'',y:bounds[i]||null,also:also[id]||[]})),auto:false};
+}
+const examples = [
+  sample('电机转速跟随',[0,1,2,3],'分屏',-1,'AA',[[0,6500],[0,6500],[-100,100]]),
+  sample('转向力矩特性',[5,2],'叠加',4,'',[],10,{},['SteerAngle_Raw']),
+  sample('转矩对比',[2,6],'叠加',-1,'AA',[[-100,100],[-100,100]],0,{6:['TrqCmd','MotorTorqueRef']}),
+  sample('电流与母线电压',[3,7],'分屏',-1,'',[],0),
+  sample('转速与转矩',[0,2],'叠加',-1,'',[],12),
+  sample('转向角回环',[5],'叠加',4,'',[],0),
+  sample('EPS 全量检查',[0,1,2,3,5,8,9,10,11,12,13,14,15,16,17,7],'分屏',-1,'AA',[],0)
+];
+const view = sample('当前 View',[0,1,2,3],'叠加',-1,'AA',[[0,6500],[0,6500],[-100,100],[0,60]],10);
+let opened=true;
+const needView='先打开文件并勾选通道';
+// 示例文件里没有母线电压，用来演示“当前文件没有”。
+const inFile = id => id===-1||id!==7;
+let saved = copy(examples), drafts = copy(saved), index = 0;
+const active = () => drafts[index];
+const dirty = () => JSON.stringify(saved)!==JSON.stringify(drafts);
+const rangeText = r => r ? r.join(' ~ ') : '自动';
+const xText = id => id===-1?'时间':signals[id][0];
+const band = f => f.kind===3||f.kind===4;
+const filterText = f => kinds[f.kind]+(f.kind?' '+(band(f)?f.lo+'–'+f.hi:f.cutoff)+' Hz':'');
+// 显示曲线：0 仅原始，1 仅滤波后，2 两条都显示，3 都不显示。
+const showsRaw = f => f.show===0||f.show===2, showsFiltered = f => f.show===1||f.show===2;
+const showText = f => ['原始','滤波后','原始+滤波后','均隐藏'][f.show];
+const filterFull = f => filterText(f)+(f.kind?' · '+f.order+' 阶 · '+showText(f):'');
+// 长名称从中间省略，保留用来区分的后缀。
+const mid = name => name.length<16?`<span class="mid"><span>${esc(name)}</span><span></span></span>`:
+  `<span class="mid"><span>${esc(name.slice(0,-10))}</span><span>${esc(name.slice(-10))}</span></span>`;
+const unitsOf = rows => [...new Set(rows.map(c=>signals[c.id][1]))];
+const members = (t,g) => t.channels.filter(c=>c.group===g);
+function axes(rows) {
+  const groups = new Map();
+  for (const c of rows) {
+    const key=c.group||c.id;
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(c);
+  }
+  return [...groups.values()];
+}
+
+// 只对示例中的已知频率分量应用幅值响应，不读取测量文件。
+function curve(id, f, n) {
+  const [, , dc, parts]=signals[id];
+  function gain(hz) {
+    if(!f || !f.kind) return 1;
+    const low = fc => 1/Math.sqrt(1+(hz/fc)**(2*f.order));
+    const high = fc => hz ? 1/Math.sqrt(1+(fc/hz)**(2*f.order)) : 0;
+    const pass=high(f.lo)*low(f.hi);
+    return [1,low(f.cutoff),high(f.cutoff),pass,1-pass][f.kind];
+  }
+  const waves = parts.map(([hz,a,p])=>[2*Math.PI*hz/n,a*gain(hz),p]);
+  const offset = dc*gain(0);
+  return Array.from({length:n+1},(_,i)=>waves.reduce((v,[w,a,p])=>v+a*Math.sin(w*i+p),offset));
+}
+function effective(t) {
+  return {
+    x:t.keep.x?t.x:view.x, filter:t.keep.filter?t.filter:view.filter, layout:t.keep.layout?t.layout:view.layout,
+    channels:t.channels.map(c=>{
+      const ref=view.channels.find(v=>v.id===c.id);
+      return {id:c.id,group:t.keep.layout?c.group:ref?.group||'',y:t.keep.y?c.y:ref?.y||null};
+    })
+  };
+}
+function plot(t, small=false) {
+  if(!t.channels.length) return small?'':'<div class="empty">没有通道</div>';
+  const {layout,x,channels,filter:f}=effective(t);
+  const w=small?60:298, h=small?36:166, left=small?3:8, width=w-2*left, top=small?3:7;
+  const height=h-top-(small?3:21), gap=small?2:6, n=small?144:500;
+  const xs=x===-1?Array.from({length:n+1},(_,i)=>i/n):curve(x,null,n);
+  const xmin=Math.min(...xs), span=Math.max(...xs)-xmin;
+  const all=axes(channels), sets=small&&layout==='分屏'?all.slice(0,4):all, count=layout==='分屏'?sets.length:1;
+  const rowH=(height+gap)/count-gap;
+  let grid='', paths='';
+  for(let k=0;k<count;k++){
+    const y=top+k*(rowH+gap);
+    for(let i=0;i<=4;i++)grid+='M'+(left+i*width/4)+' '+y+'v'+rowH;
+    for(let i=0;i<=2;i++)grid+='M'+left+' '+(y+i*rowH/2)+'h'+width;
+  }
+  sets.forEach((set,k)=>{
+    const y=top+(count===1?0:k)*(rowH+gap);
+    const lines=set.flatMap(c=>{
+      const list=[];
+      if(!f.kind||showsRaw(f)) list.push({id:c.id,vals:curve(c.id,null,n),dim:f.kind&&f.show===2});
+      if(f.kind&&showsFiltered(f)) list.push({id:c.id,vals:curve(c.id,f,n)});
+      return list;
+    });
+    if(!lines.length)return;
+    const vals=lines.flatMap(l=>l.vals);
+    let lo=Math.min(...vals),hi=Math.max(...vals);
+    const pad=(hi-lo)*.08||1;
+    const fixed=set.filter(c=>c.y).map(c=>c.y);
+    [lo,hi]=fixed.length?[Math.min(...fixed.map(r=>r[0])),Math.max(...fixed.map(r=>r[1]))]:[lo-pad,hi+pad];
+    for(const l of lines){
+      const d=l.vals.map((v,i)=>(i?'L':'M')+(width*(xs[i]-xmin)/span).toFixed(2)+' '+
+        Math.max(-1e5,Math.min(1e5,rowH*(hi-v)/(hi-lo))).toFixed(2)).join('');
+      paths+='<svg x="'+left+'" y="'+y+'" width="'+width+'" height="'+rowH+'" overflow="hidden">'+
+        '<path d="'+d+'" stroke="'+color(l.id)+'" stroke-width="'+(small?1.15:1.65)+'" opacity="'+(l.dim ? .29 : 1)+'"/></svg>';
+    }
+  });
+  const label=t.keep.x?(x===-1?'时间 (s)':xText(x)+' ('+signals[x][1]+')'):'横坐标随当前 View';
+  return '<svg viewBox="0 0 '+w+' '+h+'" fill="none" aria-hidden="true"><path d="'+grid+'" stroke="var(--grid)" stroke-width=".8"/>'+
+    paths+(small?'':'<text x="149" y="160" font-size="11" fill="var(--sub)" text-anchor="middle">'+label+'</text>')+'</svg>';
+}
+let timer;
+const snapshot=()=>({drafts:copy(drafts),index});
+function notify(text='',before=null){
+  clearTimeout(timer);
+  $('#message').innerHTML=text?'<span class="cut" title="'+esc(text)+'">'+esc(text)+'</span>'+(before?'<button id="undo">撤销</button>':''):'';
+  if(before)$('#undo').onclick=()=>{drafts=before.drafts;index=before.index;render();notify('已撤销')};
+  if(text) timer=setTimeout(()=>notify(),before?10000:3500);
+}
+function nameProblem(t){
+  const key=t.name.trim().toLowerCase();
+  if(!key)return '请输入模板名称';
+  return drafts.some(o=>o!==t&&o.name.trim().toLowerCase()===key)?'已有同名模板，请换个名称':'';
+}
+function chrome(){
+  const t=active(), problem=t?nameProblem(t):'';
+  $('#save').disabled=!dirty()||!!problem;
+  $('#import').disabled=!!problem;
+  $('#new').disabled=!!problem||!opened;$('#new').title=opened?'按当前 View 新建':needView;
+  $('aside').inert=!!problem;$('aside').classList.toggle('locked',!!problem);
+  if(t){
+    $('#more').disabled=!!problem;
+    $('#name').setAttribute('aria-invalid',!!problem);$('#nameError').textContent=problem;
+  }
+  document.title=(dirty()?'• ':'')+'管理 View 模板 · TraceLab 交互原型';
+}
+function renderList(){
+  $('#search').hidden=drafts.length<=5;
+  if(drafts.length<=5)$('#query').value='';
+  const query=$('#query').value.trim().toLowerCase();
+  const hit=t=>t.name.toLowerCase().includes(query)||t.channels.some(c=>[signals[c.id][0],...c.also].some(n=>n.toLowerCase().includes(query)));
+  $('#list').innerHTML=drafts.map((t,i)=>!hit(t)?'':
+    `<button class="item" data-index="${i}" aria-current="${i===index}" title="${esc(t.name)}">
+      <span class="thumb">${plot(t,true)}</span>
+      <span class="grow"><b class="cut">${esc(t.name)||'未命名'}</b><small>${t.auto?'自动 · ':''}${t.channels.length} 个通道</small></span>
+    </button>`).join('')||'<div class="empty">'+(drafts.length?'没有匹配的模板':'暂无模板')+'</div>';
+}
+function setting(t,key,text,hint=''){
+  const on=t.keep[key], label=fields[key];
+  const value=key==='layout'&&on?
+    '<div class="seg" aria-label="排布">'+['分屏','叠加'].map(mode=>`<button data-layout="${mode}" aria-pressed="${t.layout===mode}">${mode}</button>`).join('')+'</div>':
+    `<button class="field ${on?'':'sub'}" data-field="${key}" title="${esc(on?hint||text:'随当前 View，编辑后将启用此项')}" aria-label="编辑${label}，${esc(on?text:'随当前 View')}">
+       <span class="cut">${esc(on?text:'随 View')}</span>${key==='x'||key==='layout'?down:next}</button>`;
+  return `<div class="setting"><button class="switch" role="switch" aria-label="应用${label}" aria-checked="${on}" data-keep="${key}"
+    title="${on?'关闭后沿用当前 View 的':'开启后应用模板中的'}${label}${key==='layout'?'和共轴分组':''}"></button>
+    <span>${label}</span>${value}</div>`;
+}
+function channelRow(t,c,i){
+  const [name,unit]=signals[c.id], group=c.group?c.group+' 组':'独立', y=rangeText(c.y);
+  const units=c.group?unitsOf(members(t,c.group)):[], mixed=t.keep.layout&&units.length>1, missing=opened&&!inFile(c.id);
+  const extra=(c.also.length?`<button class="link" data-also="${i}" title="也认 ${esc(c.also.join('、'))}">也认 ${c.also.length} 个</button>`:'')+
+    (missing?'<span class="warn">当前文件没有</span>':'');
+  return `<div class="channel ${extra?'tall':''}">
+    <span class="name"><span class="row" title="${esc(name)}"><i class="swatch" style="background:${color(c.id)}"></i>${mid(name)}</span>
+      ${extra?'<span class="extra">'+extra+'</span>':''}</span>
+    <span class="sub">${unit}</span>
+    <button class="cell ${t.keep.layout?(mixed?'warn':c.group?'grouped':''):'sub'}" data-group="${i}" aria-label="${name} 共轴组" title="${mixed?'共轴的单位不同：'+units.join('、'):'设置 '+name+' 的共轴组'}">
+      ${t.keep.layout?group:'随 View'}${down}</button>
+    <button class="cell ${t.keep.y?'':'sub'}" data-range="${i}" aria-label="${name} 纵轴范围" title="${!t.keep.y?'随当前 View':c.y?y+' '+unit:'自动：套用时按新数据重新缩放'}">
+      <span class="cut">${t.keep.y?y:'随 View'}</span>${next}</button>
+    <button class="remove" aria-label="移除 ${name}" data-remove="${i}" title="移除 ${name}">×</button>
+  </div>`;
+}
+// 每项设置最多算一处。当前文件没有的通道另计为“缺”，不算不同。
+function differences(t){
+  const a=effective(t), b=effective(view), list=[];
+  const name=c=>signals[c.id][0];
+  const mine=a.channels.filter(c=>inFile(c.id));
+  const less=mine.filter(c=>!b.channels.some(v=>v.id===c.id)), extra=b.channels.filter(c=>!a.channels.some(v=>v.id===c.id));
+  if(less.length||extra.length)list.push({label:'通道',html:[...less.map(c=>'− '+name(c)),...extra.map(c=>'+ '+name(c))].map(esc).join('<br>')});
+  const change=(label,from,to)=>list.push({label,html:'<s>'+esc(from)+'</s> → <b>'+esc(to)+'</b>'});
+  if(a.x!==b.x)change('横坐标',xText(a.x),xText(b.x));
+  if(filterFull(a.filter)!==filterFull(b.filter))change('滤波',filterFull(a.filter),filterFull(b.filter));
+  const shared=mine.filter(c=>b.channels.some(v=>v.id===c.id)).map(c=>c.id);
+  const layoutText=o=>{
+    const groups=axes(o.channels.filter(c=>shared.includes(c.id)&&c.group)).filter(g=>g.length>1)
+      .map(g=>g.map(name).sort().join('、')).sort();
+    return o.layout+(groups.length?' · 共轴 '+groups.join(' / '):'');
+  };
+  if(layoutText(a)!==layoutText(b))change('排布',layoutText(a),layoutText(b));
+  const moved=mine.filter(c=>shared.includes(c.id)).map(c=>[c,b.channels.find(v=>v.id===c.id)])
+    .filter(([c,v])=>c.y&&JSON.stringify(c.y)!==JSON.stringify(v.y)); // 自动的轴不比较：View 里总有一个具体范围
+  if(moved.length)list.push({label:'纵轴范围',html:moved.map(([c,v])=>esc(name(c))+' <s>'+rangeText(c.y)+'</s> → <b>'+rangeText(v.y)+'</b>').join('<br>')});
+  return list;
+}
+const missingNames=t=>[...t.channels.filter(c=>!inFile(c.id)).map(c=>signals[c.id][0]),...(t.keep.x&&!inFile(t.x)?[xText(t.x)+'（横坐标）']:[])];
+function renderChannels(t){
+  const query=($('#channelQuery')?.value||'').trim().toLowerCase();
+  const rows=t.channels.map((c,i)=>[signals[c.id][0],...c.also].some(n=>n.toLowerCase().includes(query))?channelRow(t,c,i):'').join('');
+  $('#channels').innerHTML=`<div class="channel head"><span>通道名称 · ${t.channels.length} 个</span><span>单位</span><span>共轴组</span><span>纵轴范围</span><span></span></div>`+
+    (rows||'<div class="empty">'+(t.channels.length?'没有匹配的通道':'没有通道')+'</div>');
+}
+function render(resetScroll=false){
+  const scroll=resetScroll?0:$('#channels')?.scrollTop||0, channelQuery=resetScroll?'':$('#channelQuery')?.value||'';
+  closePop(false); notify(); renderList();
+  const t=active();
+  if(!t){$('#detail').innerHTML='<div class="empty">在左下角新建，或导入示例模板</div>';chrome();return}
+  const count=axes(effective(t).channels).filter(g=>g[0].y).length, diffs=opened?differences(t):[], missing=opened?missingNames(t):[];
+  const state=[missing.length?'<span class="warn">缺 '+missing.length+' 个</span>':'',diffs.length?'有 '+diffs.length+' 处不同':''].filter(Boolean).join('，');
+  $('#detail').innerHTML=`
+    <div class="row">
+      <input class="grow" id="name" aria-label="模板名称" aria-describedby="nameError" placeholder="模板名称" value="${esc(t.name)}">
+      <button id="more" class="btn" aria-label="更多模板操作">⋯</button>
+    </div>
+    <div class="error" id="nameError" role="alert"></div>
+    <div class="preview">
+      <div class="plot" title="合成信号预览，关闭的项目沿用示例 View">${plot(t)}</div>
+      <div class="options">
+        ${setting(t,'x',xText(t.x))}
+        ${setting(t,'filter',filterText(t.filter),filterFull(t.filter))}
+        ${setting(t,'layout',t.layout)}
+        ${setting(t,'y',count?count+' 轴固定':'全部自动','固定的轴用记下的范围，其余按新数据自动缩放')}
+        ${t.xAlso.length?`<div><button class="link" id="xAlso" title="也认 ${esc(t.xAlso.join('、'))}">横坐标也认 ${t.xAlso.length} 个名称</button></div>`:''}
+      </div>
+    </div>
+    <div class="row status">${state?`<button id="diffs" title="查看具体差异"><span>${state}</span>${down}</button>`:'<span class="'+(opened?'':'sub')+'">'+(opened?'和当前 View 一致':'没有可用的 View，仍可修改模板')+'</span>'}<span class="grow"></span>
+      <button class="btn" id="update" ${opened?'':'disabled'} title="${opened?'从示例 View 录入通道和已开启的设置，“自动”的轴保持自动':needView}">用当前 View 更新</button>
+    </div>
+    ${t.channels.length>12?'<div id="channelSearch">'+searchBox('channelQuery','搜索通道')+'</div>':''}
+    <div class="table"><div id="channels"></div></div>
+    <div class="row bottom"><button id="add" class="btn" ${opened?'':'disabled'} title="${opened?'':needView}">加入当前勾选的通道</button><span class="grow"></span>
+      <label class="auto row"><input type="checkbox" id="auto" ${t.auto?'checked':''}>打开新文件时，自动用它建一个 View</label></div>`;
+  if($('#channelQuery')){$('#channelQuery').value=channelQuery;$('#channelQuery').oninput=()=>renderChannels(t)}
+  renderChannels(t);chrome();
+  $('#channels').scrollTop=scroll;
+  if(resetScroll){$('main').scrollTop=0; const item=$('.item[aria-current=true]');if(item){const box=$('#list');if(innerWidth>650)box.scrollTop+=item.getBoundingClientRect().top-box.getBoundingClientRect().top-Math.min(index,5)*56;else box.scrollLeft+=item.getBoundingClientRect().left-box.getBoundingClientRect().left}}
+  $('#name').oninput=e=>{t.name=e.target.value;notify();renderList();chrome()};
+  $('#name').onchange=e=>{t.name=e.target.value=t.name.trim();renderList();chrome()};
+  $('#auto').onchange=e=>{
+    const other=drafts.find(o=>o!==t&&o.auto);
+    for(const o of drafts)o.auto=t===o&&e.target.checked;
+    renderList();chrome();notify(other&&e.target.checked?'已改用这个模板，“'+other.name+'”不再自动套用':'');
+  };
+}
+const pop=$('#pop');
+let anchor, pending=null, swallow=false, watch;
+function closePop(restore=true){
+  if(pop.hidden)return;
+  pop.hidden=true;pop.innerHTML='';pop.onclick=null;pop.onkeydown=null;pending=null;
+  if(restore)anchor?.focus({preventScroll:true});
+  anchor=null;
+}
+function position(){
+  if(!anchor)return;
+  const r=anchor.getBoundingClientRect(),w=pop.offsetWidth,h=pop.offsetHeight;
+  const below=r.bottom+5, above=r.top-5-h;
+  let x=r.left, y=below;
+  if(y+h>innerHeight-10){
+    if(above>=10)y=above;
+    else if(r.left>w+15)x=r.left-w-5;
+  }
+  pop.style.left=Math.max(10,Math.min(x,innerWidth-w-10))+'px';
+  pop.style.top=Math.max(10,Math.min(y,innerHeight-h-10))+'px';
+}
+function openPop(el,width,html,label){
+  closePop(false);anchor=el;pop.style.width=Math.min(width,innerWidth-20)+'px';
+  pop.setAttribute('aria-label',label);pop.innerHTML=html;pop.hidden=false;position();
+  (pop.querySelector('[autofocus]')||pop.querySelector('button, select, input'))?.focus({preventScroll:true});
+}
+function choice(val,label,on=false,sub='',tone=''){
+  return `<button class="choice ${on?'active':''}" data-choice="${esc(val)}"><span class="grow cut">${esc(label)}</span><small class="${tone}">${esc(sub)}</small>${on?tick:''}</button>`;
+}
+function choose(fn){
+  pop.onclick=e=>{
+    const item=e.target.closest('[data-choice]');
+    if(item){const v=item.dataset.choice,source=anchor;closePop();fn(v,source)}
+  };
+}
+// state 返回表单内容。有它时，点弹窗外面会应用改动；Esc 和“取消”才是放弃。
+function editor(el,title,content,submit,{width=280,ok='确定',state=null}={}){
+  openPop(el,width,`<form class="editor" novalidate><h3>${esc(title)}</h3>${content}<div class="error" role="alert"></div>
+    <div class="actions"><button type="button" id="back" class="btn">取消</button><button class="btn primary">${ok}</button></div></form>`,title);
+  const apply=()=>{
+    const before=snapshot(), error=submit();
+    if(error){$('.editor .error').textContent=error;position();return null}
+    render();return before;
+  };
+  $('#back').onclick=()=>closePop();
+  $('.editor').onsubmit=e=>{e.preventDefault();apply()};
+  watch=read=>{
+    const initial=read();
+    pending=()=>{
+      if(read()===initial)return false;
+      const before=apply();
+      if(before)notify('已应用'+title+'的修改',before);
+      return true;
+    };
+  };
+  if(state)watch(state);
+}
+function noteIfOff(key,verb='确认'){
+  return active().keep[key]?'':'<div class="note" style="padding:'+(verb==='选择'?6:0)+'px">'+verb+'后将启用模板的'+fields[key]+'设置。</div>';
+}
+function editX(el,t){
+  openPop(el,264,searchBox('xSearch','搜索横坐标通道')+'<div class="optionList"></div>'+(opened?'':'<div class="note" style="padding:6px">没有打开文件，只列出模板里的通道。</div>')+noteIfOff('x','选择'),'横坐标');
+  const known=id=>id===-1||id===t.x||t.channels.some(c=>c.id===id);
+  const refresh=()=>{
+    const q=$('#xSearch').value.toLowerCase().trim();
+    $('.optionList').innerHTML=[-1,...signals.keys()].filter(id=>(known(id)||opened&&inFile(id))&&xText(id).toLowerCase().includes(q))
+      .map(id=>choice(id,xText(id),id===t.x,id===-1?'s':(opened&&!inFile(id)?'当前文件没有 · ':'')+signals[id][1])).join('')||'<div class="empty">没有匹配的通道</div>';
+    position();
+  };
+  refresh();$('#xSearch').oninput=refresh;
+  $('#xSearch').onkeydown=e=>{if(e.key==='Enter')$('.optionList button')?.click()};
+  choose(v=>{if(t.x!==+v)t.xAlso=[];t.x=+v;t.keep.x=true;render()});
+}
+function options(values,selected){
+  return values.map((v,i)=>'<option value="'+i+'" '+(i===selected?'selected':'')+'>'+esc(v)+'</option>').join('');
+}
+function numeric(id,label,value){
+  return `<label>${label}<input id="${id}" type="number" step="any" value="${value}" required></label>`;
+}
+const orders=[2,4,6,8];
+function editFilter(el,t){
+  const f=t.filter;
+  editor(el,'滤波设置',`
+    <div class="row"><label>类型<select id="kind">${options(kinds,f.kind)}</select></label>
+    <label id="orderLabel">阶数<select id="order">${options(orders,orders.indexOf(f.order))}</select></label></div>
+    <div id="single">${numeric('hz','截止频率 (Hz)',f.cutoff)}</div>
+    <div id="double" class="row">${numeric('lo','下限 (Hz)',f.lo)}${numeric('hi','上限 (Hz)',f.hi)}</div>
+    <div id="showLabel" class="checks"><label><input type="checkbox" id="raw" ${showsRaw(f)?'checked':''}>显示原始</label>
+      <label><input type="checkbox" id="filtered" ${showsFiltered(f)?'checked':''}>显示滤波后</label></div>
+    ${noteIfOff('filter')}`,()=>{
+      const updated={...f,kind:+$('#kind').value,order:orders[+$('#order').value],
+        show:$('#raw').checked?($('#filtered').checked?2:0):$('#filtered').checked?1:3};
+      if(band(updated)){
+        updated.lo=+$('#lo').value;updated.hi=+$('#hi').value;
+        if(!(updated.lo>0 && updated.lo<updated.hi))return '下限须大于 0，且小于上限。';
+      }else if(updated.kind){
+        updated.cutoff=+$('#hz').value;
+        if(!(updated.cutoff>0))return '截止频率须大于 0。';
+      }
+      t.filter=updated;t.keep.filter=true;
+    },{state:()=>[...pop.querySelectorAll('select,input')].map(i=>i.type==='checkbox'?i.checked:i.value).join('|')});
+  ($('#kind').onchange=()=>{
+    const k=+$('#kind').value;
+    $('#single').hidden=k===0||k>2;$('#double').hidden=k<3;
+    $('#orderLabel').hidden=$('#showLabel').hidden=!k;position();
+  })();
+}
+// own 记住加入共轴组之前的范围，离开时还原。它只存在于草稿，不导出。
+function leaveGroup(c){
+  c.group='';
+  if('own' in c){c.y=c.own;delete c.own}
+}
+function dissolve(t,g){
+  const rest=members(t,g);
+  if(g&&rest.length===1)leaveGroup(rest[0]);
+}
+function editGroup(el,t,i){
+  const c=t.channels[i], [name,unit]=signals[c.id], used=[...new Set(t.channels.map(r=>r.group).filter(Boolean))].sort();
+  const nextGroup=[...'ABCDEFGH'].find(g=>!used.includes(g));
+  const groups=used.map(g=>{
+    const units=unitsOf(members(t,g)), clash=units.some(u=>u!==unit);
+    return choice(g,g+' 组',c.group===g,(clash?'单位不同：':'')+units.join('、')+' · '+members(t,g).length+' 个',clash?'warn':'');
+  }).join('');
+  openPop(el,250,choice('','独立',!c.group)+groups+
+    (nextGroup?'<hr>'+choice(nextGroup,'新建 '+nextGroup+' 组'):'')+
+    '<div class="note" style="padding:6px">加入已有组会改用该组的纵轴范围，改回独立时还原。'+(!t.keep.layout?'选择后将启用排布。':'')+'</div>','选择共轴组');
+  choose(g=>{
+    const from=c.group, enable=!t.keep.layout;
+    if(g===from&&!enable)return;
+    const before=snapshot(), was=JSON.stringify(c.y), peer=g&&g!==from&&t.channels.find(r=>r.group===g);
+    t.keep.layout=true;
+    if(g!==from){
+      if(!g)leaveGroup(c);
+      else{
+        if(peer&&JSON.stringify(peer.y)!==was){if(!('own' in c))c.own=c.y;c.y=peer.y}
+        c.group=g;
+      }
+      dissolve(t,from);
+    }
+    render();
+    const mixed=g&&unitsOf(members(t,g)).length>1;
+    const range=t.keep.y&&JSON.stringify(c.y)!==was?'，纵轴范围改为 '+rangeText(c.y):'';
+    notify(g?(members(t,g).length===1?'已新建 '+g+' 组，再把其他通道选到 '+g+' 组即可共轴':name+' 已加入 '+g+' 组'+range+(mixed?'（单位不同）':'')):name+' 已改为独立'+range,before);
+  });
+}
+function editAliases(el,t,c){
+  const list=c?c.also:t.xAlso;
+  openPop(el,250,'<div class="note" style="padding:4px 8px">'+esc(c?signals[c.id][0]:xText(t.x))+' 也认这些名称，点一下去掉：</div>'+
+    list.map(n=>choice(n,n,false,'去掉')).join(''),'也认的名称');
+  choose(n=>{
+    const before=snapshot(), rest=list.filter(v=>v!==n);
+    if(c)c.also=rest;else t.xAlso=rest;
+    render();notify('不再认 '+n,before);
+  });
+}
+function showDifferences(el,t){
+  const missing=missingNames(t);
+  openPop(el,372,(missing.length?'<div class="diff"><span class="warn">缺</span><div>'+missing.map(esc).join('<br>')+'</div></div>':'')+
+    differences(t).map(d=>'<div class="diff"><span class="sub">'+d.label+'</span><div>'+d.html+'</div></div>').join('')+
+    '<div class="note" style="padding:6px 8px">左边是模板，右边是当前 View。</div>','和当前 View 的差异');
+  pop.tabIndex=-1;pop.focus({preventScroll:true});
+}
+function editRanges(el,t,i){
+  if(!t.channels.length){notify('请先加入通道');return}
+  const sets=axes(effective(t).channels);
+  const current=i===undefined?0:sets.findIndex(g=>g.some(c=>c.id===t.channels[i].id));
+  const rows=sets.map(set=>set.map(c=>t.channels.find(r=>r.id===c.id)));
+  const names=rows.map((g,k)=>sets[k][0].group?sets[k][0].group+' 组':signals[g[0].id][0]);
+  const values=rows.map(g=>g[0].y);
+  editor(el,'纵轴范围',`
+    <select id="axis" aria-label="选择纵轴">${options(names,current)}</select>
+    <div id="peers" class="note"></div>
+    <div class="seg"><button type="button" id="automatic">自动范围</button><button type="button" id="fixed">固定范围</button></div>
+    <div class="row" id="limits">${numeric('min','下限',0)}${numeric('max','上限',1)}</div>
+    <div class="note" id="autoNote">套用时按新数据重新缩放，不沿用 View 当前的范围。</div>
+    ${noteIfOff('y')}`,()=>{
+      if(!readRange())return '请输入有效范围，下限须小于上限。';
+      rows.forEach((g,k)=>g.forEach(c=>c.y=values[k]));
+      t.keep.y=true;
+    },{width:300});
+  let k=current,fixed;
+  function mode(v){
+    fixed=v;$('#automatic').setAttribute('aria-pressed',!v);$('#fixed').setAttribute('aria-pressed',v);
+    $('#limits').hidden=!v;$('#autoNote').hidden=v;$('.editor .error').textContent='';position();
+  }
+  function refresh(){
+    const group=rows[k];
+    $('#peers').textContent=group.map(c=>signals[c.id][0]+' ('+signals[c.id][1]+')').join('、')+(group.length>1?' 同步调整':'')+(unitsOf(group).length>1?'，单位不同':'');
+    // 首次改为固定时，用当前 View 的范围作初值；没有就留空，由用户填。
+    const seen=opened?group.map(c=>view.channels.find(v=>v.id===c.id)?.y).filter(Boolean):[];
+    const [a,b]=values[k]||(seen.length?[Math.min(...seen.map(r=>r[0])),Math.max(...seen.map(r=>r[1]))]:['','']);
+    $('#min').value=a;$('#max').value=b;mode(!!values[k]);
+  }
+  function readRange(){
+    const a=$('#min').valueAsNumber,b=$('#max').valueAsNumber;
+    if(fixed&&!(a<b && Number.isFinite(b-a)))return false;
+    values[k]=fixed?[a,b]:null;
+    return true;
+  }
+  $('#axis').onchange=e=>{
+    if(!readRange()){e.target.value=k;$('.editor .error').textContent='请先修正当前纵轴的上下限。';position();return}
+    k=+e.target.value;refresh();
+  };
+  $('#automatic').onclick=()=>mode(false);$('#fixed').onclick=()=>mode(true);
+  refresh();
+  const state=()=>JSON.stringify(values.map((v,i)=>i!==k?v:fixed?[$('#min').value,$('#max').value].map(n=>n===''?n:+n):null));
+  watch(state);
+}
+function unique(base){
+  let name=base, n=2;
+  while(drafts.some(t=>t.name.trim().toLowerCase()===name.toLowerCase()))name=base+' '+n++;
+  return name;
+}
+function insert(t){
+  t.auto=false;t.name=unique(t.name);
+  index=drafts.push(t)-1;$('#query').value='';render(true);
+}
+function exportDemo(list){
+  const a=document.createElement('a');
+  const url=URL.createObjectURL(new Blob([JSON.stringify({demo:1,templates:list},(key,v)=>key==='own'?undefined:v,2)],{type:'application/json'}));
+  a.href=url;a.download='TraceLab-demo.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);
+}
+function validDemo(t){
+  const ids=new Set(signals.keys()), f=t.filter;
+  const pos=v=>Number.isFinite(v)&&v>0, names=v=>v===undefined||Array.isArray(v)&&v.every(n=>typeof n==='string');
+  return typeof t.name==='string'&&t.name.trim()&&['分屏','叠加'].includes(t.layout)&&(t.x===-1||ids.has(t.x))
+    &&Object.keys(fields).every(key=>typeof t.keep[key]==='boolean')&&Number.isInteger(f.kind)&&!!kinds[f.kind]
+    &&pos(f.cutoff)&&pos(f.lo)&&pos(f.hi)&&f.lo<f.hi&&Number.isInteger(f.order)&&orders.includes(f.order)&&[0,1,2,3].includes(f.show)&&names(t.xAlso)
+    &&Array.isArray(t.channels)&&t.channels.length&&t.channels.every(c=>ids.delete(c.id)&&names(c.also)&&typeof c.group==='string'&&/^[A-H]?$/.test(c.group)
+      &&(c.y===null||Array.isArray(c.y)&&c.y.length===2&&c.y.every(Number.isFinite)&&c.y[0]<c.y[1]));
+}
+function more(el,t){
+  openPop(el,170,choice('copy','复制')+choice('export','导出这个模板')+choice('all','导出全部')+'<hr>'+choice('delete','删除'),'更多模板操作');
+  choose(v=>{
+    if(v==='copy')insert({...copy(t),name:t.name+' 副本'});
+    else if(v==='delete'){
+      const before=snapshot();
+      drafts.splice(index,1);index=Math.max(0,Math.min(index,drafts.length-1));
+      render(true);notify('已删除“'+t.name+'”',before);
+    }
+    else exportDemo(v==='all'?drafts:[t]);
+  });
+}
+$('#query').oninput=renderList;
+$('#list').onclick=e=>{
+  const item=e.target.closest('[data-index]');
+  if(item){index=+item.dataset.index;render(true)}
+};
+$('#detail').onclick=e=>{
+  const el=e.target.closest('button');
+  if(!el)return;
+  const d=el.dataset, t=active();
+  if(d.keep){
+    t.keep[d.keep]=!t.keep[d.keep];render();
+    $('[data-keep="'+d.keep+'"]').focus({preventScroll:true});
+  }else if(d.layout){t.layout=d.layout;t.keep.layout=true;render()}
+  else if(d.field==='x')editX(el,t);
+  else if(d.field==='filter')editFilter(el,t);
+  else if(d.field==='layout'){
+    openPop(el,155,choice('分屏','分屏',t.layout==='分屏')+choice('叠加','叠加',t.layout==='叠加'),'排布');
+    choose(v=>{t.layout=v;t.keep.layout=true;render()});
+  }
+  else if(d.field==='y')editRanges(el,t);
+  else if(d.group!==undefined)editGroup(el,t,+d.group);
+  else if(d.range!==undefined)editRanges(el,t,+d.range);
+  else if(d.also!==undefined)editAliases(el,t,t.channels[+d.also]);
+  else if(el.id==='xAlso')editAliases(el,t);
+  else if(el.id==='diffs')showDifferences(el,t);
+  else if(d.remove!==undefined){
+    const before=snapshot(), [gone]=t.channels.splice(+d.remove,1);
+    dissolve(t,gone.group);render();notify('已移除 '+signals[gone.id][0],before);
+    ($('[data-remove="'+Math.min(+d.remove,t.channels.length-1)+'"]')||$('#add')).focus({preventScroll:true});
+  }
+  else if(el.id==='more')more(el,t);
+  else if(el.id==='add'){
+    const extra=copy(view.channels).filter(c=>!t.channels.some(r=>r.id===c.id));
+    for(const c of extra)t.channels.push({...c,group:'',y:null});
+    render();notify(extra.length?'已加入 '+extra.length+' 个通道':'已包含当前 View 的所有通道');
+  }else if(el.id==='update'){
+    const before=snapshot(), old=t.channels, fresh=copy(view.channels);
+    // 当前文件没有的通道不会出现在 View 里，更新时保留，避免误删。
+    t.channels=[...old.filter(c=>!inFile(c.id)||fresh.some(v=>v.id===c.id)),...fresh.filter(v=>!old.some(c=>c.id===v.id))].map(c=>{
+      const now=fresh.find(v=>v.id===c.id), prev=old.find(o=>o.id===c.id);
+      if(!now)return t.keep.layout?{...c,group:''}:c;
+      return {id:c.id,group:t.keep.layout?now.group:prev?.group||'',y:!t.keep.y?prev?.y||null:prev&&!prev.y?null:now.y,also:prev?.also||[]};
+    });
+    for(const k of ['x','filter','layout'])if(t.keep[k]){if(k==='x'&&t.x!==view.x)t.xAlso=[];t[k]=copy(view[k])}
+    render();notify('已用当前 View 更新',before);
+  }
+};
+$('#theme').onclick=()=>{
+  const dark=document.documentElement.classList.toggle('dark');
+  $('#theme').textContent=dark?'浅色主题':'石墨主题';render();
+};
+$('#files').onclick=()=>{
+  opened=!opened;$('#files').textContent=opened?'模拟未打开文件':'模拟已打开文件';render();
+};
+$('#new').onclick=()=>{insert({...copy(view),name:'新建模板',keep:{x:true,filter:true,layout:true,y:false}});$('#name').select()};
+$('#import').onclick=()=>$('#file').click();
+$('#file').onchange=async e=>{
+  const file=e.target.files[0];e.target.value='';
+  if(!file)return;
+  let data;
+  try{
+    data=JSON.parse(await file.text());
+    if(data.demo!==1||!Array.isArray(data.templates)||!data.templates.length||!data.templates.every(validDemo))throw Error();
+  }catch{notify('仅支持本原型导出的示例文件');return}
+  data.templates.forEach(t=>insert({...t,xAlso:t.xAlso||[],channels:t.channels.map(({id,group,y,also=[]})=>({id,group,y,also}))}));notify('已导入 '+data.templates.length+' 个模板');
+};
+$('#save').onclick=()=>{
+  const blank=drafts.findIndex(t=>!t.channels.length);
+  if(blank>=0){index=blank;$('#query').value='';render(true);notify('请至少保留一个通道');return}
+  saved=copy(drafts);chrome();notify('已保存到本次演示，刷新后重置');
+};
+function restore(){
+  drafts=copy(saved);index=Math.max(0,Math.min(index,drafts.length-1));$('#query').value='';render(true);
+}
+$('#cancel').onclick=()=>{
+  if(!dirty()){notify('没有未保存的修改');return}
+  editor($('#cancel'),'放弃未保存修改？','<div>所有模板将恢复到上次保存的状态。</div>',restore,{width:268,ok:'放弃修改'});
+  $('#back').textContent='继续编辑';
+};
+$('#reset').onclick=()=>{
+  const reset=()=>{saved=copy(examples);index=0;restore()};
+  if(dirty()||JSON.stringify(saved)!==JSON.stringify(examples))
+    editor($('#reset'),'重置示例？','<div>将清除本次演示中的全部修改。</div>',reset,{width:245,ok:'重置'});
+  else reset();
+};
+document.addEventListener('pointerdown',e=>{
+  swallow=false;
+  if(pop.hidden||pop.contains(e.target))return;
+  // 有改动时这一下只用来应用（或提示填错），不再触发下面的控件。
+  if(pending?.()){swallow=true;e.preventDefault()}else closePop(false);
+});
+document.addEventListener('click',e=>{if(swallow){swallow=false;e.preventDefault();e.stopPropagation()}},true);
+document.addEventListener('keydown',e=>{
+  if(pop.hidden)return;
+  if(e.key==='Escape'){e.preventDefault();closePop()}
+  if(e.key==='Tab'){
+    const items=[...pop.querySelectorAll('input,select,button')].filter(el=>el.getClientRects().length);
+    const last=items.at(-1),first=items[0];
+    if(e.shiftKey&&document.activeElement===first){e.preventDefault();last.focus()}
+    else if(!e.shiftKey&&document.activeElement===last){e.preventDefault();first.focus()}
+  }
+});
+window.addEventListener('resize',position);
+document.addEventListener('scroll',e=>{if(!pop.hidden&&!pop.contains(e.target))position()},true);
+render();
+</script>
+</body>
+</html>

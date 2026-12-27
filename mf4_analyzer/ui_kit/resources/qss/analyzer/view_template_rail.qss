@@ -58,3 +58,27 @@ QFrame#viewTemplatePopup QLabel#viewTemplateOld {
 QFrame#viewTemplatePopup QFrame#viewTemplateSeparator {
     background-color: {{SURFACE_STRONG_HAIRLINE}};
 }
+QFrame#viewTemplatePopup QLabel#viewTemplateNote {
+    color: {{SURFACE_CAPTION_TEXT}};
+    font-size: 11px;
+}
+QFrame#viewTemplatePopup QLabel#viewTemplateInputError {
+    color: {{SURFACE_DANGER_ACTIVE}};
+    font-size: 11px;
+}
+/* The base radio indicator disappears on a styled popup surface. */
+QFrame#viewTemplatePopup QRadioButton::indicator {
+    width: 14px;
+    height: 14px;
+    border: 1px solid {{CONTROL_CHECK_RIM}};
+    border-radius: 8px;
+    background-color: {{CONTROL_CHECK_BOX_BG}};
+}
+QFrame#viewTemplatePopup QRadioButton::indicator:hover { border-color: {{CONTROL_CHECK_HOVER_RIM}}; }
+QFrame#viewTemplatePopup QRadioButton::indicator:checked {
+    width: 6px;
+    height: 6px;
+    border-width: 5px;
+    border-color: {{CONTROL_CHECKED_BG}};
+    background-color: {{CONTROL_CHECK_BOX_BG}};
+}

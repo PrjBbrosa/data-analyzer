@@ -9,7 +9,7 @@ from uuid import uuid4
 
 from .view_state import _coerce_pair, normalize_time_filter
 from .view_template import (
-    CHANNELS_ONLY, KeepFlags, TemplateChannel, TemplateLayout, TemplateXAxis, ViewTemplate,
+    CHANNELS_ONLY, KeepFlags, TemplateChannel, TemplateLayout, TemplateXAxis, ViewTemplate, has_ranges,
 )
 
 # These bounds apply only to portable files. Existing local records may be
@@ -112,7 +112,11 @@ def _channels(values, portable):
             limits = _coerce_pair(tuple(_number(n) for n in _sequence(limits)))
             if limits is None:
                 raise ValueError(f"第 {index} 行的纵轴范围无效")
-        rows.append(TemplateChannel(name, unit, also, limits))
+        auto = raw.get("y_auto", False)
+        if type(auto) is not bool:
+            raise ValueError(f"第 {index} 行的自动纵轴标记无效")
+        # An older version may record a range beside a flag it doesn't know.
+        rows.append(TemplateChannel(name, unit, also, limits, auto and limits is None))
     return tuple(rows)
 
 
@@ -156,6 +160,10 @@ def template_dict(template, *, portable=False):
         raise ValueError("模板类型无效")
     raw = asdict(template)
     extra = raw.pop("extra")
+    for row in raw["channels"]:
+        # Written only when used, so other templates keep their exact bytes.
+        if not row["y_auto"]:
+            del row["y_auto"]
     if extra and not portable:
         for location, value in _locations(raw):
             if location in extra:
@@ -188,7 +196,7 @@ def parse_template(raw, *, portable=False):
     filt = _filter(raw.get("filter"))
     layout = _layout(raw.get("layout"), rows)
     if (keep.x and not x or keep.filter and not filt or keep.layout and not layout
-            or keep.y and not any(row.y for row in rows)):
+            or keep.y and not has_ranges(rows)):
         raise ValueError("开启的项目必须有内容")
     metadata_limit = 128 if portable else None
     result = ViewTemplate(
@@ -204,6 +212,8 @@ def parse_template(raw, *, portable=False):
     extra = {}
     for path, obj in _locations(raw):
         unknown = obj.keys() - known[path].keys()
+        if path[:1] == ("channels",):
+            unknown.discard("y_auto")
         if unknown:
             extra[path] = {key: obj[key] for key in unknown}
     return replace(result, extra=extra)

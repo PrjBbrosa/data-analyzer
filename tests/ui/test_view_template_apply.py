@@ -347,6 +347,76 @@ def test_preview_fill_only_improves_coverage_and_update_undo_restores(host, qapp
     assert c.previews.get("a") == original
 
 
+def test_applied_ranges_on_a_second_amplitude(host, qapp):
+    """Fixed holds, automatic follows the data, unrecorded keeps the View."""
+    w, c, state = host
+    fid = _fid(w)
+
+    def drawn():
+        qapp.processEvents()
+        w.canvas_time.settle_view_restore()
+        (lo, hi), = [v for k, v in w.canvas_time.get_visible_ylims().items() if "speed" in str(k)]
+        return lo, hi
+
+    base = replace(c.store.get("a"), x=TemplateXAxis(), keep=KeepFlags(True, False, True, True))
+    old = (-1234., 1234.)
+    for scale in (1., 50.):
+        w.files[fid].data["speed"] *= scale
+        values = w.files[fid].data["speed"]
+        low, high = float(values.min()), float(values.max())
+        for row, expected in ((TemplateChannel("speed", y=(-3., 7.)), (-3., 7.)),
+                              (TemplateChannel("speed", y_auto=True), None),
+                              (TemplateChannel("speed"), old)):
+            keep = replace(base.keep, y=row.y is not None or row.y_auto)
+            assert c.commit([replace(base, channels=(row,), keep=keep)], None)
+            w.navigator.set_checked_channels([(fid, "speed")])
+            w.navigator.channels_changed.emit()
+            qapp.processEvents()
+            for key in list(w.canvas_time.get_visible_ylims()):
+                w.canvas_time.restore_visible_ylims({key: old})
+            w._capture_focused_view()
+            assert c.apply("a")
+            shown = drawn()
+            if expected:
+                assert shown == pytest.approx(expected)
+            else:
+                span = high - low
+                assert low - span <= shown[0] <= low and high <= shown[1] <= high + span
+
+
+@pytest.mark.parametrize("field", ["y", "filter"])
+def test_edited_template_redraws_its_curves_on_the_next_apply(host, qapp, field):
+    w, c, state = host
+    template = c.store.get("a")
+    # With the original shown, the preview draws that one and ignores the filter.
+    template = replace(template, filter=dict(template.filter, show_original=False))
+    assert c.commit([template], None)
+    assert c.apply("a")
+    qapp.processEvents()
+    drawn = c.previews.get("a")
+    if field == "y":
+        edited = replace(template, keep=replace(template.keep, y=True), channels=tuple(
+            replace(row, y=None, y_auto=True) for row in template.channels))
+    else:
+        spec = dict(template.filter["spec"], cutoff=1.)
+        edited = replace(template, filter=dict(template.filter, spec=spec))
+    assert c.commit([edited], None)
+    c.previews.put("a", replace(drawn, stale=True))
+    assert c.previews.get("a").stale
+    before = c.previews.get("a")
+    state.ylims = {key: (-1234., 1234.) for key in state.ylims}
+    c.refresh()
+    qapp.processEvents()
+    assert c.apply("a")
+    qapp.processEvents()
+    fresh = c.previews.get("a")
+    assert fresh and not fresh.stale and len(fresh.curves) == len(before.curves)
+    assert fresh.curves != before.curves or field == "y"
+    if field == "y":
+        assert (-1234., 1234.) not in state.ylims.values()
+    assert not compare(state, c._projection(edited, state)).differences
+
+
 def test_partial_preview_gains_a_curve_on_replacement(host, qapp):
     w, c, _ = host
     template = replace(c.store.get("a"), channels=(TemplateChannel("speed"), TemplateChannel("T")))

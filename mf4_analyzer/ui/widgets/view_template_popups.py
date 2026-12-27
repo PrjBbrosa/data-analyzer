@@ -51,6 +51,9 @@ class ReplacementCombo(SearchableComboBox):
 
 
 class _Popup(QFrame):
+    # The rail sits at the bottom of the window. Manager editors open downwards.
+    below = False
+
     def __init__(self, parent):
         super().__init__(parent, Qt.Popup)
         apply_popup_shell(self)
@@ -85,9 +88,13 @@ class _Popup(QFrame):
         height = min(self._height(width), area.height())
         self.setFixedSize(width, height)
         x = max(area.left(), min(point.x(), area.right() + 1 - width))
-        y = point.y() - height - 4
-        if y < area.top():
-            y = min(point.y() + anchor.height() + 4, area.bottom() + 1 - height)
+        above, under = point.y() - height - 4, point.y() + anchor.height() + 4
+        lowest = area.bottom() + 1 - height
+        if self.below:
+            y = under if under <= lowest or above < area.top() else above
+        else:
+            y = above if above >= area.top() else under
+        y = min(y, lowest)
         pos = QPoint(x, max(area.top(), y))
         move_in_screen(self, pos)
         self.show()

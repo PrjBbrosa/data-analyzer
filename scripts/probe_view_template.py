@@ -518,6 +518,22 @@ def exercise(app, root, out):
                 sample.assert_not_called()
                 report["theme_resamples"] = sample.call_count
 
+            table = dialog.channel_table
+            for name, button in (("x", dialog.values["x"]), ("filter", dialog.values["filter"]),
+                                 ("y", dialog.values["y"]), ("group", table.cellWidget(0, 2)),
+                                 ("range", table.cellWidget(0, 3)), ("differences", dialog.match_chip)):
+                if not button.isEnabled():
+                    continue
+                button.click()
+                _pump(app)
+                editor = app.activePopupWidget()
+                shoot(editor, f"editor-{name}")
+                rect, area = editor.geometry(), editor.screen().availableGeometry()
+                assert area.contains(rect), (name, rect, area)
+                QTest.keyClick(editor, Qt.Key_Escape)
+                _pump(app)
+                assert app.activePopupWidget() is None and not dialog.is_dirty()
+
             dialog._on_config_row_clicked(variants[-1].id)
             shoot(dialog, "manager-many")
             assert dialog.channel_table.rowCount() == 30 and dialog.channel_search.isVisible()
