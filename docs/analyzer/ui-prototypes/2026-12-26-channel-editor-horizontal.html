@@ -1,0 +1,841 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TraceLab · 通道编辑三栏对比</title>
+<style>
+:root{color-scheme:dark;--bg:#1c1d20;--surface:#2c2d30;--bar:#26272a;--field:#26272a;--line:#414347;--edge:#505359;--ink:#edeef1;--muted:#a6aab1;--blue:#a0c4f1;--tint:#353f4c;--focus:#82afe1;--red:#efaaaa;--gap:14px}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 "Segoe UI","Microsoft YaHei UI","PingFang SC",sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select{font:inherit;color:inherit;border:1px solid var(--edge);border-radius:7px;height:35px;background:var(--field);min-width:0;padding:0 11px}
+input,select{width:100%}select{appearance:none;background:var(--field) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='10' viewBox='0 0 12 10'%3E%3Cpath fill='%23afb3b9' d='M2 3h8L6 7z'/%3E%3C/svg%3E") no-repeat right 11px center;padding-right:30px;text-overflow:ellipsis;cursor:pointer}
+button{display:inline-flex;align-items:center;justify-content:center;gap:7px;background:#37393d;padding:0 14px;font-weight:550;cursor:pointer;white-space:nowrap}
+button:hover:not(:disabled){filter:brightness(1.16);border-color:#72767e}input:hover,select:hover,.combo:hover{border-color:#717781}
+button:active{transform:translateY(1px)}:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+input::placeholder{color:#90949b}input:disabled,button:disabled,select:disabled{opacity:.53;cursor:default}
+input[type=checkbox]{width:15px;height:15px;margin:0;accent-color:#8eb3de;cursor:pointer;flex:none}
+[hidden]{display:none!important}svg{width:17px;height:17px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+nav,.title,.filebar,.inline,footer,.tools,.actions,h2,.heading,.check,.status{display:flex;align-items:center;gap:10px}
+nav{max-width:1240px;margin:auto;min-height:66px;padding:12px 20px;justify-content:space-between;color:#b3bac4;font-size:13px}
+.brand{font-size:15px;letter-spacing:.1px;color:#e2e5ea;font-weight:600}.brand span{font-size:13px;font-weight:400;color:var(--muted);margin-left:4px;border-left:1px solid #494b51;padding-left:13px}
+.switch{display:flex;border:1px solid var(--line);border-radius:9px;background:#24262a;padding:3px;gap:2px}
+.switch button,.quiet,.tools button,.x{background:none;border-color:transparent;color:var(--muted);height:30px;font-size:13px;padding:0 12px}
+.switch button[aria-pressed=true],.tools button[aria-pressed=true]{color:#dceaff;background:#384454;border-color:#4e627c}
+nav .quiet{padding:0 8px}.quiet:hover,.tools button:hover{color:var(--ink);background:#ffffff08}
+main{padding:0 20px 26px;min-height:calc(100vh - 66px);display:grid;align-content:center;justify-items:center;gap:17px}
+.window,dialog{width:min(1200px,100%);background:var(--surface);border:1px solid #4a4c51;border-radius:12px;overflow:hidden;box-shadow:0 20px 55px #0004;color:inherit;padding:0;min-width:0}
+.title{height:40px;background:#242528;padding-left:13px;font-size:13px;color:#dddfe3;gap:8px}
+.title img{width:20px;height:20px}.title span,.cut{white-space:nowrap;text-overflow:ellipsis;overflow:hidden;min-width:0}
+.x{margin-left:auto;width:48px;height:100%;border:0;border-radius:0;color:var(--ink);flex:none}
+.x:hover:not(:disabled){background:#af3842;filter:none}
+.filebar{height:63px;background:#292a2d;border-bottom:1px solid var(--line);padding:0 22px;gap:14px}
+.filebar select{max-width:490px;flex:1}.muted,.status{font-size:13px;color:var(--muted)}.filebar .muted{margin-left:auto}
+.body{display:grid;grid-template-columns: .94fr 1.06fr 1.1fr}
+section{min-width:0;padding:20px 22px;display:flex;flex-direction:column;gap:var(--gap)}
+section+section{border-left:1px solid var(--line)}
+h2{margin:0;font-size:16px;letter-spacing:.1px;gap:9px;line-height:26px;font-weight:600}
+h2 svg{width:22px;height:22px;color:var(--blue)}
+.heading{justify-content:space-between;min-height:26px;margin-bottom:3px}
+.heading .quiet{height:24px;font-size:12px;color:var(--blue);padding:0 3px;font-weight:400}
+label.field,.field{display:flex;gap:6px;flex-direction:column;min-width:0}
+.field>span,.name-label{font-size:13px;color:#c3c7cd}
+.combo{display:flex;justify-content:flex-start;gap:7px;padding:0 10px;background:var(--field);font-weight:400;width:100%}
+.combo .cut{flex:0 1 auto}.suffix,.tag{color:#a7b4c5;font-size:12px;font-variant-numeric:tabular-nums;flex:none}
+.combo svg{margin-left:auto;width:13px;color:#aeb3b9}
+.pair,.clock{display:grid;grid-template-columns:1fr 1.25fr;gap:12px;min-width:0}
+.clock.fixed{grid-template-columns:1fr 1fr}.clock.fixed #stepBox{grid-column:1/-1}
+.note{border-left:2px solid #657e99;padding:0 0 0 12px;line-height:1.7;color:#b1bac7;font-size:13px}
+.preview{background:#27292c;border-radius:7px;padding:11px 13px;display:grid;gap:5px;margin-top:3px;font-size:13px;color:#d2d6db;overflow-wrap:anywhere}
+.preview .muted{font-size:12px}
+.actions{margin-top:auto;justify-content:space-between;gap:8px}
+.add,.export{background:#313d4c;border-color:#526982;color:var(--blue)}.add{width:100%}
+.danger{color:var(--red);background:#423337;border-color:#68484d}
+.search{position:relative}.search svg{position:absolute;left:11px;top:9px;color:var(--muted)}.search input{padding-left:36px}
+#manage{gap:11px}.tools{gap:4px}.tools button{padding:0 9px;height:26px}.tools button:last-child{margin-left:auto}
+.list{contain:size;border-radius:7px;overflow:auto;scrollbar-width:thin;scrollbar-color:#62666e #27282b;border:1px solid #46494e;background:#27282b;min-height:140px;flex:1;height:155px}
+.list label,.entry{display:flex;align-items:center;gap:9px;padding:6px 10px;cursor:pointer;font-size:13px;line-height:20px}
+.list label:hover,.entry:hover,.entry:focus-visible{background:#374455}
+.list .suffix{margin-left:auto}.tag{color:#9bcbbd}.check{font-size:13px;gap:7px;cursor:pointer}.checks{display:flex;flex-wrap:wrap;gap:8px 16px}
+.format{display:flex;gap:12px;align-items:center;font-size:13px;color:#ced1d7}.format select{flex:1;color:var(--ink);font-size:14px}
+footer{min-height:65px;padding:12px 22px;background:var(--bar);border-top:1px solid var(--line)}
+.status{margin-right:auto;min-width:0;gap:14px;flex-wrap:wrap}.status b{color:var(--ink);font-weight:500;font-variant-numeric:tabular-nums}
+.primary{background:#506e98;color:#fff;border-color:#6083b1}footer button{min-width:80px}
+#message{color:#b2d6c8;max-width:480px}
+.caption{font-size:12px;color:#9297a0;text-align:center}
+dialog{width:min(455px,94vw);max-height:92vh;overflow:auto;margin:auto}dialog::backdrop{background:#1011149e}
+dialog .content{padding:22px;line-height:1.7;overflow-wrap:anywhere}
+dialog .content p{margin:0 0 13px}dialog .content p:last-child{margin:0}
+dialog .content h2{margin-bottom:12px}dialog footer{justify-content:flex-end}
+dialog .content pre{white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.7 inherit}
+#picker{position:fixed;z-index:8;background:#323438;padding:7px;border:1px solid #54575d;border-radius:9px;box-shadow:0 10px 34px #0006}
+#options{overflow:auto;max-height:min(220px,31vh);margin-top:6px}
+.entry{height:auto;background:none;border:0;font-weight:400;width:100%;justify-content:space-between;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.entry.selected{color:#acd0fa;background:#3e4d61}
+#details{width:min(566px,100%)}#details .content{padding:22px;line-height:1.65}
+#details h2{font-weight:500;margin-bottom:10px}.alert{font-style:normal;background:#d9b273;color:#292622;width:19px;height:19px;display:inline-grid;place-items:center;border-radius:50%;font-weight:700;font-size:13px}
+#details hr{margin:16px 0 18px;border:0;border-top:1px solid #55585f}#details summary{cursor:pointer;font-weight:500;display:list-item;width:fit-content;background:#36383c;border:1px solid var(--edge);border-radius:7px;padding:6px 14px}
+#details ol{margin:10px 0 0;color:#cbd1da;overflow-wrap:anywhere}
+#details h3{font-size:14px;margin-bottom:3px}#details p{margin-top:4px}
+#empty{padding:18px 15px;text-align:center;color:var(--muted);font-size:13px}
+#reset svg{width:16px}#diagnostics[aria-pressed=true]{color:var(--blue)}#details footer{justify-content:flex-end}#details #copy{margin-right:auto}#message{flex:1}.status{flex:1}
+@media(min-width:960px){
+.rows .body{grid-template-columns:100%}
+.rows section{display:grid;grid-template-columns:141px minmax(0,1fr) 118px;align-items:end;gap:10px 18px;padding:16px 22px}
+.rows section+section{border-left:0;border-top:1px solid var(--line)}
+.rows .heading{grid-column:1;grid-row:1;align-self:center;flex-flow:column;align-items:start;gap:2px;margin:0}
+.rows .heading .quiet{margin-left:28px}
+.rows .form{grid-column:2;grid-row:1;display:grid;grid-template-columns:minmax(0,1.7fr) minmax(135px,.85fr) minmax(110px,.7fr);gap:10px 12px;align-items:end}
+.rows #dual .form{grid-template-columns:minmax(0,1fr) 135px minmax(0,1fr)}
+.rows #dual .clock{grid-column:1/3;grid-row:2;grid-template-columns:1fr 1.35fr}
+.rows #dual .clock.fixed{grid-template-columns:1fr 1.25fr .75fr}
+.rows .clock.fixed #stepBox{grid-column:auto}
+.rows #dual #exprBox{grid-column:1/-1;grid-row:3}
+.rows #dual #nameBox{grid-column:3;grid-row:2}
+.rows #single .note,.rows .preview{display:none}
+.rows .actions{grid-column:3;grid-row:1}
+.rows #manage{align-items:start;column-gap:18px;grid-template-columns:141px minmax(0,1fr) minmax(292px,.56fr)}
+.rows #manage .heading{align-self:start}.rows #manage .heading span{margin-left:31px}
+.rows .selection{grid-column:2;grid-row:1;display:grid;grid-template-columns:minmax(130px,1fr) auto;gap:9px;align-items:center}
+.rows .list{grid-column:1/-1;height:130px;min-height:0}
+.rows .output{grid-row:1;grid-column:3;display:flex;flex-direction:column;gap:13px;min-height:174px}
+.rows .output .actions{margin-top:auto}.rows .checks{flex-direction:column}
+}
+.form,.selection,.output{display:contents}
+@media(max-width:1140px) and (min-width:960px){section{padding:18px 14px}.body{grid-template-columns:.9fr 1.08fr 1.12fr}.clock{grid-template-columns:1fr 1.22fr;gap:6px}.clock select{font-size:13px;padding-left:8px}.actions button{padding:0 9px}.checks{gap:6px}.rows section,.rows #manage{grid-template-columns:130px minmax(0,1fr) 103px;padding:14px;gap:12px}.rows #manage{grid-template-columns:130px minmax(0,1fr) 258px}.rows .tools button{padding:0 5px}}
+@media(max-width:959px){.body{grid-template-columns:1fr 1fr}#manage{grid-column:1/-1;border-top:1px solid var(--line);border-left:0}.list{flex:auto}.brand span{display:none}.rows .body{display:block}.rows section{border-left:0;border-top:1px solid var(--line)}.rows .form{display:grid;grid-template-columns:1fr 1fr;align-items:end;gap:12px}.rows .wide,.rows .clock,.rows #exprBox{grid-column:1/-1}.rows .add{width:auto;margin-left:auto}.rows .note,.rows .preview{display:none}main{align-content:start}}
+@media(max-width:690px){nav{flex-wrap:wrap;gap:10px;padding:12px}.switch{order:3;width:100%}.switch button{flex:1}main{padding:0 10px 16px}.body{display:block}section+section{border-left:0;border-top:1px solid var(--line)}section{padding:16px}.filebar{padding:0 14px}.filebar .muted{display:none}footer{position:sticky;bottom:0;padding:10px;gap:6px}footer button{min-width:60px}.status{gap:4px}.window{overflow:clip}.rows #nameBox{grid-column:1/-1}.caption{padding:0 10px}.clock{gap:6px}.actions button{padding:0 10px}.inline{gap:4px}}
+@media(min-width:960px) and (max-height:820px){:root{--gap:10px}nav{min-height:52px;padding:7px 20px}main{min-height:calc(100vh - 52px);gap:10px;padding-bottom:10px}section{padding-top:14px;padding-bottom:14px}.filebar,footer{min-height:53px;height:53px}.rows section{padding-top:11px;padding-bottom:11px}}
+@media(min-width:960px){
+  #editor:not(.rows) #dual .form{display:grid;grid-template-columns:1fr 1.25fr;gap:var(--gap) 12px}
+  #editor:not(.rows) #dual .form>.field{grid-column:1/-1}
+  #editor:not(.rows) #dual .clock{display:contents}
+  #editor:not(.rows) #dual .clock.fixed #stepBox{grid-column:1}
+  #editor:not(.rows) .clock.fixed:not([hidden])+#nameBox{grid-column:2}
+  #editor:not(.rows) #exprBox{display:flex;flex-direction:row;align-items:center;gap:10px}
+  #exprBox .inline{min-width:0;flex:1}
+  #exprBox>span{flex:none}
+  .rows #manage{gap:18px}
+  .rows #dual .form{grid-template-columns:minmax(0,1fr) 158px minmax(0,1fr)}
+  #generated{overflow:hidden;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical}
+}
+@media(min-width:960px) and (max-height:745px){
+  #editor:not(.rows) #dual:has(#exprBox:not([hidden])){--gap:7px}
+  .rows:has(#exprBox:not([hidden])) .list{height:98px}
+  .rows:has(#exprBox:not([hidden])) .output{min-height:142px;gap:8px}
+}
+@media(max-width:959px){
+  #editor{overflow:clip}
+  #editor footer{position:sticky;bottom:0}
+  .rows #dual .form>.field{grid-column:1/-1}
+}
+/* Three alternatives share the same controls and draft. */
+nav{max-width:1520px}
+@media(min-width:960px){
+  nav{display:grid;grid-template-columns:1fr auto 1fr}
+  nav>.inline:last-child{justify-self:end}
+  .cards .list{container-type:size}
+  .cards .list label{height:clamp(32px,100cqh / 6,40px)}
+  @container (min-height:240px){.cards .list label{height:calc(100cqh / round(down,100cqh / 34px,1))}}
+  #editor.focus .list{min-height:312px}
+  #editor.focus .list label{height:39px}
+}
+@media(min-width:960px) and (max-height:900px){
+  #editor.focus .list{min-height:296px}
+  #editor.focus .list label{height:37px}
+}
+@media(min-width:960px) and (max-height:820px){
+  #editor.focus .list{min-height:231px}
+  #editor.focus .list label{height:33px}
+}
+#compare{width:98px;height:30px;font-size:13px;border-color:transparent;background-color:transparent;color:#b3bac4;padding-left:7px}
+#compare:hover,#compare:has(option:checked:not([disabled])){border-color:#535b67;color:#d4e6ff}
+.settings{display:none}
+#settingsBody,#settingsBody .clock{display:grid;grid-template-columns:100%;gap:18px}
+#settingsBody .checks{flex-direction:column;gap:16px}
+#editor.variant{
+  width:min(1480px,100%);--inset:clamp(20px,2.35vw,40px);--gap:20px;
+  --surface:#292b2f;--field:#232529;--edge:#454950;--line:#3e4146;--bar:#25272b;
+  --muted:#a3aab5;--blue:#9dc3ed;--control:40px;--vpad:28px;
+}
+.variant .filebar,.variant footer{padding-inline:var(--inset);min-height:70px}
+.variant .filebar{background:var(--bar);color:#c1c6ce}
+.variant .filebar select{max-width:440px}
+.variant .body{grid-template-columns:.97fr 1fr 1.12fr}
+.variant section{padding:var(--vpad) var(--inset)}
+.variant h2{font-size:17px;gap:11px;line-height:30px;letter-spacing:.3px}
+.variant .heading{margin-bottom:6px}
+.variant .heading .quiet{font-size:13px;color:#acbbcf;font-weight:400;padding-inline:0}
+.variant .heading .quiet:hover{color:#c7deff;text-decoration:underline;background:none}
+.variant .field{gap:8px}
+.variant .field>span,.variant .format{color:#b1b7c1}
+.variant :is(.combo,select,input:not([type=checkbox]),.actions button){height:var(--control)}
+.variant :is(.combo,select,input:not(.search input,[type=checkbox])){padding-left:13px}
+.variant .combo{padding-right:12px}
+.variant .search svg{top:50%;transform:translateY(-50%)}
+.variant .note{border:0;padding:0;margin-top:-8px;color:#a8b2bf}
+.variant .preview{background:transparent;border-top:1px solid var(--line);border-radius:0;padding:20px 0 0;margin-top:4px;gap:10px}
+.variant .preview .muted{font-size:13px}
+.variant #generated{color:#cedbe9;font-size:14px}
+.variant #manage{gap:15px}
+.variant .tools{gap:12px}
+.variant .tools button{padding-inline:4px;font-weight:400;color:#bcc3ce}
+.variant .list label{padding:9px 12px;gap:12px;font-size:14px}
+.variant .list{background:#24262a;border-color:var(--line)}
+.variant .check{gap:9px}
+.variant .checks{gap:10px 22px}
+.variant .actions button{font-weight:500;letter-spacing:.2px}
+.variant #remove{color:#dfa1a6;border:none;background:transparent;padding-inline:6px}
+.variant #remove:hover{background:#4a3437}
+.variant .export{min-width:43%}
+.variant .add,.variant .export{background:#303e50;border-color:#455d77;color:#b4d5fe}
+.variant .add:hover,.variant .export:hover{background:#354e68}
+.variant footer button{min-width:92px;height:37px}
+.variant .status{gap:24px}
+.variant .status b{margin-left:5px}
+.variant .primary{background:#5179a9;border-color:#5e85b3}
+#editor.variant #dual .form{display:flex;flex-direction:column;gap:var(--gap)}
+#editor.wide #dual .clock{display:flex;flex-direction:column;gap:12px;margin-top:1px}
+.wide .clock .field,.wide .format{display:grid;grid-template-columns:70px minmax(0,1fr);align-items:center;gap:8px}
+.wide .checks{padding-left:1px;flex-direction:column}
+.wide #manage .actions{padding-top:5px}
+.wide .preview{margin-top:auto}
+.wide .list{min-height:116px}
+.wide .actions button.add{border-color:#4a5e76;background:#304053}
+#editor:is(.cards,.focus) #dual .clock,
+:is(.cards,.focus) :is(.format,.checks),.variant #single .field:has(#param:disabled){display:none}
+:is(.cards,.focus) .settings{
+  display:flex;justify-content:start;gap:11px;padding:0 3px;background:transparent;
+  height:32px;border:0;font-weight:400;font-size:13px;color:#aab8cc
+}
+:is(.cards,.focus) .settings svg:last-child{margin-left:auto;width:14px}
+:is(.cards,.focus) .settings:hover{background:#ffffff07;color:#c7e2ff}
+:is(.cards,.focus) #syncSettings{order:5}
+:is(.cards,.focus) .settings .cut{text-align:left}
+:is(.cards,.focus) .list{min-height:138px}
+:is(.cards,.focus) .preview{margin-top:auto}
+:is(.cards,.focus) .field:has(#op) + .field:has(#param:disabled) + .note{margin-top:-10px}
+#editor.cards{
+  --surface:#202226;--bar:#26282d;--field:#222428;--line:#3c4047;--edge:#43484f;
+  --inset:clamp(18px,1.85vw,30px);--gutter:clamp(14px,1.55vw,25px);
+  --blue:#93c0f1;
+}
+.cards .body{padding:var(--gutter);gap:var(--gutter);grid-template-columns:1fr 1fr 1.09fr}
+.cards section{border:1px solid #3a3d44;background:#2a2d32;border-radius:13px}
+.cards .heading{margin-bottom:6px}
+.cards .heading h2 svg{width:34px;height:34px;padding:6px;border-radius:9px;background:#354459;color:#a1cafa}
+.cards #dual h2 svg{color:#b6b5f2;background:#413f58}
+.cards #manage h2 svg{color:#8dcfbe;background:#314844}
+.cards :is(.combo,select,input:not([type=checkbox])){border-color:#40434a;border-radius:8px}
+.cards :is(.combo,select,input):hover{border-color:#697481}
+.cards .preview{background:#25282d;border:0;border-radius:8px;padding:15px 16px}
+.cards .list{background:transparent;border:0}
+.cards .list label{padding-inline:2px;border-radius:5px}
+.cards .settings{border-top:1px solid #40454b;border-radius:0;height:41px;padding-top:9px}
+.cards #syncSettings{margin-top:2px}
+.cards .actions button.add,.cards .export{background:#394c65;border-color:transparent;color:#c1ddff}
+.cards .add svg{width:16px}
+.cards #exportSettings{color:#a7c6c2}
+.cards .tools{justify-content:space-between;gap:6px}
+.cards .tools button:last-child{margin:0}
+#editor.focus{
+  --surface:#2a2c30;--field:#23262a;--line:#424549;--control:42px;
+  --inset:clamp(20px,2vw,35px);--gap:23px;
+}
+.focus .body{grid-template-columns:1fr 1fr 1.33fr}
+.focus #manage{background:#24262a}
+.focus .heading h2 svg{display:none}
+.focus .heading h2{font-size:18px;font-weight:550}
+.focus .heading{margin-bottom:10px}
+.focus #single{border-right:0}
+.focus #dual{border-left:none;position:relative}
+.focus #dual:before{content:"";position:absolute;left:0;top:var(--vpad);bottom:var(--vpad);width:1px;background:var(--line)}
+.focus .field{gap:6px}
+.focus .field :is(select,.combo,input){
+  background-color:transparent;border:0;border-bottom:1px solid #555a61;
+  border-radius:0;padding-left:0;font-size:15px
+}
+.focus .field :is(select,.combo,input):hover{border-bottom-color:var(--blue)}
+.focus .field .combo{padding-right:7px}
+.focus .field select{background-position:right 7px center}
+.focus .field>span{font-size:13px;color:#99abbe}
+.focus :is(#single,#dual) .actions{justify-content:flex-start}
+.focus .actions .add{width:auto;padding-inline:20px;background:#384352;color:#c1d8f4;border-color:transparent}
+.focus .preview{padding-top:0;border:none}
+.focus .preview .muted{color:#99abbe}
+.focus #manage .list{border:0;border-radius:0}
+.focus .list label{border-bottom:1px solid #36393e;padding-inline:3px}
+.focus #manage .search input{background-color:#303339;border-color:transparent}
+.focus #manage .tools button{color:#a9c7e8}
+.focus .export{min-width:38%}
+.focus #exportSettings{padding-left:0}
+@media(min-width:960px) and (max-width:1190px){
+  #editor.variant{--inset:18px}
+  #editor.cards{--inset:15px;--gutter:12px}
+  .variant .heading .quiet{font-size:12px}
+  .variant .heading h2{font-size:16px;gap:7px}
+  .variant .tools{gap:6px}
+  .variant .actions button{padding-inline:8px;font-size:13px}
+  .variant .checks{gap:7px}
+  .variant .list label{font-size:13px}
+  .variant .export{min-width:0}
+}
+@media(min-width:960px) and (max-height:900px){
+  #editor.variant{--gap:16px;--control:38px;--vpad:23px}
+  .variant .filebar,.variant footer{min-height:62px}
+  .variant #manage{gap:12px}
+  .variant .heading{margin-bottom:4px}
+  #editor.cards{--gutter:18px}
+  .variant .list label{padding-block:8px}
+}
+@media(min-width:960px) and (max-height:820px){
+  #editor.variant{--gap:12px;--control:36px;--vpad:18px}
+  .variant .filebar,.variant footer{min-height:54px}
+  .variant .heading{margin:0}
+  .variant .field{gap:5px}
+  .variant #manage{gap:10px}
+  .variant .list label{padding-block:6px}
+  #editor.cards{--gutter:14px}
+  #editor.wide #dual .clock{gap:9px}
+  .variant .preview{padding-top:12px}
+  .cards .settings{height:33px;padding-top:5px}
+  .variant .note{margin-top:-2px}
+  .variant .checks{gap:6px}
+}
+@media(min-width:960px) and (max-height:770px){
+  #editor.variant{--gap:10px;--vpad:14px}
+  .variant .heading{min-height:24px}
+  .cards .heading h2 svg{width:28px;height:28px;padding:4px}
+  #editor.wide .field:has(#op2),#editor.wide #nameBox{display:grid;grid-template-columns:70px minmax(0,1fr);align-items:center;gap:8px}
+  #editor.cards:has(#exprBox:not([hidden])){--gap:8px;--control:34px}
+  .variant .preview{gap:6px}
+  #editor.wide:has(.clock.fixed:not([hidden])):has(#exprBox:not([hidden])) #dual{--gap:7px;--control:33px}
+  #editor.wide:has(#exprBox:not([hidden])) #dual .clock{gap:7px}
+  .variant #manage{gap:9px}
+  .variant .checks{flex-direction:row}
+}
+@media(min-width:960px) and (min-height:771px) and (max-height:970px){
+  #editor.wide:has(#exprBox:not([hidden])) #dual,
+  #editor.wide:has(.clock.fixed:not([hidden])) #dual{--gap:12px}
+  #editor.wide:has(.clock.fixed:not([hidden])) #dual #nameBox,
+  #editor.wide:has(#exprBox:not([hidden])) #dual .field:has(#op2){display:grid;grid-template-columns:70px minmax(0,1fr);align-items:center;gap:8px}
+  #editor.cards:has(#exprBox:not([hidden])) #dual{--gap:12px}
+}
+@media(max-width:959px){
+  .variant .body{grid-template-columns:1fr 1fr}
+  .variant #manage{grid-column:1/-1}
+  .variant .list{height:240px;flex:auto}
+  .variant #manage{border-left:none}
+  .cards #manage{border:1px solid #3a3d44}
+  .variant .filebar,.variant footer{min-height:58px}
+  .focus #dual:before{display:none}
+  nav{flex-wrap:wrap;gap:10px}
+  .switch{order:3;width:100%}
+  .switch button{flex:1}
+}
+@media(max-width:690px){
+  #editor.variant{--inset:16px;--vpad:20px;--gap:15px}
+  .variant .body{display:grid;grid-template-columns:minmax(0,1fr)}
+  .variant .status{gap:6px}
+  .variant footer button{min-width:52px}
+  nav{padding-inline:10px}
+  .switch button{padding:0 3px;font-size:12px}
+  .variant .filebar{min-height:53px}
+  .variant #message{display:none}
+  .variant .tools{gap:2px}
+  .variant .tools button{padding-inline:2px}
+  .variant section{min-width:0}
+  .variant .actions button{font-size:13px;min-width:0;padding-inline:8px}
+  .variant #manage{grid-column:1}
+  .cards .heading h2{font-size:16px;gap:6px}
+  .cards .heading h2 svg{width:26px;height:26px;padding:3px}
+}
+</style>
+</head>
+<body>
+<svg style="display:none" xmlns="http://www.w3.org/2000/svg"><defs>
+<symbol id="sliders" viewBox="0 0 24 24"><path d="M3 7h4m4 0h10M3 17h10m4 0h4"/><circle cx="9" cy="7" r="2.4"/><circle cx="15" cy="17" r="2.4"/></symbol>
+<symbol id="wave" viewBox="0 0 24 24"><path d="M2 12h4l3-8 5 16 3-8h5"/></symbol>
+<symbol id="double" viewBox="0 0 24 24"><path d="M2 7h4l2-5 4 10 2-5h8M2 17h7l2-4 4 9 2-5h5"/></symbol>
+<symbol id="list" viewBox="0 0 24 24"><path d="M3 5h2m5 0h11M3 12h2m5 0h11M3 19h2m5 0h11"/></symbol>
+<symbol id="col" viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="M9 4v16m6-16v16"/></symbol>
+<symbol id="row" viewBox="0 0 24 24"><rect x="2" y="3" width="20" height="18" rx="2"/><path d="M2 9h20M2 15h20"/></symbol>
+<symbol id="close" viewBox="0 0 24 24"><path d="m5 5 14 14M5 19 19 5"/></symbol>
+<symbol id="plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+<symbol id="down" viewBox="0 0 24 24"><path d="m5 9 7 7 7-7"/></symbol>
+<symbol id="download" viewBox="0 0 24 24"><path d="M12 2v13m-5-5 5 5 5-5M4 15v5h16v-5"/></symbol>
+<symbol id="trash" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7"/></symbol>
+<symbol id="magnify" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></symbol>
+<symbol id="restore" viewBox="0 0 24 24"><path d="M3 10a9 9 0 1 1 1 7M3 4v6h6"/></symbol>
+</defs></svg>
+<nav>
+<div class="brand inline">TraceLab <span>交互预览</span></div>
+<div class="switch" aria-label="预览布局">
+<button id="wide">A1　宽松分栏</button>
+<button id="cards">A2　独立分区</button>
+<button id="focus">A3　列表优先</button>
+</div>
+<div class="inline"><select id="compare" aria-label="对照旧版"><option value="" disabled>对照旧版</option><option value="columns">原三栏</option><option value="rows">原整行</option></select><button class="quiet" id="diagnostics">导入详情</button><button class="quiet" id="reset"><svg><use href="#restore"/></svg>重置</button></div>
+</nav>
+<main>
+<div id="editor" class="window">
+<div class="title"><img alt=""><span id="title"></span><button class="x" aria-label="关闭通道编辑" id="closeEditor"><svg><use href="#close"/></svg></button></div>
+<label class="filebar">文件<select id="file"><option>2.W04_360_1s_rt_11201724.mf4</option><option>3.W04_540_1s_rt_11202618.mf4</option></select><span class="muted" id="count"></span></label>
+<div class="body">
+<section id="single">
+<div class="heading"><h2><svg><use href="#wave"/></svg>单通道运算</h2><button class="quiet" id="paramHelp">参数说明</button></div>
+<div class="form">
+<div class="field wide"><span>源通道</span><button class="combo" id="src" aria-label="源通道"></button></div>
+<label class="field"><span>运算</span><select id="op"><option>d/dt</option><option>∫dt</option><option>× 系数</option><option>数值偏移（Y）</option><option>滑动平均</option><option>|x| 绝对值</option><option>时间平移（X）</option></select></label>
+<label class="field"><span id="paramName">参数</span><input type="number" id="param" step="any"></label>
+<div class="note" id="hint"></div>
+<div class="preview"><span class="muted">生成名称</span><span id="generated"></span></div>
+</div>
+<div class="actions"><button class="add" id="add1"><svg><use href="#plus"/></svg>创建通道</button></div>
+</section>
+<section id="dual">
+<div class="heading"><h2><svg><use href="#double"/></svg>双通道运算</h2><button class="quiet" id="exprHelp">表达式说明</button></div>
+<div class="form">
+<div class="field wide"><span>通道 A</span><button class="combo" id="a" aria-label="通道 A"></button></div>
+<label class="field"><span>运算</span><select id="op2"><option>A + B</option><option>A − B</option><option>A × B</option><option>A ÷ B</option><option>max(A, B)</option><option>min(A, B)</option><option>自定义表达式…</option></select></label>
+<div class="field wide"><span>通道 B</span><button class="combo" id="b" aria-label="通道 B"></button></div>
+<div class="field" id="exprBox" hidden><span>表达式</span><div class="inline"><input id="expr" aria-label="表达式" placeholder="例   sqrt(A^2 + B^2) * 0.5"><button id="check">检查</button></div></div>
+<button class="settings" id="syncSettings"><svg><use href="#sliders"/></svg><span class="cut"></span><svg><use href="#down"/></svg></button>
+<div class="clock">
+<label class="field"><span>计算栅格</span><select id="grid"><option>最快输入</option><option>A 的时钟</option><option>B 的时钟</option><option>固定步长</option></select></label>
+<label class="field"><span>对齐方法</span><select id="align"><option>A、B 线性插值</option><option>A、B 保持上一值</option><option>A 线性 / B 保持</option><option>A 保持 / B 线性</option></select></label>
+<label class="field" id="stepBox" hidden><span>步长 (s)</span><input type="number" id="step" min="0" step="any" placeholder="例 0.002"></label>
+</div>
+<label class="field" id="nameBox"><span>名称</span><input id="name" placeholder="留空自动生成"></label>
+</div>
+<div class="actions"><button class="add" id="add2"><svg><use href="#plus"/></svg>创建通道</button></div>
+</section>
+<section id="manage">
+<div class="heading"><h2><svg><use href="#list"/></svg>导出 / 删除</h2><span class="muted" id="selCount"></span></div>
+<div class="selection">
+<div class="search"><svg><use href="#magnify"/></svg><input type="search" id="search" aria-label="搜索通道" placeholder="搜索通道…"></div>
+<div class="tools"><button id="all">全选</button><button id="none">全不</button><button id="invert">反选</button><button id="only" aria-pressed="false">仅看已选</button></div>
+<div class="list" id="channels"></div>
+</div>
+<div class="output">
+<button class="settings" id="exportSettings"><svg><use href="#sliders"/></svg><span class="cut"></span><svg><use href="#down"/></svg></button>
+<label class="format">格式<select id="format"><option>Excel (.xlsx)</option><option>WinWert 无损 (.wwt)</option><option>WinWert 紧凑 (.wwt)</option></select></label>
+<div class="checks">
+<label class="check"><input type="checkbox" id="time" checked><span id="timeLabel">包含时间列</span></label>
+<label class="check"><input type="checkbox" id="range">仅导出选定时间范围</label>
+</div>
+<div class="actions"><button id="export" class="export"><svg><use href="#download"/></svg><span>导出 Excel</span></button><button class="danger" id="remove"><svg><use href="#trash"/></svg>删除选中通道</button></div>
+</div>
+</section>
+</div>
+<footer><div class="status"><span>新增 <b id="added">0</b></span><span>删除 <b id="deleted">0</b></span><span class="cut" id="message" role="status"></span></div><button id="cancel">取消</button><button class="primary" id="ok">确定</button></footer>
+</div>
+<div class="window" id="details" hidden>
+<div class="title"><img alt=""><span>导入详情</span><button class="x back" aria-label="关闭导入详情"><svg><use href="#close"/></svg></button></div>
+<div class="content"><h2><i class="alert">!</i> 导入提示</h2><div id="importFile"></div><hr>
+<p>部分来源未记录导入诊断，不代表已确认无异常。</p>
+<h3>重名通道 · 160 个</h3><p>同名通道已加序号区分。</p>
+<details><summary>查看示例（5 个）</summary><ol id="examples"></ol></details>
+</div><footer><button id="copy">复制全部</button><button class="back primary">关闭</button></footer>
+</div>
+<button hidden id="reopen">重新打开通道编辑</button>
+<div class="caption">交互原型 · 仅使用示例数据，创建、删除和导出均为模拟操作。</div>
+</main>
+<div id="picker" hidden><div class="search"><svg><use href="#magnify"/></svg><input type="search" aria-label="查找源通道" id="find" placeholder="输入名称或编号…"></div><div id="options"></div></div>
+<dialog id="settingsDialog" aria-labelledby="settingsTitle">
+<div class="title"><span id="settingsTitle"></span><button class="x" id="closeSettings" aria-label="取消设置"><svg><use href="#close"/></svg></button></div>
+<div class="content" id="settingsBody"></div>
+<footer><button id="cancelSettings">取消</button><button class="primary" id="applySettings">确定</button></footer>
+</dialog>
+<dialog id="modal"><div class="title"><img alt=""><span id="mt"></span><button class="x" id="dismiss" aria-label="关闭对话框"><svg><use href="#close"/></svg></button></div><div class="content" id="text"></div><footer><button id="decline">取消</button><button id="accept" class="primary">知道了</button></footer></dialog>
+<script>
+const $ = id => document.getElementById(id);
+const clockFields = document.querySelector('.clock');
+const logo = 'data:image/png;base64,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';
+document.querySelectorAll('.title img').forEach(img => img.src = logo);
+const samples = [
+  'Ignition_uOVHighThreshold_XDU16 [1:1]', 'TempProtRedCurveX_XAS16[5] [26:7]',
+  'MotorSpeed_Actual [1:2]', 'Torque_Request [1:3]', 'Torque_Actual [1:4]',
+  'Inverter_DC_LinkVoltage [2:1]', 'MotorSpeed_Actual [2:2]', 'Motor_Current_RMS [2:3]',
+  'PowerStage_CoolantInletTemperature [26:8]', 'BatteryPack_MainContactorVoltage [26:9]',
+  'RotorPosition_ElectricalAngle [1:5]', 'VehicleSpeed [1:6]', 'Temperature_Phase_U [26:10]',
+  'Temperature_Phase_V [26:11]', 'Temperature_Phase_W [26:12]', 'Torque_Actual [2:4]'
+];
+const rules = [
+  ['d_dt_', '参数', null, '计算信号随时间的变化率，无需设置参数。'],
+  ['int_', '参数', null, '对信号按时间积分。无需设置参数。'],
+  ['scaled_', '系数', 1, '每个采样值乘以系数。例如输入 0.001，可将毫伏换算成伏。'],
+  ['offset_', '偏移量', 0, '给每个采样值加上偏移量。时间轴保持不变。'],
+  ['mavg_', '窗口（采样点）', 50, '用相邻采样点的平均值平滑信号。窗口需为不小于 3 的整数。'],
+  ['abs_', '参数', null, '将每个采样值转换为绝对值。无需设置参数。'],
+  ['shifted_', '平移量（ms）', 0, '正值向右平移，负值向左平移。采样值保持不变。']
+];
+function initialData() {
+  return [samples, samples.slice(2,12)].map(names => names.map(name => ({
+    name, clock:name.match(/\[(\d+):/)[1], checked:true
+  })));
+}
+let saved = initialData(), files, data, picked, target, only, excelTime = true;
+const selected = () => data.filter(item => item.checked);
+const index = id => $(id).selectedIndex;
+function notice(text) {
+  $('message').textContent = text;
+  $('message').title = text;
+}
+function popup(title, text, action, callback) {
+  $('mt').textContent = title;
+  $('text').style.whiteSpace = 'pre-line';
+  $('text').textContent = text;
+  $('decline').hidden = !callback;
+  $('accept').textContent = action || '知道了';
+  $('accept').className = callback ? 'danger' : 'primary';
+  $('accept').onclick = () => { $('modal').close(); if (callback) callback(); };
+  $('modal').showModal();
+  if (callback) $('decline').focus();
+}
+$('dismiss').onclick = $('decline').onclick = () => $('modal').close();
+$('paramHelp').onclick = () => popup('参数说明', $('op').value + '\n' + rules[index('op')][3] +
+  '\n\n系数和数值偏移作用于采样值，时间平移作用于时间轴。滑动平均的窗口按采样点计。');
+$('exprHelp').onclick = () => popup('表达式说明',
+  '选择「自定义表达式」后，可以使用通道 A、通道 B 和时间 t。\n\n例如 sqrt(A^2 + B^2) * 0.5\n\n两个通道的时钟不同时，可在计算前指定计算栅格和对齐方法。');
+function renderName(el, item) {
+  const [ , label, suffix ] = item.name.match(/^(.*?)( \[\d+:\d+\])?$/);
+  el.title = item.name;
+  const text = document.createElement('span');
+  text.className = 'cut';
+  text.textContent = label;
+  el.append(text);
+  if (suffix || item.new) {
+    const end = document.createElement('span');
+    end.className = suffix ? 'suffix' : 'tag';
+    end.textContent = suffix || '新增';
+    el.append(end);
+  }
+}
+function uniqueName(base) {
+  let result = base, n = 2;
+  while (data.some(item => item.name === result)) result = base + '_' + n++;
+  return result;
+}
+function refreshCombos() {
+  for (const [id, item] of Object.entries(picked)) {
+    const button = $(id);
+    button.disabled = !item;
+    button.replaceChildren();
+    button.title = '';
+    if (item) renderName(button, item);
+    else button.textContent = '暂无通道';
+    button.insertAdjacentHTML('beforeend','<svg><use href="#down"/></svg>');
+  }
+  $('add1').disabled = $('add2').disabled = !data.length;
+  $('generated').textContent = picked.src ? uniqueName(rules[index('op')][0] + picked.src.name) : '—';
+  syncDual();
+}
+function syncSingle() {
+  const [, label, value, hint] = rules[index('op')];
+  $('paramName').textContent = label;
+  $('param').disabled = value === null;
+  $('param').value = value ?? '';
+  $('param').placeholder = value === null ? '无需参数' : '';
+  $('hint').textContent = hint;
+  refreshCombos();
+}
+function syncDual() {
+  const custom = index('op2') === 6;
+  $('exprBox').hidden = !custom;
+  const both = !custom || (/\bA\b/.test($('expr').value) && /\bB\b/.test($('expr').value));
+  const clock = clockFields;
+  clock.hidden = !both || picked.a?.clock === picked.b?.clock;
+  clock.classList.toggle('fixed',index('grid') === 3);
+  $('stepBox').hidden = index('grid') !== 3;
+  $('syncSettings').hidden = clock.hidden;
+  summarizeSettings();
+}
+$('op').onchange = syncSingle;
+$('op2').onchange = $('grid').onchange = $('expr').oninput = syncDual;
+const matches = (item, id) => item.name.toLowerCase().includes($(id).value.trim().toLowerCase());
+function options() {
+  $('options').replaceChildren();
+  for (const item of data.filter(item => matches(item,'find'))) {
+    const entry = document.createElement('button');
+    entry.className = 'entry' + (picked[target] === item ? ' selected' : '');
+    entry.textContent = item.name;
+    entry.onclick = () => {
+      picked[target] = item;
+      closePicker();
+      refreshCombos();
+      $(target).focus();
+    };
+    $('options').append(entry);
+  }
+  if (!$('options').children.length) $('options').textContent = '没有匹配的通道';
+}
+function closePicker() {
+  $('picker').hidden = true;
+  if (target) $(target).setAttribute('aria-expanded','false');
+}
+for (const id of ['src','a','b']) {
+  $(id).onclick = () => {
+    if (!$('picker').hidden && target === id) return closePicker();
+    closePicker();
+    target = id;
+    $('find').value = '';
+    $(id).setAttribute('aria-expanded','true');
+    options();
+    const rect = $(id).getBoundingClientRect();
+    const menu = $('picker');
+    menu.hidden = false;
+    menu.style.width = Math.min(innerWidth - 24, Math.max(400,rect.width)) + 'px';
+    menu.style.left = Math.min(rect.left,innerWidth - menu.offsetWidth - 12) + 'px';
+    menu.style.top = (rect.bottom + menu.offsetHeight + 8 < innerHeight ?
+      rect.bottom + 4 : Math.max(8,rect.top - menu.offsetHeight - 4)) + 'px';
+    $('find').focus({preventScroll:true});
+  };
+}
+$('find').oninput = options;
+$('find').onkeydown = e => {
+  if (e.key === 'Enter') $('options').firstElementChild?.click();
+  if (e.key === 'ArrowDown') $('options').firstElementChild?.focus();
+};
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && !$('picker').hidden) {closePicker(); $(target).focus();}
+});
+document.addEventListener('pointerdown', e => {
+  if (!e.target.closest('#picker,.combo')) closePicker();
+});
+window.addEventListener('scroll', closePicker);
+window.addEventListener('resize', closePicker);
+function visible() {
+  return data.filter(item => matches(item,'search') && (!only || item.checked));
+}
+function counts() {
+  const n = selected().length;
+  $('count').textContent = data.length + ' 个通道';
+  $('selCount').textContent = '已选 ' + n + ' / ' + data.length;
+  $('export').disabled = $('remove').disabled = !n;
+  $('added').textContent = files.flat().filter(item => item.new).length;
+  $('deleted').textContent = saved.flat().length - files.flat().filter(item => !item.new).length;
+}
+function renderList() {
+  const list = $('channels');
+  const offset = list.scrollTop;
+  list.replaceChildren();
+  $('only').setAttribute('aria-pressed',only);
+  for (const item of visible()) {
+    const label = document.createElement('label');
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.checked = item.checked;
+    box.onchange = () => {
+      item.checked = box.checked;
+      if (only) renderList();
+      else counts();
+    };
+    label.append(box);
+    renderName(label, item);
+    list.append(label);
+  }
+  if (!list.children.length) {
+    const empty = document.createElement('div');
+    empty.id = 'empty';
+    empty.textContent = !data.length ? '暂无通道' : only && !selected().length ? '未选择通道' : '没有匹配的通道';
+    list.append(empty);
+  }
+  list.scrollTop = offset;
+  counts();
+}
+$('search').oninput = renderList;
+$('only').onclick = () => { only = !only; renderList(); };
+for (const id of ['all','none','invert']) {
+  $(id).onclick = () => {
+    visible().forEach(item => item.checked = id === 'invert' ? !item.checked : id === 'all');
+    renderList();
+  };
+}
+function add(name,clock) {
+  data.unshift({name:uniqueName(name),clock,checked:true,new:true});
+  $('search').value = '';
+  $('channels').scrollTop = 0;
+  refreshCombos();
+  renderList();
+  notice('已创建 ' + data[0].name);
+}
+$('add1').onclick = () => {
+  const p = $('param').valueAsNumber;
+  if (!$('param').disabled && (!Number.isFinite(p) || (index('op') === 4 && (p<3 || !Number.isInteger(p))))) {
+    return popup('请检查参数', rules[index('op')][3]);
+  }
+  add($('generated').textContent, index('op') === 6 && p ? 'shift:' + p + picked.src.clock : picked.src.clock);
+};
+const hasChannel = () => /\b[AB]\b/.test($('expr').value);
+$('check').onclick = () => popup('表达式检查',hasChannel() ?
+  '已识别到通道变量。原型仅演示输入流程，未执行语法检查或计算。' : '请在表达式中使用 A 或 B。');
+$('add2').onclick = () => {
+  if (index('op2') === 6 && !hasChannel()) return $('check').click();
+  const aligned = !document.querySelector('.clock').hidden;
+  if (aligned && index('grid') === 3 && !($('step').valueAsNumber > 0)) {
+    if ($('syncSettings').offsetWidth) return $('syncSettings').click();
+    return popup('请检查步长','请输入大于零的步长，单位为秒。');
+  }
+  const {a,b} = picked;
+  const auto = index('op2') === 6 ? $('expr').value.trim() :
+    $('op2').value.replace(/\b[AB]\b/g, key => key === 'A' ? a.name : b.name);
+  add($('name').value.trim() || auto, aligned ? $('grid').value : a.clock);
+};
+$('format').onchange = () => {
+  const wwt = index('format') !== 0;
+  $('time').disabled = wwt;
+  $('time').checked = wwt || excelTime;
+  $('timeLabel').textContent = wwt ? '写入 Zeit 时基（必需）' : '包含时间列';
+  document.querySelector('#export span').textContent = wwt ? '导出 WWT' : '导出 Excel';
+  summarizeSettings();
+};
+$('time').onchange = () => { excelTime = $('time').checked; summarizeSettings(); };
+$('export').onclick = () => popup('导出预览', $('file').value + '\n' + selected().length + ' 个通道 · ' +
+  $('format').value + '\n' + ($('time').checked ? $('timeLabel').textContent : '不含时间列') +
+  ' · ' + ($('range').checked ? '选定时间范围' : '全部时间范围') + '\n\n原型不会写入文件。');
+$('remove').onclick = () => {
+  const hidden = selected().length - visible().filter(item => item.checked).length;
+  popup('删除选中通道', '从示例中删除已选的 ' + selected().length + ' 个通道？' +
+    (hidden ? '\n其中 ' + hidden + ' 个未出现在当前搜索结果中。' : '') +
+    '\n\n取消编辑可撤销本次修改。', '删除', () => {
+    data = files[index('file')] = data.filter(item => !item.checked);
+    for (const id of ['src','a','b']) if (!data.includes(picked[id])) picked[id] = data[0];
+    refreshCombos();
+    renderList();
+    notice('已删除选中通道');
+  });
+};
+function loadFile() {
+  data = files[index('file')];
+  picked = {src:data[0], a:data[1] || data[0], b:data[0]};
+  only = false;
+  $('title').textContent = '通道编辑 — ' + $('file').value.replace(/\.mf4$/,'');
+  $('importFile').textContent = $('file').value;
+  $('examples').replaceChildren();
+  data.slice(0,5).forEach(item => {
+    const line = document.createElement('li');
+    line.textContent = item.name;
+    $('examples').append(line);
+  });
+  for (const id of ['name','expr','step','search']) $(id).value = '';
+  for (const id of ['op','op2','grid','align']) $(id).selectedIndex = 0;
+  notice('');
+  syncSingle();
+  renderList();
+}
+$('file').onchange = loadFile;
+function summarizeSettings() {
+  const gridLabel = index('grid') === 3 ? ($('step').value || '步长') + ' s' : $('grid').value;
+  const alignLabel = $('align').value.replace('A、B ','');
+  const filetype = ['Excel','WWT 无损','WWT 紧凑'][index('format')];
+  const range = $('range').checked ? '选定范围' : '全部时间';
+  $('syncSettings').querySelector('span').textContent = gridLabel + ' · ' + alignLabel;
+  $('exportSettings').querySelector('span').textContent = filetype + ' · ' + range;
+  for (const id of ['syncSettings','exportSettings']) {
+    $(id).title = (id === 'syncSettings' ? '计算栅格与对齐方法　' : '导出设置　') + $(id).textContent;
+    $(id).setAttribute('aria-label',$(id).title);
+  }
+}
+$('range').onchange = $('align').onchange = $('step').oninput = summarizeSettings;
+function showSettings(sync) {
+  const dialog = $('settingsDialog');
+  const nodes = sync ? [clockFields] : [...document.querySelectorAll('.output .format,.output .checks')];
+  const home = nodes[0].parentElement;
+  const next = nodes.at(-1).nextElementSibling;
+  const fields = nodes.flatMap(node => [...node.querySelectorAll('input,select')]);
+  const previous = fields.map(field => field.type === 'checkbox' ? field.checked : field.value);
+  const oldExcelTime = excelTime;
+  $('settingsTitle').textContent = sync ? '计算栅格与对齐方法' : '导出设置';
+  $('settingsBody').append(...nodes);
+  $('step').setCustomValidity('');
+  dialog.returnValue = '';
+  dialog.onclose = () => {
+    nodes.forEach(node => home.insertBefore(node,next));
+    if (dialog.returnValue !== 'ok') {
+      fields.forEach((field,i) => field[field.type === 'checkbox' ? 'checked' : 'value'] = previous[i]);
+      excelTime = oldExcelTime;
+      $('format').onchange();
+    }
+    syncDual();
+  };
+  $('applySettings').onclick = () => {
+    if (sync && index('grid') === 3 && !($('step').valueAsNumber > 0)) {
+      $('step').setCustomValidity('请输入大于零的步长');
+      $('step').reportValidity();
+      $('step').oninput = () => { $('step').setCustomValidity(''); summarizeSettings(); };
+      return;
+    }
+    dialog.close('ok');
+  };
+  dialog.showModal();
+}
+$('cancelSettings').onclick = $('closeSettings').onclick = () => $('settingsDialog').close();
+$('syncSettings').onclick = () => showSettings(true);
+$('exportSettings').onclick = () => showSettings(false);
+const variants = ['wide','cards','focus'];
+let mode = [...variants,'rows','columns'].includes(location.hash.slice(1)) ? location.hash.slice(1) : 'cards';
+function layout(next = mode) {
+  mode = next;
+  $('details').hidden = $('reopen').hidden = true;
+  $('editor').hidden = false;
+  $('editor').className = 'window ' + mode + (variants.includes(mode) ? ' variant' : '');
+  for (const item of variants) $(item).setAttribute('aria-pressed',mode === item);
+  $('compare').value = variants.includes(mode) ? '' : mode;
+  $('diagnostics').setAttribute('aria-pressed','false');
+  const op = $('op2').parentElement;
+  const channelB = $('b').parentElement;
+  if (mode === 'focus') channelB.after(op);
+  else channelB.before(op);
+  summarizeSettings();
+}
+for (const item of variants) $(item).onclick = () => layout(item);
+$('compare').onchange = () => layout($('compare').value);
+$('diagnostics').onclick = () => {
+  if (!$('details').hidden) return layout();
+  $('editor').hidden = $('reopen').hidden = true;
+  $('details').hidden = false;
+  $('diagnostics').setAttribute('aria-pressed','true');
+  $('copy').textContent = '复制全部';
+};
+document.querySelectorAll('.back').forEach(button => button.onclick = () => layout());
+$('copy').onclick = async () => {
+  const text = document.querySelector('#details .content').textContent.trim();
+  try {
+    await navigator.clipboard.writeText(text);
+    $('copy').textContent = '已复制';
+  } catch { popup('请手动复制',text); }
+};
+function start() {
+  files = structuredClone(saved);
+  layout();
+  loadFile();
+}
+$('reset').onclick = () => {
+  saved = initialData();
+  $('file').selectedIndex = $('format').selectedIndex = 0;
+  $('range').checked = false;
+  excelTime = true;
+  $('format').onchange();
+  start();
+};
+$('cancel').onclick = $('closeEditor').onclick = () => {
+  files = structuredClone(saved);
+  loadFile();
+  $('editor').hidden = true;
+  $('reopen').hidden = false;
+};
+$('ok').onclick = () => {
+  saved = files.map(items => items.map(item => ({...item,new:false})));
+  $('cancel').click();
+};
+$('reopen').onclick = start;
+start();
+window.onhashchange = () => {
+  const hash = location.hash.slice(1);
+  if ([...variants,'rows','columns'].includes(hash)) layout(hash);
+};
+if (location.hash === '#details') $('diagnostics').click();
+</script>
+</body>
+</html>

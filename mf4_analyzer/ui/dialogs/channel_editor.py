@@ -7,12 +7,13 @@ from PyQt5 import sip
 
 from PyQt5.QtWidgets import (
     QAbstractSpinBox,
+    QBoxLayout,
     QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
+    QFrame,
     QGridLayout,
-    QGroupBox,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -26,8 +27,8 @@ from PyQt5.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
-from PyQt5.QtCore import QEvent, QSignalBlocker, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QPalette
+from PyQt5.QtCore import QEvent, QSignalBlocker, Qt, pyqtSignal
+from PyQt5.QtGui import QColor, QPainter, QPalette
 
 from ...io.channel_edit_log import (
     REASON_TEXT,
@@ -49,6 +50,8 @@ from ...signal.expression import normalize as normalize_expression
 from ...signal.expression import referenced_names as expression_names
 from ...ui_kit.control_style import CONTROL_COLORS
 from ...ui_kit.dialog_button_defaults import set_unique_default_button
+from ...ui_kit.themed_icon import themed_qta
+from ...ui_kit.themes.active import DIALOG_COLORS, SURFACE_COLORS, page_accent_colors
 from ...ui_kit.widgets import SearchField
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
 from ..expression_help import (
@@ -58,15 +61,15 @@ from ..expression_help import (
     param_help_tooltip_text,
 )
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
+from ..widgets.elided_label import ElidedLabel
 from ..widgets.expression_check_tip import ExpressionCheckTip
 from ._expression_check import ExpressionCheckRunner
-from ...ui_kit.themes.active import DIALOG_COLORS, SURFACE_COLORS
 
-# Hover text for the ? badge — same reference the pinnable help card renders,
+# Hover text for the help buttons — same reference the pinnable help card renders,
 # so the two can never drift apart (see ui/expression_help.py).
 EXPR_TOOLTIP = help_tooltip_text()
 PARAM_TOOLTIP = param_help_tooltip_text()
-EXPR_HELP_HINT = "点 ? 打开可拖动的帮助卡片"
+EXPR_HELP_HINT = "点击打开可拖动的帮助卡片"
 _SINGLE_FNS = ("derivative", "integral", "scale", "offset", "moving_avg", "abs", "time_shift")
 _SINGLE_PREFIXES = ("d_dt_", "int_", "scaled_", "offset_", "mavg_", "abs_", "shifted_")
 _DUAL_FNS = ("add", "sub", "mul", "div", "max", "min")
@@ -78,23 +81,80 @@ def _recipe_error_text(exc):
     return REASON_TEXT.get(exc.code, str(exc))
 
 
+class _CardIcon(QWidget):
+    def __init__(self, glyph, accent):
+        super().__init__()
+        self.setFixedSize(32, 32)
+        self._accent = accent
+        self._icon = themed_qta(glyph, lambda: page_accent_colors(accent).ink)
+
+    def paintEvent(self, event):
+        colors = page_accent_colors(self._accent)
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(Qt.NoPen)
+            painter.setBrush(QColor(colors.graphite_fill or CONTROL_COLORS["CONTROL_ACCENT_WASH"]))
+            painter.drawRoundedRect(self.rect(), 8, 8)
+            self._icon.paint(painter, self.rect().adjusted(5, 5, -5, -5))
+        finally:
+            painter.end()
+
+
+class _EditorSettings(QDialog):
+    """Keep the editor's controls and roll back unconfirmed changes on dismissal."""
+
+    def __init__(self, parent, title):
+        super().__init__(parent)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
+        self.setWindowTitle(title)
+        self.setWindowModality(Qt.WindowModal)
+        self.setMinimumWidth(340)
+        self._restore = None
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(20, 20, 20, 18)
+        layout.setSpacing(18)
+        self.fields = QGridLayout()
+        self.fields.setSpacing(12)
+        self.fields.setColumnStretch(1, 1)
+        layout.addLayout(self.fields)
+        actions = QHBoxLayout()
+        actions.addStretch()
+        cancel = QPushButton("取消")
+        cancel.clicked.connect(self.reject)
+        actions.addWidget(cancel)
+        self.ok = QPushButton("确定")
+        self.ok.setProperty("role", "primary")
+        self.ok.clicked.connect(self.accept)
+        actions.addWidget(self.ok)
+        layout.addLayout(actions)
+
+    def edit(self, restore):
+        self._restore = restore
+        set_unique_default_button(self.ok, self)
+        self.adjustSize()
+        self.show()
+
+    def done(self, result):
+        restore, self._restore = self._restore, None
+        if result != QDialog.Accepted and restore is not None:
+            restore()
+        super().done(result)
+
+
 class ChannelEditorDialog(QDialog):
-    # Sizing for the narrow "方案 A" single-column layout. The panel target is
-    # ~336px overall. ``INPUT_WIDTH`` is now a MINIMUM (floor) for input
-    # controls, not a cap: inputs fill the row's available width so long
-    # channel names stay visible and no blank gutter is left on the right (see
-    # ``_narrow``). Tokens mirror style.qss (input radius 7 / button radius 8 /
-    # primary #1769e0).
     # fid, channels, include_time, use_range, format ("excel" | "wwt")
     export_requested = pyqtSignal(str, list, bool, bool, str)
     staged_export_requested = pyqtSignal(str, list, bool, bool, str, object)
     INPUT_WIDTH = 178
-    PANEL_WIDTH = 336
+    PANEL_WIDTH = 1000
+    PANEL_HEIGHT = 680
     # Last entry of the 双通道运算 op combo — free-form expression over A/B/t.
     CUSTOM_OP_INDEX = 6
 
     def __init__(self, parent, files, active_fid):
         super().__init__(parent)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setObjectName("ChannelEditorDialog")
         # ``files`` is a dict[fid -> fd] of all loaded files; one file is
         # edited at a time. Switching the top file combo resets the in-flight
@@ -115,7 +175,7 @@ class ChannelEditorDialog(QDialog):
         self._expr_check_tip = None
         self._expr_check_runner = ExpressionCheckRunner(self)
         self._expr_check_runner.completed.connect(self._expression_check_finished)
-        self.setMinimumWidth(self.PANEL_WIDTH)
+        self._short = False
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -125,17 +185,14 @@ class ChannelEditorDialog(QDialog):
         file_bar = QWidget(self)
         file_bar.setObjectName("channelEditorFileBar")
         fb = QHBoxLayout(file_bar)
-        fb.setContentsMargins(12, 10, 12, 8)
+        fb.setContentsMargins(24, 12, 24, 12)
         fb.setSpacing(8)
-        self._file_bar_layout = fb
         lbl_file = QLabel("文件")
         lbl_file.setMinimumWidth(34)
         fb.addWidget(lbl_file)
         self.combo_file = QComboBox()
-        # Fill the file row: a Fixed-width label on the left, the combo
-        # expanding to the right edge (no trailing stretch gutter).
-        self.combo_file.setMinimumWidth(self.INPUT_WIDTH)
-        self.combo_file.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
+        self._expand_input(self.combo_file)
+        self.combo_file.setMaximumWidth(440)
         for fid, fd in self._files.items():
             self.combo_file.addItem(self._file_label(fd), fid)
         if self.current_fid is not None:
@@ -144,6 +201,10 @@ class ChannelEditorDialog(QDialog):
                 self.combo_file.setCurrentIndex(idx)
         self.combo_file.currentIndexChanged.connect(self._on_file_changed)
         fb.addWidget(self.combo_file, 1)
+        fb.addStretch()
+        self.file_count = QLabel()
+        self.file_count.setObjectName("channelEditorCount")
+        fb.addWidget(self.file_count)
         root.addWidget(file_bar)
 
         # --- scrollable body (operations + delete) ---
@@ -153,55 +214,48 @@ class ChannelEditorDialog(QDialog):
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         body = QWidget()
         body.setObjectName("channelEditorBody")
-        bl = QVBoxLayout(body)
-        bl.setContentsMargins(12, 6, 12, 10)
-        bl.setSpacing(14)
+        self._cards = QBoxLayout(QBoxLayout.LeftToRight, body)
+        self._cards.setContentsMargins(18, 18, 18, 18)
+        self._cards.setSpacing(18)
 
         # 单通道运算
-        g = QGroupBox("单通道运算")
-        gl = QGridLayout(g)
-        gl.setVerticalSpacing(8)
-        gl.setHorizontalSpacing(8)
-        gl.addWidget(QLabel("源"), 0, 0)
+        self.btn_param_help = self._help_button("参数说明", PARAM_TOOLTIP)
+        self.btn_param_help.toggled.connect(self._toggle_param_help)
+        self._param_help_popup = None
+        gl = self._card("单通道运算", "mdi6.pulse", "fft", self.btn_param_help)
         self.combo_src = SearchableComboBox()
-        self._narrow(self.combo_src)
+        self._expand_input(self.combo_src)
         self.combo_src.currentTextChanged.connect(self.combo_src.setToolTip)
-        gl.addWidget(self.combo_src, 0, 1)
-        gl.addWidget(QLabel("运算"), 1, 0)
+        self._field(gl, "源通道", self.combo_src)
         self.combo_op = QComboBox()
         self.combo_op.addItems([
             "d/dt", "∫dt", "× 系数", "数值偏移（Y）", "滑动平均", "|x| 绝对值", "时间平移（X）",
         ])
         self.combo_op.currentIndexChanged.connect(self._sync_single_param_row)
-        self._narrow(self.combo_op)
-        gl.addWidget(self.combo_op, 1, 1)
-        self.lbl_param = QLabel("参数")
-        gl.addWidget(self.lbl_param, 2, 0)
-        # Spin + ? share ONE grid cell (same pattern as the 表达式 row) so the
-        # other rows keep filling column 1 to the same right edge.
-        self._param_row = QWidget()
-        prl = QHBoxLayout(self._param_row)
-        prl.setContentsMargins(0, 0, 0, 0)
-        prl.setSpacing(6)
+        self._expand_input(self.combo_op)
+        self._field(gl, "运算", self.combo_op)
         self.spin_p = CompactDoubleSpinBox()
         self.spin_p.setButtonSymbols(QAbstractSpinBox.NoButtons)
         self.spin_p.setRange(-1e12, 1e12)
         self.spin_p.setValue(1)
-        self.spin_p.setMinimumWidth(self.INPUT_WIDTH - 24)
-        self.spin_p.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
-        prl.addWidget(self.spin_p, 1)
-        self.btn_param_help = QToolButton()
-        self.btn_param_help.setObjectName("channelExprHelp")
-        self.btn_param_help.setText("?")
-        self.btn_param_help.setCheckable(True)
-        self.btn_param_help.setFixedSize(18, 18)
-        self.btn_param_help.setFocusPolicy(Qt.NoFocus)
-        self.btn_param_help.setCursor(Qt.PointingHandCursor)
-        self.btn_param_help.setToolTip(f"{PARAM_TOOLTIP}\n\n{EXPR_HELP_HINT}")
-        self.btn_param_help.toggled.connect(self._toggle_param_help)
-        self._param_help_popup = None
-        prl.addWidget(self.btn_param_help, 0, Qt.AlignVCenter)
-        gl.addWidget(self._param_row, 2, 1)
+        self._expand_input(self.spin_p)
+        self.lbl_param = self._field(gl, "参数", self.spin_p)
+        self._param_hint = QLabel()
+        self._param_hint.setObjectName("channelEditorCount")
+        self._param_hint.setWordWrap(True)
+        gl.addWidget(self._param_hint)
+        gl.addStretch()
+        preview = QFrame()
+        preview.setObjectName("channelNamePreview")
+        preview_layout = QVBoxLayout(preview)
+        preview_layout.setContentsMargins(14, 11, 14, 11)
+        caption = QLabel("生成名称")
+        caption.setObjectName("channelEditorCount")
+        preview_layout.addWidget(caption)
+        self.generated_name = ElidedLabel()
+        preview_layout.addWidget(self.generated_name)
+        gl.addWidget(preview)
+        self.combo_src.currentTextChanged.connect(self._sync_name_preview)
         # Both forms create a derived channel; the group title already says
         # single vs dual sources — keep the action verb identical.
         btn = QPushButton("✚ 创建通道")
@@ -210,44 +264,29 @@ class ChannelEditorDialog(QDialog):
         btn.setToolTip("用上方源与运算生成一条派生通道")
         btn.clicked.connect(self._create_single)
         self.btn_create_single = btn
-        gl.addWidget(btn, 3, 1, Qt.AlignLeft)
-        # Stretch the INPUT column (col 1) so controls fill to the right edge;
-        # no ghost spacer column. The create button keeps Qt.AlignLeft so it
-        # stays compact and left-anchored inside the now-stretched column.
-        gl.setColumnStretch(1, 1)
-        bl.addWidget(g)
+        gl.addWidget(btn)
         self._sync_single_param_row()
 
         # 双通道运算
-        g2 = QGroupBox("双通道运算 (A ⊕ B)")
-        gl2 = QGridLayout(g2)
-        gl2.setVerticalSpacing(8)
-        gl2.setHorizontalSpacing(8)
-        gl2.addWidget(QLabel("通道A"), 0, 0)
+        self.btn_expr_help = self._help_button("表达式说明", EXPR_TOOLTIP)
+        self.btn_expr_help.toggled.connect(self._toggle_expr_help)
+        self._expr_help_popup = None
+        gl2 = self._card("双通道运算", "mdi6.waveform", "frf", self.btn_expr_help)
         self.combo_a = SearchableComboBox()
-        self._narrow(self.combo_a)
+        self._expand_input(self.combo_a)
         self.combo_a.currentTextChanged.connect(self.combo_a.setToolTip)
-        gl2.addWidget(self.combo_a, 0, 1)
-        gl2.addWidget(QLabel("运算"), 1, 0)
+        self._field(gl2, "通道 A", self.combo_a)
         self.combo_op2 = QComboBox()
         self.combo_op2.addItems(
             ["A + B", "A - B", "A × B", "A ÷ B", "max(A,B)", "min(A,B)", "自定义表达式…"]
         )
         self.combo_op2.currentIndexChanged.connect(self._sync_expr_row)
-        self._narrow(self.combo_op2)
-        gl2.addWidget(self.combo_op2, 1, 1)
-        gl2.addWidget(QLabel("通道B"), 2, 0)
+        self._expand_input(self.combo_op2)
+        self._field(gl2, "运算", self.combo_op2)
         self.combo_b = SearchableComboBox()
-        self._narrow(self.combo_b)
+        self._expand_input(self.combo_b)
         self.combo_b.currentTextChanged.connect(self.combo_b.setToolTip)
-        gl2.addWidget(self.combo_b, 2, 1)
-        # 自定义表达式行 — only shown for the 自定义 op; A / B / t bind to the
-        # two combos above and the file's time base.
-        self.lbl_expr = QLabel("表达式")
-        gl2.addWidget(self.lbl_expr, 3, 0)
-        # The input and its ? badge share ONE grid cell (a nested HBox) so the
-        # other rows keep filling column 1 to the same right edge — adding a
-        # third grid column would indent every combo above by the badge width.
+        self._field(gl2, "通道 B", self.combo_b)
         self._expr_row = QWidget()
         erl = QHBoxLayout(self._expr_row)
         erl.setContentsMargins(0, 0, 0, 0)
@@ -268,32 +307,18 @@ class ChannelEditorDialog(QDialog):
         self.btn_expr_check.setCursor(Qt.PointingHandCursor)
         self.btn_expr_check.clicked.connect(self._check_expression)
         erl.addWidget(self.btn_expr_check, 0, Qt.AlignVCenter)
-        # Hover shows the reference; clicking pins it as a draggable card so
-        # the user can keep reading while typing the formula.
-        self.btn_expr_help = QToolButton()
-        self.btn_expr_help.setObjectName("channelExprHelp")
-        self.btn_expr_help.setText("?")
-        self.btn_expr_help.setCheckable(True)
-        self.btn_expr_help.setFixedSize(18, 18)
-        self.btn_expr_help.setFocusPolicy(Qt.NoFocus)
-        self.btn_expr_help.setCursor(Qt.PointingHandCursor)
-        self.btn_expr_help.setToolTip(f"{EXPR_TOOLTIP}\n\n{EXPR_HELP_HINT}")
-        self.btn_expr_help.toggled.connect(self._toggle_expr_help)
-        self._expr_help_popup = None
-        # AlignVCenter: without it the 18px glyph rides the row's top edge and
-        # reads as misaligned against the taller input next to it.
-        erl.addWidget(self.btn_expr_help, 0, Qt.AlignVCenter)
-        gl2.addWidget(self._expr_row, 3, 1)
-        self.lbl_expr_hint = QLabel(
-            "A=通道A · B=通道B · t=时间 · ^ 为幂 · 点 ? 看全部"
-        )
+        self.lbl_expr = QLabel("表达式")
+        self.lbl_expr.setObjectName("channelEditorField")
+        self.lbl_expr.setBuddy(self.edit_expr)
+        erl.insertWidget(0, self.lbl_expr)
+        gl2.addWidget(self._expr_row)
+        self.lbl_expr_hint = QLabel("A、B 为通道，t 为时间，^ 为幂")
         self.lbl_expr_hint.setObjectName("channelExprHint")
         self.lbl_expr_hint.setWordWrap(True)
         self.lbl_expr_hint.setToolTip(EXPR_TOOLTIP)
-        gl2.addWidget(self.lbl_expr_hint, 4, 0, 1, 2)
-        self._alignment_controls = QWidget()
-        alignment = QGridLayout(self._alignment_controls)
-        alignment.setContentsMargins(0, 0, 0, 0)
+        gl2.addWidget(self.lbl_expr_hint)
+        self._alignment_dialog = _EditorSettings(self, "计算栅格与对齐方法")
+        alignment = self._alignment_dialog.fields
         self.combo_grid = QComboBox()
         self.combo_grid.setAccessibleName("计算栅格")
         for label, choice in (
@@ -321,39 +346,35 @@ class ChannelEditorDialog(QDialog):
         alignment.addWidget(self.combo_alignment, 1, 1)
         alignment.addWidget(self.lbl_grid_step, 2, 0)
         alignment.addWidget(self.edit_grid_step, 2, 1)
-        alignment.setColumnStretch(1, 1)
-        gl2.addWidget(self._alignment_controls, 5, 0, 1, 2)
+        self._alignment_controls = self._settings_button("计算栅格与对齐方法")
+        self._alignment_controls.clicked.connect(self._edit_alignment)
         self._alignment_inputs = ()
         self.combo_grid.currentIndexChanged.connect(self._sync_fixed_step)
-        self.combo_alignment.currentIndexChanged.connect(self._invalidate_expression_check)
-        self.edit_grid_step.textChanged.connect(self._invalidate_expression_check)
+        self.combo_alignment.currentIndexChanged.connect(self._sync_fixed_step)
+        self.edit_grid_step.textChanged.connect(self._sync_fixed_step)
         self.combo_a.currentTextChanged.connect(self._sync_cross_clock_options)
         self.combo_b.currentTextChanged.connect(self._sync_cross_clock_options)
         self.edit_expr.textChanged.connect(self._sync_cross_clock_options)
-        gl2.addWidget(QLabel("名称"), 6, 0)
         self.edit_name2 = QLineEdit()
         self.edit_name2.setPlaceholderText("留空自动生成")
-        self._narrow(self.edit_name2)
-        gl2.addWidget(self.edit_name2, 6, 1)
+        self._expand_input(self.edit_name2)
+        self._field(gl2, "名称", self.edit_name2)
+        gl2.addStretch()
+        gl2.addWidget(self._alignment_controls)
         btn2 = QPushButton("✚ 创建通道")
         btn2.setObjectName("channelCreateBtn")
         btn2.setProperty("role", "secondary")
         btn2.setToolTip("用通道 A / B 与运算生成一条派生通道")
         btn2.clicked.connect(self._create_dual)
         self.btn_create_dual = btn2
-        gl2.addWidget(btn2, 7, 1, Qt.AlignLeft)
+        gl2.addWidget(btn2)
         self._sync_expr_row()
-        # Stretch the INPUT column (col 1) so controls fill to the right edge;
-        # no ghost spacer column. The create button keeps Qt.AlignLeft.
-        gl2.setColumnStretch(1, 1)
-        bl.addWidget(g2)
 
-        # 导出 / 删除：同一勾选列表；底部左导出、右删除
-        # Toolbar mirrors the left channel pane: search + 全选/全不/已选, plus
-        # 反选 which export pickers commonly need when lists are long.
-        gx = QGroupBox("导出 / 删除")
-        gxl = QVBoxLayout(gx)
-        gxl.setSpacing(6)
+        # 导出 / 删除
+        self.selection_count = QLabel()
+        self.selection_count.setObjectName("channelEditorCount")
+        gxl = self._card("导出 / 删除", "mdi6.format-list-bulleted", "time", self.selection_count, stretch=11)
+        gxl.setSpacing(10)
         self.export_search = SearchField("搜索通道…")
         self.export_search.setObjectName("channelExportSearch")
         self.export_search.textChanged.connect(self._apply_export_filters)
@@ -365,7 +386,7 @@ class ChannelEditorDialog(QDialog):
         self.btn_export_all = QPushButton("全选")
         self.btn_export_none = QPushButton("全不")
         self.btn_export_invert = QPushButton("反选")
-        self.btn_export_selected_only = QPushButton("已选")
+        self.btn_export_selected_only = QPushButton("仅看已选")
         for btn, handler in (
             (self.btn_export_all, self._export_check_all),
             (self.btn_export_none, self._export_check_none),
@@ -375,26 +396,24 @@ class ChannelEditorDialog(QDialog):
             btn.setProperty("role", "quiet")
             btn.clicked.connect(handler)
             export_tools.addWidget(btn)
-        self.btn_export_selected_only.setMaximumWidth(48)
+            export_tools.addStretch()
         self.btn_export_selected_only.setProperty("role", "quiet")
         self.btn_export_selected_only.setCheckable(True)
         self.btn_export_selected_only.toggled.connect(self._apply_export_filters)
         export_tools.addWidget(self.btn_export_selected_only)
-        export_tools.addStretch(1)
         gxl.addLayout(export_tools)
         self.list_export = QListWidget()
         self.list_export.setObjectName("channelExportList")
         self.list_export.setMinimumHeight(108)
-        self.list_export.setMaximumHeight(140)
+        self.list_export.setTextElideMode(Qt.ElideMiddle)
+        self.list_export.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.refresh_theme()
-        gxl.addWidget(self.list_export)
+        gxl.addWidget(self.list_export, 1)
         # 兼容旧引用（对齐测试等）：删除与导出共用勾选列表
         self.list_rm = self.list_export
-        fmt_row = QHBoxLayout()
-        fmt_row.setSpacing(8)
-        lbl_fmt = QLabel("格式")
-        lbl_fmt.setMinimumWidth(34)
-        fmt_row.addWidget(lbl_fmt)
+        self._export_dialog = _EditorSettings(self, "导出设置")
+        export_fields = self._export_dialog.fields
+        export_fields.addWidget(QLabel("格式"), 0, 0)
         self.combo_export_format = QComboBox()
         self.combo_export_format.setObjectName("channelExportFormat")
         self.combo_export_format.addItem("Excel (.xlsx)", "excel")
@@ -423,32 +442,37 @@ class ChannelEditorDialog(QDialog):
         self.combo_export_format.currentIndexChanged.connect(
             self._sync_export_format_ui
         )
-        fmt_row.addWidget(self.combo_export_format, 1)
-        gxl.addLayout(fmt_row)
+        export_fields.addWidget(self.combo_export_format, 0, 1)
         self.chk_export_time = QCheckBox("包含时间列")
         self.chk_export_time.setChecked(True)
         self.chk_export_range = QCheckBox("仅导出选定时间范围")
-        gxl.addWidget(self.chk_export_time)
-        gxl.addWidget(self.chk_export_range)
+        export_fields.addWidget(self.chk_export_time, 1, 0, 1, 2)
+        export_fields.addWidget(self.chk_export_range, 2, 0, 1, 2)
+        self.btn_export_settings = self._settings_button("导出设置")
+        self.btn_export_settings.clicked.connect(self._edit_export_settings)
+        self.chk_export_range.toggled.connect(self._sync_export_summary)
+        gxl.addWidget(self.btn_export_settings)
         action_row = QHBoxLayout()
         action_row.setContentsMargins(0, 0, 0, 0)
         action_row.setSpacing(8)
         self.btn_export = QPushButton("导出 Excel")
         self.btn_export.setObjectName("channelCreateBtn")
         self.btn_export.setProperty("role", "secondary")
+        self.btn_export.setIcon(themed_qta("mdi6.tray-arrow-down", lambda: CONTROL_COLORS["CONTROL_ACCENT_INK"]))
         self.btn_export.clicked.connect(self._on_export_clicked)
-        self.list_export.itemChanged.connect(self._sync_export_format_ui)
-        action_row.addWidget(self.btn_export, 0, Qt.AlignLeft)
+        self.list_export.itemChanged.connect(self._export_item_changed)
+        action_row.addWidget(self.btn_export, 3)
         action_row.addStretch(1)
-        self.btn_delete = QPushButton("🗑 删除选中通道")
+        self.btn_delete = QPushButton("删除选中通道")
+        self.btn_delete.setIcon(themed_qta(
+            "mdi6.trash-can-outline", lambda: DIALOG_COLORS["DIALOG_CHANNEL_EDITOR_BUTTON_DANGER_TEXT"],
+        ))
         self.btn_delete.setObjectName("channelDeleteBtn")
         self.btn_delete.setProperty("role", "danger")
         self.btn_delete.clicked.connect(self._remove)
         action_row.addWidget(self.btn_delete, 0, Qt.AlignRight)
         gxl.addLayout(action_row)
         self._sync_export_format_ui()
-        bl.addWidget(gx)
-        bl.addStretch(1)
 
         self._scroll.setWidget(body)
         root.addWidget(self._scroll, 1)
@@ -457,17 +481,18 @@ class ChannelEditorDialog(QDialog):
         footer = QWidget(self)
         footer.setObjectName("channelEditorFooter")
         ft = QHBoxLayout(footer)
-        ft.setContentsMargins(12, 8, 12, 10)
+        ft.setContentsMargins(24, 12, 24, 12)
         ft.setSpacing(10)
-        self.lbl = QLabel("新增: 0")
+        self.lbl = ElidedLabel()
         self.lbl.setObjectName("channelEditorCount")
-        ft.addWidget(self.lbl)
-        ft.addStretch(1)
+        ft.addWidget(self.lbl, 1)
         self.btn_cancel = QPushButton("取消")
+        self.btn_cancel.setMinimumWidth(86)
         self.btn_cancel.clicked.connect(self.reject)
         ft.addWidget(self.btn_cancel)
         self.btn_ok = QPushButton("确定")
         self.btn_ok.setProperty("role", "primary")
+        self.btn_ok.setMinimumWidth(86)
         self.btn_ok.clicked.connect(self.accept)
         ft.addWidget(self.btn_ok)
         root.addWidget(footer)
@@ -478,7 +503,7 @@ class ChannelEditorDialog(QDialog):
         set_unique_default_button(self.btn_ok, self)
 
         self._populate_channels()
-        QTimer.singleShot(0, self._sync_file_bar_right_edge)
+        self.resize(self.PANEL_WIDTH, self.PANEL_HEIGHT)
 
     def eventFilter(self, obj, event):  # noqa: N802
         if obj is self.btn_expr_check and event.type() == QEvent.ToolTip:
@@ -498,32 +523,108 @@ class ChannelEditorDialog(QDialog):
                 return True
         return super().eventFilter(obj, event)
 
+    def _card(self, title, icon, accent, accessory, *, stretch=10):
+        card = QFrame()
+        card.setObjectName("channelEditorCard")
+        card.setAccessibleName(title)
+        layout = QVBoxLayout(card)
+        layout.setContentsMargins(22, 20, 22, 20)
+        layout.setSpacing(14)
+        header = QHBoxLayout()
+        header.setSpacing(10)
+        header.addWidget(_CardIcon(icon, accent))
+        heading = QLabel(title)
+        heading.setObjectName("channelEditorHeading")
+        header.addWidget(heading, 1)
+        header.addWidget(accessory)
+        layout.addLayout(header)
+        self._cards.addWidget(card, stretch)
+        return layout
+
+    @staticmethod
+    def _field(layout, text, control):
+        row = QVBoxLayout()
+        row.setSpacing(5)
+        label = QLabel(text)
+        label.setObjectName("channelEditorField")
+        label.setBuddy(control)
+        row.addWidget(label)
+        row.addWidget(control)
+        layout.addLayout(row)
+        return label
+
+    @staticmethod
+    def _help_button(text, tooltip):
+        button = QToolButton()
+        button.setObjectName("channelExprHelp")
+        button.setText(text)
+        button.setCheckable(True)
+        button.setCursor(Qt.PointingHandCursor)
+        button.setToolTip(f"{tooltip}\n\n{EXPR_HELP_HINT}")
+        return button
+
+    @staticmethod
+    def _settings_button(title):
+        button = QPushButton()
+        button.setObjectName("channelSettings")
+        button.setAccessibleName(title)
+        button.setToolTip(title)
+        arrow = QLabel(button)
+        arrow.setAttribute(Qt.WA_TransparentForMouseEvents)
+        arrow.setPixmap(themed_qta("mdi6.chevron-down", lambda: SURFACE_COLORS["SURFACE_CAPTION_TEXT"]).pixmap(16, 16))
+        trail = QHBoxLayout(button)
+        trail.setContentsMargins(0, 4, 2, 0)
+        trail.addWidget(arrow, 0, Qt.AlignRight | Qt.AlignVCenter)
+        button.setIcon(themed_qta("mdi6.tune-variant", lambda: SURFACE_COLORS["SURFACE_CAPTION_TEXT"]))
+        button.setCursor(Qt.PointingHandCursor)
+        button.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        return button
+
     def resizeEvent(self, event):
         super().resizeEvent(event)
-        QTimer.singleShot(0, self._sync_file_bar_right_edge)
+        # Keep the file and confirmation bars fixed. Only the card area scrolls.
+        stacked = self.width() < 900
+        self._cards.setDirection(QBoxLayout.TopToBottom if stacked else QBoxLayout.LeftToRight)
+        compact = self.height() < 675 or self.width() < 1120
+        self._short = self.height() < 610
+        self.lbl_expr_hint.setVisible(not self._short and self.combo_op2.currentIndex() == self.CUSTOM_OP_INDEX)
+        gap = 12 if compact else 18
+        vertical = 8 if self._short else gap
+        self._cards.setContentsMargins(gap, vertical, gap, vertical)
+        self._cards.setSpacing(gap)
+        for i in range(self._cards.count()):
+            card = self._cards.itemAt(i).widget().layout()
+            pad = 14 if compact else 22
+            inset = 10 if self._short else pad
+            card.setContentsMargins(pad, inset, pad, inset)
+            spacing = 10 if i == 2 else 14
+            if compact:
+                spacing = 7 if self._short else 8
+            card.setSpacing(spacing)
 
-    def _sync_file_bar_right_edge(self):
-        if not hasattr(self, "_file_bar_layout"):
-            return
-        if not hasattr(self, "combo_src") or self.combo_src.width() <= 0:
-            return
-        target = self.combo_src.mapTo(self, self.combo_src.rect().topLeft()).x()
-        target += self.combo_src.width()
-        current = self.combo_file.mapTo(self, self.combo_file.rect().topLeft()).x()
-        current += self.combo_file.width()
-        delta = current - target
-        if abs(delta) <= 1:
-            return
-        left, top, right, bottom = self._file_bar_layout.getContentsMargins()
-        self._file_bar_layout.setContentsMargins(
-            left,
-            top,
-            max(0, right + delta),
-            bottom,
-        )
-        self._file_bar_layout.activate()
-        if self.layout() is not None:
-            self.layout().activate()
+    def _edit_alignment(self):
+        grid = self.combo_grid.currentIndex()
+        method = self.combo_alignment.currentIndex()
+        step = self.edit_grid_step.text()
+
+        def restore():
+            self.combo_grid.setCurrentIndex(grid)
+            self.combo_alignment.setCurrentIndex(method)
+            self.edit_grid_step.setText(step)
+
+        self._alignment_dialog.edit(restore)
+
+    def _edit_export_settings(self):
+        fmt = self.combo_export_format.currentIndex()
+        time = self.chk_export_time.isChecked()
+        selected = self.chk_export_range.isChecked()
+
+        def restore():
+            self.combo_export_format.setCurrentIndex(fmt)
+            self.chk_export_time.setChecked(time)
+            self.chk_export_range.setChecked(selected)
+
+        self._export_dialog.edit(restore)
 
     def _file_label(self, fd):
         """File display name: filepath.stem, falling back to filename."""
@@ -533,15 +634,7 @@ class ChannelEditorDialog(QDialog):
         name = getattr(fd, "filename", "") or getattr(fd, "short_name", "")
         return name.rsplit(".", 1)[0] if "." in name else name
 
-    def _narrow(self, widget):
-        """Let an input control FILL its row's available width.
-
-        Previously this capped controls at ``INPUT_WIDTH`` (178px), which
-        left a wide blank gutter on the right and truncated long channel
-        names. The semantics are now "fill, with a sane floor": horizontal
-        ``Expanding`` so the control grows into the row's slack, plus a
-        ``setMinimumWidth`` floor so the control does not collapse when the
-        panel is dragged narrow. Vertical policy stays ``Fixed``."""
+    def _expand_input(self, widget):
         widget.setMinimumWidth(self.INPUT_WIDTH)
         widget.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
 
@@ -585,7 +678,7 @@ class ChannelEditorDialog(QDialog):
         for ch in chs:
             self._append_export_item(ch, checked=True)
         self._sync_export_format_ui()
-        self.lbl.setText("新增: 0")
+        self._sync_edit_summary()
         self._alignment_inputs = ()
         self.combo_grid.setCurrentIndex(0)
         self.edit_grid_step.clear()
@@ -620,6 +713,7 @@ class ChannelEditorDialog(QDialog):
 
     def _append_export_item(self, name, *, checked=True):
         it = QListWidgetItem(str(name))
+        it.setToolTip(str(name))
         it.setFlags(it.flags() | Qt.ItemIsUserCheckable)
         it.setCheckState(Qt.Checked if checked else Qt.Unchecked)
         self.list_export.addItem(it)
@@ -640,6 +734,11 @@ class ChannelEditorDialog(QDialog):
                 (not selected_only) or item.checkState() == Qt.Checked
             )
             item.setHidden(not (matches_text and matches_selected))
+
+    def _export_item_changed(self, item):
+        if self.btn_export_selected_only.isChecked():
+            item.setHidden(item.checkState() != Qt.Checked)
+        self._sync_export_format_ui()
 
     def _export_check_all(self):
         with QSignalBlocker(self.list_export):
@@ -679,6 +778,11 @@ class ChannelEditorDialog(QDialog):
         )
 
     def _sync_export_format_ui(self, *_args):
+        checked = self._checked_export_channels()
+        total = self.list_export.count()
+        self.file_count.setText(f"{total} 个通道")
+        self.selection_count.setText(f"已选 {len(checked)} / {total}")
+        self._sync_export_summary()
         fmt = self._export_format()
         tip = self.combo_export_format.currentData(Qt.ToolTipRole)
         self.combo_export_format.setToolTip(str(tip or ""))
@@ -694,12 +798,17 @@ class ChannelEditorDialog(QDialog):
             )
         else:
             self.btn_export.setText("导出 Excel")
-            mandatory = self._exports_independent_time(self._checked_export_channels())
+            mandatory = self._exports_independent_time(checked)
             if mandatory:
                 self.chk_export_time.setChecked(True)
             self.chk_export_time.setEnabled(not mandatory)
             self.chk_export_time.setText("包含时间列（必需）" if mandatory else "包含时间列")
             self.chk_export_range.setToolTip("")
+
+    def _sync_export_summary(self):
+        fmt = self.combo_export_format.currentText().split(" (")[0].replace("WinWert", "WWT")
+        span = "选定范围" if self.chk_export_range.isChecked() else "全部时间"
+        self.btn_export_settings.setText(f"{fmt} · {span}")
 
     def _on_export_clicked(self):
         if self.current_fid is None:
@@ -736,8 +845,8 @@ class ChannelEditorDialog(QDialog):
         op = self.combo_op.currentIndex()
         # (label, tooltip, enabled, default_or_None)
         specs = {
-            0: ("参数", "导数不使用参数", False, None),
-            1: ("参数", "积分不使用参数", False, None),
+            0: ("参数", "计算信号随时间的变化率，无需设置参数。", False, None),
+            1: ("参数", "对信号按时间积分，无需设置参数。", False, None),
             2: ("系数", "整体乘以该系数（换单位等）", True, 1.0),
             3: ("Y 偏移", "给每个样值加上该偏移（零点对齐）", True, 0.0),
             4: (
@@ -747,7 +856,7 @@ class ChannelEditorDialog(QDialog):
                 True,
                 50.0,
             ),
-            5: ("参数", "绝对值不使用参数", False, None),
+            5: ("参数", "取每个样值的绝对值，无需设置参数。", False, None),
             6: ("偏移 (ms)", "正值向右移，负值向左移。1 ms = 0.001 s。", True, 0.0),
         }
         label, tip, enabled, default = specs.get(
@@ -758,10 +867,30 @@ class ChannelEditorDialog(QDialog):
         self.spin_p.setToolTip(tip)
         self.spin_p.setDecimals(6 if op == 6 else 2)
         self.spin_p.setEnabled(enabled)
+        self.spin_p.setVisible(enabled)
+        self.lbl_param.setVisible(enabled)
+        self._param_hint.setText(tip)
+        self._sync_name_preview()
         if enabled and default is not None:
             # Seed a sensible default when entering a param-using op so the
             # leftover 「1.0」 from construction is not mistaken for a window.
             self.spin_p.setValue(float(default))
+
+    def _single_name(self):
+        src = self.combo_src.currentText()
+        return self._unique_name(f"{_SINGLE_PREFIXES[self.combo_op.currentIndex()]}{src}")
+
+    def _sync_name_preview(self):
+        src = self.combo_src.currentText()
+        # A partially typed filter isn't a source. Don't resolve a native
+        # output name on every keystroke while the user is searching.
+        valid = self.fd is not None and src and self.combo_src.findText(src) >= 0
+        self.generated_name.setText(self._single_name() if valid else "—")
+
+    def _sync_edit_summary(self, name=""):
+        added, removed = len(self.new_channels), len(self.removed_channels)
+        self.lbl.setText(f"新增 {added}    删除 {removed}" + (f"    {name}" if name else ""))
+        self._sync_name_preview()
 
     def _toggle_param_help(self, checked):
         """Open / close the pinnable, draggable single-op parameter help card."""
@@ -777,7 +906,7 @@ class ChannelEditorDialog(QDialog):
             self._param_help_popup.closed.connect(
                 lambda: self.btn_param_help.setChecked(False)
             )
-        self._param_help_popup.show_beside(self.spin_p)
+        self._param_help_popup.show_beside(self.btn_param_help)
 
     def _unit_of(self, name):
         if name in self.new_channels:
@@ -852,7 +981,7 @@ class ChannelEditorDialog(QDialog):
             param = p / 1000.0
         elif fn == "moving_avg":
             param = max(int(p), 3)
-        name = self._unique_name(f"{_SINGLE_PREFIXES[op]}{src}")
+        name = self._single_name()
         try:
             options = {}
             if self._is_native_file():
@@ -870,8 +999,9 @@ class ChannelEditorDialog(QDialog):
         """Show the 表达式 row only for the 自定义 operation."""
         custom = self.combo_op2.currentIndex() == self.CUSTOM_OP_INDEX
         for w in (self.lbl_expr, self._expr_row, self.edit_expr,
-                  self.btn_expr_check, self.btn_expr_help, self.lbl_expr_hint):
+                  self.btn_expr_check):
             w.setVisible(custom)
+        self.lbl_expr_hint.setVisible(custom and not self._short)
         self._sync_cross_clock_options()
         if not custom:
             # Leaving 自定义 takes the help card with it.
@@ -894,9 +1024,12 @@ class ChannelEditorDialog(QDialog):
             self._expr_help_popup.closed.connect(
                 lambda: self.btn_expr_help.setChecked(False)
             )
-        self._expr_help_popup.show_beside(self.edit_expr)
+        self._expr_help_popup.show_beside(self.btn_expr_help)
 
     def hideEvent(self, event):
+        for settings in (self._alignment_dialog, self._export_dialog):
+            if not sip.isdeleted(settings) and settings.isVisible():
+                settings.reject()
         self._invalidate_expression_check()
         # The cards are separate top-level windows; they must not outlive the
         # editor they document. hideEvent also fires while the editor is being
@@ -1008,9 +1141,24 @@ class ChannelEditorDialog(QDialog):
 
     def _sync_fixed_step(self, *_):
         fixed = self.combo_grid.currentData() == "fixed"
+        grid = self.combo_grid.currentText()
+        if fixed and self.edit_grid_step.text().strip():
+            grid = f"{self.edit_grid_step.text().strip()} s"
+        method = self.combo_alignment.currentText() if self.combo_alignment.currentData() else "请选择对齐方法"
+        self._alignment_controls.setText(f"{grid} · {method.removeprefix('A、B ')}")
+        self._alignment_dialog.ok.setEnabled(
+            bool(self.combo_alignment.currentData()) and (not fixed or self._grid_step() is not None)
+        )
         self.lbl_grid_step.setVisible(fixed)
         self.edit_grid_step.setVisible(fixed)
         self._invalidate_expression_check()
+
+    def _grid_step(self):
+        try:
+            step = float(self.edit_grid_step.text())
+        except ValueError:
+            return None
+        return step if np.isfinite(step) and step > 0 else None
 
     def _native_binary_options(self, a, b):
         axes = self._staged_axis(a), self._staged_axis(b)
@@ -1023,11 +1171,8 @@ class ChannelEditorDialog(QDialog):
         grid = self.combo_grid.currentData()
         step = None
         if grid == "fixed":
-            try:
-                step = float(self.edit_grid_step.text())
-            except ValueError as exc:
-                raise RecipeError("cross_clock_step") from exc
-            if not np.isfinite(step) or step <= 0:
+            step = self._grid_step()
+            if step is None:
                 raise RecipeError("cross_clock_step")
         reps = tuple(self._method_default(name)[1] for name in (a, b))
         return dict(options, cross_clock=CrossClockIntent(grid, methods, axes, step, reps))
@@ -1079,7 +1224,7 @@ class ChannelEditorDialog(QDialog):
 
     def _register_new(self, name, values, unit):
         self.new_channels[name] = (values, unit)
-        self.lbl.setText(f"新增: {len(self.new_channels)} ({name})")
+        self._sync_edit_summary(name)
         self.combo_src.addItem(name)
         self.combo_a.addItem(name)
         self.combo_b.addItem(name)
@@ -1366,8 +1511,8 @@ class ChannelEditorDialog(QDialog):
         for row in range(self.list_export.count() - 1, -1, -1):
             if self.list_export.item(row).text() in remove:
                 self.list_export.takeItem(row)
-        self.lbl.setText(f"新增: {len(self.new_channels)}")
         self._drop_combo_names(sel)
+        self._sync_edit_summary()
         self._apply_export_filters()
         self._sync_export_format_ui()
         self._sync_cross_clock_options()

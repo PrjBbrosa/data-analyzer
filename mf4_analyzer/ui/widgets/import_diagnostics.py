@@ -151,6 +151,7 @@ class ImportDiagnosticsDialog(QDialog):
 
     def __init__(self, sources, parent=None):
         super().__init__(parent)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setWindowTitle("导入详情")
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.resize(560, 460)

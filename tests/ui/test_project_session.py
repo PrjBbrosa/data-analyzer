@@ -3301,7 +3301,7 @@ def test_time_shift_default_import_cursor_analysis_export_and_reopen(qapp, qtbot
     dialog.combo_op.setCurrentIndex(dialog.combo_op.findText("时间平移（X）"))
     dialog.combo_src.setCurrentText("rpm")
     dialog.spin_p.setValue(-25.25)
-    assert dialog.lbl_param.geometry().right() < dialog._param_row.geometry().left()
+    assert dialog.lbl_param.geometry().bottom() < dialog.spin_p.geometry().top()
     assert dialog.spin_p.width() > dialog.spin_p.fontMetrics().horizontalAdvance(dialog.spin_p.text())
     assert not drawer.grab().isNull()
     qtbot.mouseClick(dialog.btn_create_single, Qt.LeftButton)

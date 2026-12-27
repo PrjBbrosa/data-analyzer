@@ -275,18 +275,55 @@ def test_export_list_selected_row_keeps_readable_label(qapp, qtbot, tmp_path):
 
 def test_editor_has_merged_export_delete_section(qapp, tmp_path):
     from mf4_analyzer.ui.dialogs import ChannelEditorDialog
-    from PyQt5.QtWidgets import QGroupBox
+    from PyQt5.QtWidgets import QFrame
     dlg = ChannelEditorDialog(None, _make_files(tmp_path), "f0")
-    boxes = [b.title() for b in dlg.findChildren(QGroupBox)]
+    boxes = [b.accessibleName() for b in dlg.findChildren(QFrame, 'channelEditorCard')]
     assert "导出 / 删除" in boxes
     assert "删除" not in boxes  # no separate delete group
-    assert boxes.index("导出 / 删除") > boxes.index("双通道运算 (A ⊕ B)")
+    assert boxes.index("导出 / 删除") > boxes.index("双通道运算")
     # checkable list, defaults checked; shared action buttons
     assert dlg.list_export.count() == 2  # rpm, spd (time excluded)
     assert dlg.list_rm is dlg.list_export
     assert dlg.btn_export.text() == "导出 Excel"
     assert "删除" in dlg.btn_delete.text()
     assert dlg.btn_delete.property("role") == "danger"
+
+
+def test_editor_export_settings_apply_cancel_and_preview(qtbot, tmp_path):
+    from PyQt5.QtCore import Qt
+    from mf4_analyzer.ui.drawers.channel_editor_drawer import ChannelEditorDrawer
+
+    host = ChannelEditorDrawer(None, _make_files(tmp_path), "f0")
+    qtbot.addWidget(host)
+    host.show()
+    dlg = host._inner
+    preview = dlg.generated_name.full_text()
+    dlg.btn_create_single.click()
+    assert preview in dlg.new_channels
+    assert dlg.generated_name.full_text() == preview + "_1"
+    assert dlg.selection_count.text() == "已选 3 / 3"
+    dlg.btn_export_selected_only.click()
+    dlg.list_export.item(0).setCheckState(Qt.Unchecked)
+    assert dlg.list_export.item(0).isHidden()
+    assert dlg.selection_count.text() == "已选 2 / 3"
+
+    dlg.btn_export_settings.click()
+    settings = dlg._export_dialog
+    assert settings.isVisible() and dlg.combo_export_format.isVisible()
+    dlg.chk_export_time.setChecked(False)
+    dlg.chk_export_range.setChecked(True)
+    settings.ok.click()
+    assert "选定范围" in dlg.btn_export_settings.text()
+    dlg.btn_export_settings.click()
+    dlg.combo_export_format.setCurrentIndex(1)
+    assert not dlg.chk_export_time.isEnabled()
+    dlg.chk_export_range.setChecked(False)
+    qtbot.keyClick(settings, Qt.Key_Escape)
+    assert not settings.isVisible() and host.isVisible()
+    assert dlg._export_format() == "excel"
+    assert not dlg.chk_export_time.isChecked()
+    assert dlg.chk_export_range.isChecked()
+    assert "选定范围" in dlg.btn_export_settings.text()
 
 
 def test_editor_delete_uses_checked_export_items(qapp, tmp_path, monkeypatch):

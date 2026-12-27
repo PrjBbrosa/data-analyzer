@@ -67,100 +67,70 @@ class _LongNameFD(FakeFD):
     data = _Data()
 
 
-def test_channel_editor_inputs_fill_row_no_right_gutter(qapp, qtbot):
-    """The source/A/B combos and the file combo must EXPAND to fill the
-    panel width (no 178px cap, no ghost-column gutter on the right). After
-    the 2026-06-03 fill pass, inputs are ``QSizePolicy.Expanding`` with the
-    input grid column stretched, so their resolved width tracks the panel
-    inner width rather than sitting at the old 178px cap.
-
-    422cbc87 added a pinnable ``?`` on the single-op parameter row (same
-    cell as the expression editor). The row still fills to combo_src's
-    right edge; ``spin_p`` itself stops at the badge, by design.
-    """
-    from PyQt5.QtCore import QCoreApplication
-    from PyQt5.QtWidgets import QSizePolicy
+def test_channel_editor_three_cards_fill_rows_and_stack_on_narrow_screen(qapp, qtbot):
+    from PyQt5.QtCore import Qt
     from mf4_analyzer.ui.drawers.channel_editor_drawer import ChannelEditorDrawer
+    from PyQt5.QtWidgets import QSizePolicy
     from mf4_analyzer.ui_kit import load_stylesheet
 
     old_sheet = qapp.styleSheet()
     load_stylesheet(qapp)
     try:
-        drawer = ChannelEditorDrawer(
-            parent=None, files={"f1": _LongNameFD()}, active_fid="f1"
-        )
+        drawer = ChannelEditorDrawer(None, {"f1": _LongNameFD()}, "f1")
         qtbot.addWidget(drawer)
-        drawer.resize(drawer.PANEL_WIDTH, 560)
+        assert drawer.PANEL_WIDTH == 1000
+        drawer.resize(drawer.PANEL_WIDTH, 680)
         drawer.show()
         qtbot.waitExposed(drawer)
-        QCoreApplication.processEvents()
-
         inner = drawer._inner
-        for combo in (inner.combo_src, inner.combo_a, inner.combo_b, inner.combo_file):
-            # Horizontal policy is Expanding (fill), not Fixed (cap).
-            assert combo.sizePolicy().horizontalPolicy() == QSizePolicy.Expanding, (
-                f"{combo.objectName() or type(combo).__name__} should Expand to fill "
-                f"the row, got {combo.sizePolicy().horizontalPolicy()}"
-            )
-            # No leftover 178px maximum-width cap (Qt's default 'no cap' sentinel).
-            assert combo.maximumWidth() >= 16777215, (
-                f"input still capped at maximumWidth={combo.maximumWidth()} — the old "
-                f"178px cap must be removed so long names are not cropped"
-            )
+        assert inner.spin_p.isHidden()
+        inner.combo_op.setCurrentIndex(4)
+        qapp.processEvents()
 
-        # Resolved width: the source combo fills the row — clearly past the
-        # retired 178px cap, and a large fraction of the panel inner width
-        # (panel 336 minus 2×12px content margins ≈ 312), with no big right
-        # gutter. The label column ("源") takes only a small slice.
-        inner_w = drawer.PANEL_WIDTH - 24
-        assert inner.combo_src.width() > 178, (
-            f"combo_src.width()={inner.combo_src.width()} — must exceed the retired "
-            f"178px cap so long names are not cropped"
-        )
-        assert inner.combo_src.width() >= 0.6 * inner_w, (
-            f"combo_src.width()={inner.combo_src.width()} should fill most of the "
-            f"~{inner_w}px inner width (>= {0.6 * inner_w:.0f}px); a smaller value "
-            f"means a right-side gutter is still eating the row"
-        )
+        def pos(widget):
+            return widget.mapTo(drawer, widget.rect().topLeft())
 
-        def right_in_drawer(widget):
-            top_left = widget.mapTo(drawer, widget.rect().topLeft())
-            return top_left.x() + widget.width()
+        def right(widget):
+            return pos(widget).x() + widget.width()
 
-        expected_right = right_in_drawer(inner.combo_src)
-        # Full-width inputs still share combo_src's right edge. ``spin_p`` is
-        # no longer one of them: 422cbc87 put a pinnable ``?`` in the same
-        # grid cell (18px badge + 6px spacing), matching the expression row.
-        for widget in (
-            inner.combo_file,
-            inner.combo_op,
-            inner._param_row,
-            inner.btn_param_help,
-            inner.combo_a,
-            inner.combo_op2,
-            inner.combo_b,
-            inner.edit_name2,
-            inner.list_export,
-        ):
-            assert abs(right_in_drawer(widget) - expected_right) <= 1, (
-                f"{widget.objectName() or type(widget).__name__} right edge "
-                f"{right_in_drawer(widget)} should align with input column "
-                f"right edge {expected_right}"
-            )
-        # The spin fills the cell up to the badge, not past it.
-        param_inset = (
-            inner.btn_param_help.width()
-            + inner._param_row.layout().spacing()
-        )
-        assert abs(
-            right_in_drawer(inner.spin_p) - (expected_right - param_inset)
-        ) <= 1, (
-            f"spin_p right edge {right_in_drawer(inner.spin_p)} should sit "
-            f"{param_inset}px left of the input column ({expected_right}) "
-            f"so the parameter ? badge owns the trailing edge"
-        )
+        assert pos(inner.combo_src).y() == pos(inner.combo_a).y()
+        assert right(inner.combo_src) < pos(inner.combo_a).x()
+        assert right(inner.combo_a) < pos(inner.list_export).x()
+        assert right(inner.list_export) < drawer.width()
+        for group in ((inner.combo_src, inner.combo_op, inner.spin_p, inner.btn_create_single),
+                      (inner.combo_a, inner.combo_b, inner.combo_op2, inner.edit_name2,
+                       inner.btn_create_dual)):
+            assert group[0].width() >= 270  # 1000px window, three cards incl. gutters
+            assert all(abs(right(w) - right(group[0])) <= 1 for w in group)
+        assert pos(inner.btn_create_single).y() == pos(inner.btn_create_dual).y()
+        assert not inner._scroll.verticalScrollBar().maximum()
+        assert inner.btn_param_help.text() == "参数说明"
+        assert inner.btn_expr_help.text() == "表达式说明"
+        assert inner.btn_expr_help.isVisible()
+        assert inner.combo_src.sizePolicy().horizontalPolicy() == QSizePolicy.Expanding
+        assert not drawer.windowFlags() & Qt.WindowContextHelpButtonHint
+        drawer.resize(1220, 620)
+        qapp.processEvents()
+        assert min(inner.combo_src.width(), inner.combo_a.width()) > 280
+        drawer.resize(580, 500)
+        qapp.processEvents()
+        assert pos(inner.combo_src).y() < pos(inner.combo_a).y() < pos(inner.list_export).y()
+        assert inner._scroll.verticalScrollBar().maximum() > 0
+        assert inner._scroll.horizontalScrollBar().maximum() == 0
+        assert inner.btn_ok.visibleRegion().contains(inner.btn_ok.rect().center())
     finally:
         qapp.setStyleSheet(old_sheet)
+
+
+def test_channel_editor_and_import_details_keep_close_without_context_help(qtbot):
+    from PyQt5.QtCore import Qt
+    from mf4_analyzer.ui.drawers.channel_editor_drawer import ChannelEditorDrawer
+    from mf4_analyzer.ui.widgets.import_diagnostics import ImportDiagnosticsDialog
+
+    for dialog in (ChannelEditorDrawer(None, {}, None), ImportDiagnosticsDialog([])):
+        qtbot.addWidget(dialog)
+        assert not dialog.windowFlags() & Qt.WindowContextHelpButtonHint
+        assert dialog.windowFlags() & Qt.WindowCloseButtonHint
 
 
 def test_channel_editor_combos_have_full_name_tooltip(qapp, qtbot):

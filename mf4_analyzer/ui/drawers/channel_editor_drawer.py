@@ -1,4 +1,4 @@
-"""Channel editor as a left-anchored slide-in drawer (v1 baseline: fixed panel)."""
+"""Screen-fitted modal host for the channel editor."""
 from PyQt5.QtCore import Qt, pyqtSignal
 from PyQt5.QtWidgets import QDialog, QVBoxLayout
 
@@ -14,13 +14,7 @@ from ..widgets.toast import Toast
 
 
 class ChannelEditorDrawer(QDialog):
-    """
-    Wraps ChannelEditorDialog's content in a window anchored to the LEFT edge
-    of the parent — right next to the channel/file navigator dock — so the
-    editor opens close to the channels it affects (the old build anchored to
-    the right edge, which the user found too far away). v1: modal QDialog,
-    no slide-in animation.
-    """
+    """Keep edits local until the user confirms the active file."""
 
     # (fid, new_channels, removed_channels). The fid is whichever file the
     # user had selected in the dialog's top file combo at accept time — NOT
@@ -31,19 +25,17 @@ class ChannelEditorDrawer(QDialog):
     export_requested = pyqtSignal(str, list, bool, bool, str)
     staged_export_requested = pyqtSignal(str, list, bool, bool, str, object)
 
-    # Width matches the narrow "方案 A" layout; the inner dialog scrolls when
-    # content overflows, so a modest height is fine.
-    PANEL_WIDTH = 336
-    LEFT_OFFSET = 12  # px gap from the parent's left edge / navigator dock
+    PANEL_WIDTH = ChannelEditorDialog.PANEL_WIDTH
     # Toast clearance inside the drawer — no MainWindow status/tab chrome here.
     _TOAST_BOTTOM_MARGIN = 16
 
     def __init__(self, parent, files, active_fid):
         super().__init__(parent)
+        self.setWindowFlag(Qt.WindowContextHelpButtonHint, False)
         self.setObjectName("DrawerSurface")
         self._inner = ChannelEditorDialog(self, files, active_fid)
-        title = self._inner.windowTitle() or "通道编辑"
-        self.setWindowTitle(title.replace("通道编辑 - ", "通道编辑 — "))
+        self._set_editor_title(self._inner.windowTitle())
+        self._inner.windowTitleChanged.connect(self._set_editor_title)
         self.setModal(True)
         self._inner.setWindowFlags(Qt.Widget)
         # Bookkeeping for headless assertions (BatchSheet toast pattern).
@@ -59,15 +51,16 @@ class ChannelEditorDrawer(QDialog):
         self._inner.rejected.connect(self.reject)
         self._inner.export_requested.connect(self.export_requested)
         self._inner.staged_export_requested.connect(self.staged_export_requested)
-        self._inner.setMinimumWidth(0)
-        preferred_h = (parent.height() - 80) if parent is not None else 520
         fit_window(
             self,
-            (self.PANEL_WIDTH, max(preferred_h, 240)),
+            (self.PANEL_WIDTH, ChannelEditorDialog.PANEL_HEIGHT),
             parent=parent,
             content_minimum=(240, 240),
             clamp_width_to_parent=False,
         )
+
+    def _set_editor_title(self, title):
+        self.setWindowTitle(title.replace("通道编辑 - ", "通道编辑 — "))
 
     def showEvent(self, event):
         parent = self.parent()
@@ -75,8 +68,8 @@ class ChannelEditorDrawer(QDialog):
             pr = parent.geometry()
             available = resolve_available_rect(widget=self, parent=parent)
             insets = frame_insets_of(self)
-            x = pr.left() + self.LEFT_OFFSET
-            y = pr.top() + 40
+            x = pr.center().x() - (self.width() + insets.horizontal) // 2
+            y = pr.center().y() - (self.height() + insets.vertical) // 2
             frame = clamp_frame_rect(
                 (x, y, self.width() + insets.horizontal, self.height() + insets.vertical),
                 available,

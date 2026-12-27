@@ -323,7 +323,7 @@ _HINTS = (
     ),
     Hint(
         id="channel.export_wwt_storage",
-        text="通道编辑可导 WWT 无损·紧凑",
+        text="导出设置可选 WWT 无损·紧凑",
         surface="discovery",
         retire_on="export_wwt",
         priority=70,
@@ -342,7 +342,7 @@ _HINTS = (
     ),
     Hint(
         id="channel.cross_clock",
-        text="跨时钟运算可选栅格与对齐方法",
+        text="跨时钟点对齐设置选计算栅格",
         surface="discovery",
         priority=35,
     ),

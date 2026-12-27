@@ -115,14 +115,6 @@ DIALOG_DESCENDANTS = {
         for dialog, control in (("Import", "QComboBox"),)
         for state in ("", ":focus")
     }, "test_view_template_manager"),
-    "dialogs/channel_editor.qss": ({
-        '#ChannelEditorDialog QGroupBox',
-        '#ChannelEditorDialog QGroupBox::title',
-        '#ChannelEditorDialog QPushButton[role="create"]',
-        '#ChannelEditorDialog QPushButton[role="create"]:hover',
-        '#ChannelEditorDialog QPushButton[role="danger"]',
-        '#ChannelEditorDialog QPushButton[role="danger"]:hover',
-    }, "test_channel_editor"),
 }
 
 

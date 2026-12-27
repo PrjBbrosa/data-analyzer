@@ -608,7 +608,7 @@ def test_catalog_channel_editor_create_and_param_help():
     assert haystack.count("创建通道") >= 2
     assert "随项目保存" in haystack
     assert "窗长" in haystack and "样点" in haystack
-    assert "?" in haystack
+    assert "参数说明" in haystack and "表达式说明" in haystack
     time_views = _row_by_desc("时域 View")
     assert "悬停" in time_views.sub and "全名" in time_views.sub
     assert "24" in time_views.sub

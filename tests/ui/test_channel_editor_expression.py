@@ -38,13 +38,13 @@ def test_custom_op_is_last_entry(qapp, tmp_path):
 
 def test_expression_row_hidden_until_custom_op_selected(qapp, tmp_path):
     dlg = _editor(tmp_path)
-    for w in (dlg.lbl_expr, dlg.edit_expr, dlg.btn_expr_help, dlg.lbl_expr_hint):
+    for w in (dlg.lbl_expr, dlg.edit_expr, dlg.lbl_expr_hint):
         assert w.isHidden()
     _select_custom(dlg)
-    for w in (dlg.lbl_expr, dlg.edit_expr, dlg.btn_expr_help, dlg.lbl_expr_hint):
+    for w in (dlg.lbl_expr, dlg.edit_expr, dlg.lbl_expr_hint):
         assert not w.isHidden()
     dlg.combo_op2.setCurrentIndex(0)
-    assert dlg.edit_expr.isHidden() and dlg.btn_expr_help.isHidden()
+    assert dlg.edit_expr.isHidden() and not dlg.btn_expr_help.isHidden()
 
 
 def test_help_badge_tooltip_documents_variables_functions_and_examples(qapp, tmp_path):
@@ -54,7 +54,7 @@ def test_help_badge_tooltip_documents_variables_functions_and_examples(qapp, tmp
     for token in ("A = 通道A", "B = 通道B", "t = 时间", "^", "sqrt", "mean",
                   "where", "pi", "sqrt(A^2 + B^2)"):
         assert token in tip
-    assert "点 ?" in tip                        # advertises the pinnable card
+    assert "可拖动" in tip                        # advertises the pinnable card
     # Hand-wrapped for the glass tooltip: no line may sprawl.
     assert max(len(line) for line in tip.splitlines()) <= 52
 

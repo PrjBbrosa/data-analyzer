@@ -50,10 +50,13 @@ def _check_only(dlg, names):
         item.setCheckState(Qt.Checked if item.text() in wanted else Qt.Unchecked)
 
 
-def test_native_cross_clock_choices_drive_operations_and_expression_create(qtbot, tmp_path, monkeypatch):
+def test_native_cross_clock_choices_drive_operations_and_expression_create(qapp, qtbot, tmp_path, monkeypatch):
     from mf4_analyzer.io.loader import DataLoader
     from tests._helpers.mf4_factory import write_signal_groups_mf4
+    from mf4_analyzer.ui_kit import load_stylesheet
 
+    qapp.setStyle("Fusion")
+    load_stylesheet(qapp)
     notes = _silence(monkeypatch)
     path = write_signal_groups_mf4(tmp_path / "cross.mf4", [
         [("fast", [0., 1., 2., 3., 4.], [0., .5, 1., 1.5, 2.])],
@@ -72,7 +75,24 @@ def test_native_cross_clock_choices_drive_operations_and_expression_create(qtbot
         assert dlg.combo_alignment.currentData() is None
         method_index = next(i for i in range(dlg.combo_alignment.count())
                             if dlg.combo_alignment.itemData(i) == ("linear", "zoh"))
+        dlg._alignment_controls.click()
+        settings = dlg._alignment_dialog
+        assert settings.isVisible() and not settings.ok.isEnabled()
         dlg.combo_alignment.setCurrentIndex(method_index)
+        dlg.combo_grid.setCurrentIndex(dlg.combo_grid.findData("fixed"))
+        dlg.edit_grid_step.setText("0")
+        assert not settings.ok.isEnabled()
+        dlg.edit_grid_step.setText("0.5")
+        assert settings.ok.isEnabled()
+        settings.reject()
+        assert dlg.combo_grid.currentData() == "fastest"
+        assert dlg.combo_alignment.currentData() is None
+        assert not dlg.edit_grid_step.text()
+        dlg._alignment_controls.click()
+        dlg.combo_alignment.setCurrentIndex(method_index)
+        settings.ok.click()
+        assert not settings.isVisible()
+        assert "A 线性 / B 保持" in dlg._alignment_controls.text()
         dlg.edit_name2.setText("sum")
         dlg._create_dual()
         assert "sum" in dlg.new_channels, notes
@@ -83,6 +103,12 @@ def test_native_cross_clock_choices_drive_operations_and_expression_create(qtbot
         dlg.combo_grid.setCurrentIndex(dlg.combo_grid.findData("fixed"))
         dlg.edit_grid_step.setText("1")
         dlg.edit_name2.setText("expr")
+        dlg.resize(1060, 560)
+        dlg.show()
+        qtbot.waitExposed(dlg)
+        assert dlg._alignment_controls.isVisible()
+        qapp.processEvents()
+        assert not dlg._scroll.verticalScrollBar().maximum()
         dlg._create_dual()
         qtbot.waitUntil(lambda: dlg._expr_check_message is not None, timeout=3000)
         assert "expr" in dlg.new_channels, dlg._expr_check_message
