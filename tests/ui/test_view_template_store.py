@@ -7,7 +7,7 @@ from PyQt5.QtCore import QSettings
 from mf4_analyzer.ui.view_template import (
     CHANNELS_ONLY, KeepFlags, TemplateChannel, TemplateLayout, TemplateXAxis, ViewTemplate,
 )
-from mf4_analyzer.ui.view_template_store import ViewTemplateStore
+from mf4_analyzer.ui.view_template_store import ViewTemplateStore, merge_snapshot
 from mf4_analyzer.ui.view_state import default_time_filter
 
 
@@ -238,3 +238,44 @@ def test_legacy_warning_reason_survives_first_save_and_accepts_string_versions(s
     assert reopened.load_warning == store.load_warning
     assert reopened.list()[0].extra[()]["extension"] == old["extension"]
     assert json.loads(settings.value(store.SETTINGS_KEY))["templates"][1] == bad
+
+
+def test_reload_picks_up_another_window_and_never_drops_its_templates(tmp_path):
+    path = str(tmp_path / "shared.ini")
+    ours, theirs = (ViewTemplateStore(QSettings(path, QSettings.IniFormat)) for _ in range(2))
+    ours.commit_snapshot([sample()], None)
+    assert theirs.reload() and theirs.get("a")
+    assert not theirs.reload()
+    theirs.commit_snapshot([*theirs.list(), replace(sample(), id="b", name="台架")], "b")
+    assert ours.reload()
+    assert [t.id for t in ours.list()] == ["a", "b"] and ours.default_id == "b"
+    assert not ours.reload()
+
+
+@pytest.mark.parametrize("raw", ["broken", '{"version": 2, "templates": []}'])
+def test_reload_keeps_the_known_library_but_refuses_to_overwrite_unreadable_data(tmp_path, raw):
+    path = str(tmp_path / "shared.ini")
+    store = ViewTemplateStore(QSettings(path, QSettings.IniFormat))
+    store.commit_snapshot([sample()], None)
+    other = QSettings(path, QSettings.IniFormat)
+    other.setValue(store.SETTINGS_KEY, raw)
+    other.sync()
+    assert store.reload()
+    assert store.get("a") and store.read_only_reason
+    with pytest.raises(ValueError, match="只读"):
+        store.commit_snapshot([], None)
+    assert QSettings(path, QSettings.IniFormat).value(store.SETTINGS_KEY) == raw
+
+
+def test_merge_keeps_edits_from_both_windows():
+    a, b, c, d = (replace(sample(), id=k, name=k) for k in "abcd")
+    base = ([a, b, c], "a")
+    mine = ([replace(a, name="本窗口"), c], "a")
+    theirs = ([replace(a, name="另一窗口"), b, replace(c, name="改名"), d], "d")
+    rows, default = merge_snapshot(base, mine, theirs)
+    assert [t.name for t in rows] == ["本窗口", "改名", "d"] and default == "d"
+    # A template removed there stays removed unless it was edited here.
+    assert merge_snapshot(base, base, ([a], None)) == ([a], None)
+    assert merge_snapshot(base, mine, ([], None))[0] == [mine[0][0]]
+    with pytest.raises(ValueError, match="另一个窗口.*“d”"):
+        merge_snapshot(base, ([*base[0], replace(d, id="e")], "a"), theirs)

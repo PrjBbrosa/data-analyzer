@@ -236,6 +236,26 @@ def validate_snapshot(templates):
         raise ValueError("模板名称重复")
 
 
+def merge_snapshot(base, mine, theirs):
+    """Combine two edits of one library. Each argument is (templates, default_id).
+
+    Another TraceLab window may save while this one holds a draft. A template
+    edited here wins, everything else follows what was saved there.
+    """
+    old, edited, other = ({t.id: t for t in rows} for rows, _ in (base, mine, theirs))
+    rows = []
+    for key in dict.fromkeys((*edited, *other)):
+        source = other if edited.get(key) == old.get(key) else edited
+        if key in source:
+            rows.append(source[key])
+    names = set()
+    for template in rows:
+        if template.name.casefold() in names:
+            raise ValueError(f"另一个窗口已保存同名模板“{template.name}”，请改名后再保存")
+        names.add(template.name.casefold())
+    return rows, theirs[1] if mine[1] == base[1] else mine[1]
+
+
 class ViewTemplateStore:
     SETTINGS_KEY = "view_template/templates_v1"
     LEGACY_KEY = "channel_selection/configs_v1"
@@ -244,12 +264,6 @@ class ViewTemplateStore:
         self._settings = settings
         self._now = now or (lambda: datetime.now(timezone.utc).isoformat())
         self._id_factory = id_factory or (lambda: uuid4().hex)
-        self._templates = []
-        self._opaque = []
-        self._extra = {}
-        self.default_id = None
-        self.read_only_reason = ""
-        self.load_warning = ""
         self._load()
         self._reserved = {t.id for t in self._templates}
 
@@ -266,13 +280,40 @@ class ViewTemplateStore:
                 self._reserved.add(key)
                 return key
 
+    def _stored(self):
+        settings = self._settings
+        return settings.value(self.SETTINGS_KEY) if settings.contains(self.SETTINGS_KEY) else None
+
+    def reload(self):
+        """Take over what another TraceLab window saved. Return whether it changed.
+
+        Every write replaces the whole library, so writing from a stale copy
+        would silently drop templates saved elsewhere.
+        """
+        self._settings.sync()
+        if self._stored() == self._raw:
+            return False
+        known = self._templates, self._opaque, self._extra, self.default_id
+        self._load()
+        if self.read_only_reason:
+            self._templates, self._opaque, self._extra, self.default_id = known
+        self._reserved.update(t.id for t in self._templates)
+        return True
+
     def _load(self):
-        legacy = not self._settings.contains(self.SETTINGS_KEY)
+        self._templates = []
+        self._opaque = []
+        self._extra = {}
+        self.default_id = None
+        self.read_only_reason = ""
+        self.load_warning = ""
+        self._raw = self._stored()
+        legacy = self._raw is None
         try:
             if legacy:
                 entries = _sequence(json.loads(self._settings.value(self.LEGACY_KEY, "[]")))
             else:
-                raw = _object(json.loads(self._settings.value(self.SETTINGS_KEY)))
+                raw = _object(json.loads(self._raw))
                 if type(raw.get("version")) is not int or raw["version"] != 1:
                     raise ValueError("版本不受支持")
                 entries = _sequence(raw.pop("templates", None))
@@ -337,6 +378,7 @@ class ViewTemplateStore:
             "templates": [template_dict(t) for t in updated] + self._opaque,
         }, ensure_ascii=False, separators=(",", ":"))
         self._write(payload)
+        self._raw = payload
         self._templates = updated
         self.default_id = default_id
         self._reserved.update(t.id for t in updated)

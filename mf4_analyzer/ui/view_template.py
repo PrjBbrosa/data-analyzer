@@ -224,6 +224,55 @@ def project_template(template: ViewTemplate, fids, files) -> TemplateProjection:
     return TemplateProjection(template, tuple(matched), tuple(missing), x, axis_groups, ranges, labels)
 
 
+def _row_names(template):
+    return {name: row.name for row in template.channels for name in (row.name, *row.also)}
+
+
+def view_projection(template: ViewTemplate, state: ViewState, files) -> TemplateProjection:
+    """Project onto the files this View uses, not every file attached to it.
+
+    A file with no checked template channel is left out once the checked
+    curves already cover everything it could add. It stays in when it is the
+    only source of an unchecked channel.
+    """
+    projection = project_template(template, state.attached_file_ids, files)
+    rows = _row_names(template)
+    checked = set(state.checked)
+    covered = {rows[key[1]] for key in projection.matched if key in checked}
+    if not covered:
+        return projection
+    used = []
+    for members in physical_groups(state.attached_file_ids, files).values():
+        matched = [key for key in projection.matched if key[0] in members]
+        if checked.intersection(matched) or any(rows[name] not in covered for _, name in matched):
+            used.extend(members)
+    if len(used) == len(projection.source_labels):
+        return projection
+    # Checked extras may still come from a left-out file. Keep its label.
+    return replace(project_template(template, used, files), source_labels=projection.source_labels)
+
+
+def selected_projection(state: ViewState, projection: TemplateProjection) -> TemplateProjection:
+    """Drop unchecked copies of a channel that is already checked elsewhere.
+
+    Templates record names, not which files are checked. Comparing and
+    restoring share this, so restoring never changes more than was reported.
+    """
+    rows = _row_names(projection.template)
+    checked = set(state.checked)
+    covered = {rows[key[1]] for key in projection.matched if key in checked}
+    ignored = {key for key in projection.matched if key not in checked and rows[key[1]] in covered}
+    if not ignored:
+        return projection
+    encoded = {_encode_channel_key(key) for key in ignored}
+    return replace(
+        projection,
+        matched=tuple(key for key in projection.matched if key not in ignored),
+        groups={key: gid for key, gid in projection.groups.items() if key not in encoded},
+        ranges={key: value for key, value in projection.ranges.items() if key not in ignored},
+    )
+
+
 def alias_candidates(template, missing, files, fids):
     members = physical_groups(fids, files).get(missing.group, ())
     taken = {name for row in template.channels for name in (row.name, *row.also)}
@@ -488,19 +537,8 @@ def _clusters(groups, keys):
 
 def compare(state: ViewState, projection: TemplateProjection) -> TemplateStatus:
     actual_keys = set(state.checked)
+    projection = selected_projection(state, projection)
     wanted_keys = set(projection.matched)
-    # Templates record names, not which files are checked. Only an actual
-    # match can cover other copies of that name. Keep the full projection
-    # intact for applying the template and for per-file missing reports.
-    selected_names = {name for _, name in wanted_keys & actual_keys}
-    ignored = {key for key in wanted_keys - actual_keys if key[1] in selected_names}
-    if ignored:
-        wanted_keys -= ignored
-        projection = replace(
-            projection,
-            matched=tuple(key for key in projection.matched if key not in ignored),
-            ranges={key: value for key, value in projection.ranges.items() if key not in ignored},
-        )
     keys = wanted_keys | actual_keys
     sources = defaultdict(set)
     for fid, name in keys:
@@ -711,7 +749,7 @@ def _capture(state, files, template):
     keep = template.keep
     primary = {name: row.name for row in template.channels for name in (row.name, *row.also)}
     checked = _checked_values(state, files, primary, capture_y=keep.y)
-    projection = project_template(template, state.attached_file_ids, files)
+    projection = view_projection(template, state, files)
     matched = {primary[name] for _, name in projection.matched}
     missing = {row.name for row in template.channels if row.name not in matched and row.name not in checked}
     channels = []
@@ -743,8 +781,20 @@ def _capture(state, files, template):
     )
 
 
-def capture_template(state, files, keep, *, name, template_id) -> ViewTemplate:
-    return _capture(state, files, ViewTemplate(template_id, name.strip(), (), keep))
+def capture_template(state, files, keep, *, name, template_id, replacing=None) -> ViewTemplate:
+    """Record the View. Replacing a template keeps the names it has learned."""
+    draft = ViewTemplate(template_id, name.strip(), (), keep)
+    if replacing is not None:
+        rows = []
+        for row in replacing.channels:
+            used = [fid for fid, name in state.checked if name in (row.name, *row.also)]
+            # Two of its names checked in one file are two separate curves.
+            if used and len(set(used)) == len(used):
+                rows.append(replace(row, y=None))
+        x = replacing.x
+        same_x = keep.x and x and x.mode == CHANNEL_MODE and _axis(state).channel in (x.name, *x.also)
+        draft = replace(draft, channels=tuple(rows), x=x if same_x else None)
+    return _capture(state, files, draft)
 
 
 def update_from_view(template, state, files) -> ViewTemplate:

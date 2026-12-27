@@ -436,6 +436,8 @@ lesson by default.
 | [模板撤销要覆盖首次显示后的默认值](view-template-undo-after-initial-projection.md) | 按 View 的前后快照决定能否撤销，尤其是懒绘制和 Windows 延迟激活。 | See lesson |
 | [区分本机历史配置和外部模板的限制](local-migration-and-portable-template-limits.md) | 迁移本机配置、复用导入校验或新增可选设置。 | See lesson |
 | [在滚动区布局完成后检查控件边界](view-template-scroll-viewport-geometry.md) | Qt 滚动区域内有固定宽度下拉框，或需要按可见宽度切换布局。 | See lesson |
+| [曲线还在图上时缓存可能已清空](canvas-flags-cleared-while-curves-stay.md) | 从画布读取已画曲线，或新增依赖按通道缓存的功能。 | See lesson |
+| [整份写入 QSettings 前先重读](qsettings-whole-document-needs-reload.md) | 把列表或整份 JSON 存进一个 QSettings 键，启动时读入、之后整份写回。 | See lesson |
 | [列表重建后把键盘焦点还给原操作对象](view-template-rebuild-keyboard-focus.md) | 点击或按键会重建列表，且同一窗口内多个控件都处理 Delete。 | See lesson |
 
 ## Selection Rules

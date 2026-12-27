@@ -691,7 +691,7 @@ class ViewTemplateManagerDialog(QDialog):
         if config.x and config.x.also:
             self._alias_menu(self.x_alias, None, config.x.also)
             self.x_alias.show()
-        projection = model.project_template(config, self._state.attached_file_ids, self._files)
+        projection = model.view_projection(config, self._state, self._files)
         status = model.compare(self._state, projection)
         self._matched = {name for _, name in projection.matched}
         if not self._target_count:

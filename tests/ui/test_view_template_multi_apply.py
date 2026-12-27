@@ -335,3 +335,157 @@ def test_multi_footer_skips_zero_counts_and_emphasizes_missing_files(setup, qtbo
                    for label in labels)
     finally:
         qapp.setStyleSheet(previous)
+
+
+def test_edited_batch_view_can_be_built_again_on_request(setup, qtbot, qapp):
+    from mf4_analyzer.ui.widgets.view_template_multi import ViewTemplateMultiDialog
+
+    w, c, creation, template = setup
+    assert not creation.submit(creation.plan(template))
+    first = w.view_manager.get(2)
+    first.plot_mode = "overlay"
+    before = first.to_dict()
+    dialog = ViewTemplateMultiDialog(w, c.store.list, template.id, w.files, creation.plan, creation.submit)
+    qtbot.addWidget(dialog)
+    dialog.show()
+    qapp.processEvents()
+    assert not any(check.isChecked() for check in dialog._checks.values())
+    assert not dialog.create.isEnabled() and "勾选后可再建一个" in dialog.note.text()
+    key = list(dialog._checks)[-1]
+    dialog._checks[key].click()
+    dialog._checks[key].click()
+    assert not dialog.create.isEnabled()
+    dialog._checks[key].click()
+    assert dialog._checks[key].isChecked() and dialog.create.text() == "创建 1 个 View"
+    dialog.create.click()
+    assert dialog.result() == dialog.Accepted
+    views = w.view_manager.views
+    assert len(views) == 4 and views[-1].name == f"{first.name} (2)" and views[-1].plot_mode == "subplot"
+    assert first.to_dict() == before
+    assert c.undo()
+    assert len(views) == 3
+
+
+def test_extra_view_choice_does_not_leak_to_another_template_or_merging(setup, qtbot):
+    from mf4_analyzer.ui.widgets.view_template_multi import ViewTemplateMultiDialog
+
+    w, c, creation, template = setup
+    assert c.commit([template, replace(template, id="u", name="另一个")], None)
+    assert not creation.submit(creation.plan(c.store.get("t")))
+    dialog = ViewTemplateMultiDialog(w, c.store.list, "t", w.files, creation.plan, creation.submit)
+    qtbot.addWidget(dialog)
+    next(iter(dialog._checks.values())).click()
+    dialog.mode.setCurrentIndex(1)
+    assert all(check.isChecked() for check in dialog._checks.values())
+    dialog.mode.setCurrentIndex(0)
+    assert len(dialog._plan.targets) == 1
+    dialog.templates.setCurrentIndex(1)
+    assert len(dialog._plan.targets) == 2
+    dialog.templates.setCurrentIndex(0)
+    assert not dialog._plan.targets
+
+
+@pytest.fixture
+def linked(qtbot, qapp, monkeypatch, tmp_path):
+    """One checked file and a second file attached to the same View."""
+    from mf4_analyzer.ui.widgets.view_template_dialogs import ViewTemplateSaveDialog
+
+    w, errors = _main_window(qtbot, monkeypatch, lambda *args, **kwargs: _csv_result())
+
+    def load(name):
+        w._start_import_paths([_csv_file(tmp_path / name)])
+        qtbot.waitUntil(lambda: not w._imports.busy)
+        qapp.processEvents()
+        assert not errors
+
+    def accept(dialog):
+        dialog.name_edit.setText(f"模板 {len(w._view_templates.store.list())}")
+        return True
+
+    load("a.csv")
+    state = w.view_manager.get(0)
+    w.navigator.set_checked_channels([(state.attached_file_ids[0], "sig")])
+    w.navigator.channels_changed.emit()
+    qapp.processEvents()
+    w._capture_focused_view()
+    monkeypatch.setattr(ViewTemplateSaveDialog, "exec_", accept)
+    assert w._view_templates.save()
+    load("b.csv")
+    assert len(state.attached_file_ids) == 2
+    return w, w._view_templates, state, load
+
+
+def test_template_commands_work_after_another_file_is_opened(linked, qapp, monkeypatch):
+    from mf4_analyzer.ui.widgets.view_template_manager import ViewTemplateManagerDialog
+    from mf4_analyzer.ui.widgets.view_template_popups import ViewTemplateStatusPopup
+
+    w, c, state, _ = linked
+    assert not len(w.canvas_time._channel_is_monotonic)
+    first = c.store.list()[0]
+    expected = c.previews.get(first.id)
+    assert expected is not None and c.save()
+    assert c.previews.get(state.template_link["id"]) == expected
+    popups = []
+    monkeypatch.setattr(ViewTemplateStatusPopup, "popup", lambda popup, anchor: popups.append(popup))
+    c.show_status()
+    assert len(popups) == 1
+    popups[0].close()
+
+    created = []
+
+    def create(dialog):
+        dialog._create_from_checked()
+        created.append(dialog._previews[dialog.active_config_id])
+        return False
+
+    monkeypatch.setattr(ViewTemplateManagerDialog, "exec_", create)
+    c.manage()
+    assert created == [expected]
+    c.previews.remove(state.template_link["id"])
+    c.refresh()
+    assert c.previews.get(state.template_link["id"]) == expected
+
+
+def test_restore_keeps_other_attached_files_unchecked(linked, qapp):
+    w, c, state, _ = linked
+    c.refresh()
+    assert c.bar.status_button.text() == "✓ 一致"
+    checked = list(state.checked)
+    template = c._linked(state)
+    other = "overlay" if template.layout.plot_mode == "subplot" else "subplot"
+    assert c.commit([replace(template, layout=replace(template.layout, plot_mode=other))], None)
+    c.refresh()
+    assert c.bar.status_button.text() == "1 处不同"
+    assert c.restore()
+    qapp.processEvents()
+    assert state.checked == checked and state.plot_mode == other
+    c.refresh()
+    assert c.bar.status_button.text() == "✓ 一致"
+    # Picking a template from the menu still covers every attached file.
+    assert c.apply(template.id)
+    assert len(state.checked) == 2
+
+
+def test_replacement_adds_the_curve_even_if_another_file_shows_that_channel(qtbot, qapp, monkeypatch, tmp_path):
+    import pandas as pd
+
+    def broker(method, *args, **kwargs):
+        gain = "gain" if "a.csv" in str(args[0]) else "renamed"
+        columns = ["Time", "sig", gain]
+        return pd.DataFrame(dict(zip(columns, ([0., .1, .2], [1., 2., 3.], [3., 2., 1.])))), columns, {}
+
+    w, errors = _main_window(qtbot, monkeypatch, broker)
+    w._start_import_paths([_csv_file(tmp_path / name) for name in ("a.csv", "b.csv")])
+    qtbot.waitUntil(lambda: not w._imports.busy)
+    assert not errors
+    state, c = w.view_manager.get(0), w._view_templates
+    a, b = state.attached_file_ids
+    template = ViewTemplate("t", "增益", (TemplateChannel("sig"), TemplateChannel("gain")), CHANNELS_ONLY)
+    assert c.commit([template], None) and c.apply("t")
+    qapp.processEvents()
+    missing, = c._projection(template, state).missing
+    assert missing.group == b
+    assert c.replace_missing(missing, "renamed")
+    assert set(state.checked) == {(a, "sig"), (a, "gain"), (b, "sig"), (b, "renamed")}
+    c.refresh()
+    assert c.bar.status_button.text() == "✓ 一致"

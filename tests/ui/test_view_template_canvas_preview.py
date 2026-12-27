@@ -177,6 +177,25 @@ def test_native_preview_respects_display_breaks_and_source_closure(canvas):
     assert capture_preview(canvas, state, _template("T"), {"a": fd})[0] is None
 
 
+@pytest.mark.parametrize("loop", [False, True])
+def test_preview_survives_cleared_order_flags(canvas, loop):
+    """Opening or closing a file drops these flags while the curves stay drawn."""
+    files, state = {"a": Source()}, ViewState("A", "red", ["a"], [("a", "T")])
+    # Long enough that treating a time curve as a loop would lose the spike.
+    x = np.arange(200_001, dtype=float)
+    values = np.zeros_like(x)
+    values[70_001] = 1.
+    if loop:
+        angles = np.linspace(0, 2 * np.pi, 600)
+        x, values = np.cos(angles), np.sin(angles)
+    canvas.plot_channels([_row("T", values, x=x)], x_axis_context=CursorXAxisContext())
+    expected = capture_preview(canvas, state, _template("T"), files)
+    canvas.invalidate_monotonicity_cache()
+    assert capture_preview(canvas, state, _template("T"), files) == expected
+    assert np.ptp(_points(expected[0])["T"][:, 1]) == 254
+    assert not len(canvas._channel_is_monotonic)
+
+
 def test_first_twelve_drawable_names_in_template_order(canvas):
     names = [f"T{i}" for i in range(14)]
     files = {"a": Source(), "b": Source()}

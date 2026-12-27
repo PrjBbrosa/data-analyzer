@@ -300,8 +300,8 @@ def test_upgrading_legacy_template_through_manager_survives_reopen(host, tmp_pat
     before = state.to_dict()
 
     def edit(dialog):
-        subtitle = dialog.load_warning
-        assert c.store.load_warning and c.store.load_warning in subtitle.text()
+        # The visible text is elided to the width the dialog happens to have.
+        assert c.store.load_warning and dialog.load_warning.full_text() == c.store.load_warning
         for key in ("x", "filter", "layout", "y"):
             dialog.checks[key].click()
             assert dialog.checks[key].isChecked()
@@ -447,3 +447,142 @@ def test_preview_write_failure_does_not_fail_save(host, monkeypatch, caplog):
     assert c.store.get(state.template_link["id"]).name == "new"
     assert messages == ["success"]
     assert "preview write failed" in caplog.text
+
+
+@pytest.fixture
+def other_window(host, tmp_path):
+    """A second TraceLab process sharing the template library of the host window."""
+    from PyQt5.QtCore import QSettings
+    from mf4_analyzer.ui.view_template_store import ViewTemplateStore
+
+    w, c, _ = host
+    path = str(tmp_path / "shared.ini")
+    rows = c.store.list()
+    c.store = ViewTemplateStore(QSettings(path, QSettings.IniFormat))
+    assert c.commit(rows, None)
+    return ViewTemplateStore(QSettings(path, QSettings.IniFormat))
+
+
+def _elsewhere(store, *rows):
+    store.reload()
+    ids = {row.id for row in rows}
+    store.commit_snapshot([*(t for t in store.list() if t.id not in ids), *rows], store.default_id)
+
+
+def test_commands_keep_templates_saved_by_another_window(host, other_window, qapp):
+    w, c, state = host
+    assert c.apply("a")
+    _elsewhere(other_window, ViewTemplate("b", "台架", (TemplateChannel("speed"),), CHANNELS_ONLY))
+    w.navigator.set_checked_channels([(_fid(w), "speed"), (_fid(w), "torque")])
+    w.navigator.channels_changed.emit()
+    qapp.processEvents()
+    assert c.update()
+    assert len(c.store.get("a").channels) == 2
+    other_window.reload()
+    assert {t.name for t in other_window.list()} == {"动力", "台架"}
+    # An undo must not roll back what the other window saves afterwards.
+    _elsewhere(other_window, ViewTemplate("d", "又一个", (TemplateChannel("speed"),), CHANNELS_ONLY))
+    assert not c.undo()
+    assert {t.id for t in c.store.list()} == {"a", "b", "d"}
+
+
+def test_manager_save_merges_with_another_window(host, other_window, monkeypatch):
+    from mf4_analyzer.ui.widgets.view_template_manager import ViewTemplateManagerDialog
+
+    w, c, _ = host
+
+    def edit(dialog):
+        dialog.name_edit.setText("本窗口")
+        _elsewhere(other_window, ViewTemplate("b", "本窗口", (TemplateChannel("speed"),), CHANNELS_ONLY))
+        dialog.btn_save.click()
+        assert not dialog.result() and dialog.is_dirty()  # the draft survives a name clash
+        dialog.name_edit.setText("改名后")
+        dialog.btn_save.click()
+        return dialog.result()
+
+    monkeypatch.setattr(ViewTemplateManagerDialog, "exec_", edit)
+    c.manage()
+    other_window.reload()
+    assert {t.id: t.name for t in other_window.list()} == {"a": "改名后", "b": "本窗口"}
+
+
+def test_replacing_a_template_keeps_learned_names_and_can_be_undone(host, monkeypatch):
+    from mf4_analyzer.ui.widgets.view_template_dialogs import ViewTemplateSaveDialog
+
+    w, c, state = host
+    fid = _fid(w)
+    old = ViewTemplate("b", "台架", (
+        TemplateChannel("SteerTrq", "Nm", ("torque", "Trq")), TemplateChannel("gone", also=("speed",)),
+    ), CHANNELS_ONLY)
+    assert c.commit([c.store.get("a"), old], "b")
+    link = {"id": "a", "name": "动力"}
+    state.template_link = dict(link)
+    shape = c.previews.get("b")
+
+    def accept(dialog):
+        dialog.name_edit.setText("台架")
+        return True
+
+    monkeypatch.setattr(ViewTemplateSaveDialog, "exec_", accept)
+    assert c.save()
+    saved = c.store.get("b")
+    assert [(row.name, row.also) for row in saved.channels] == [("SteerTrq", ("torque", "Trq"))]
+    assert saved.keep == KeepFlags() and c.store.default_id == "b"
+    assert state.template_link["id"] == "b" and state.checked == [(fid, "torque")]
+    assert [curve.name for curve in c.previews.get("b").curves] == ["SteerTrq"]
+    c.refresh()
+    assert c.bar.status_button.text() == "✓ 一致"
+    assert c.undo()
+    assert replace(c.store.get("b"), updated_at="") == replace(old, created_at=saved.created_at)
+    assert state.template_link == link and c.previews.get("b") == shape
+
+
+def test_undo_waits_for_the_time_page_and_the_edited_view(host, qapp, monkeypatch):
+    w, c, state = host
+    before = state.to_dict()
+    shown = []
+    monkeypatch.setattr(w, "toast", lambda text, level="info", actions=(), **k: shown.append((text, actions)))
+    assert c.apply("a")
+    w.chart_stack.set_mode("fft")
+    assert not c.undo()
+    assert shown[-1][0] == "请先切回时域，再撤销" and shown[-1][1]
+    w.chart_stack.set_mode("time")
+    w._on_view_new()
+    qapp.processEvents()
+    assert not c.undo()
+    assert shown[-1][0] == f"请先切回“{state.name}”，再撤销"
+    w._switch_view(0)
+    qapp.processEvents()
+    shown[-1][1][0][1]()  # the repeated toast still offers a working 撤销
+    assert {k: v for k, v in state.to_dict().items() if k not in ("xlim", "ylims")} == {
+        k: v for k, v in before.items() if k not in ("xlim", "ylims")}
+
+
+def test_update_with_only_missing_channels_changes_nothing(host, monkeypatch):
+    w, c, state = host
+    t = ViewTemplate("b", "缺失", (TemplateChannel("speed"), TemplateChannel("T")), CHANNELS_ONLY)
+    assert c.commit([t], None) and c.apply("b")
+    stored, shape = c.store.get("b"), c.previews.get("b")
+    shown = []
+    monkeypatch.setattr(w, "toast", lambda text, *a, **k: shown.append(text))
+    c.update()
+    assert shown == ["“缺失”没有可更新的内容"]
+    assert c.store.get("b") == stored and c.previews.get("b") == shape
+
+
+def test_replacing_from_the_popup_goes_on_with_the_next_missing_channel(host, monkeypatch):
+    from mf4_analyzer.ui.widgets.view_template_popups import ViewTemplateStatusPopup
+
+    w, c, state = host
+    popups = []
+    monkeypatch.setattr(ViewTemplateStatusPopup, "popup", lambda popup, anchor: popups.append(popup))
+    t = ViewTemplate("b", "改名", (TemplateChannel("T"), TemplateChannel("S")), CHANNELS_ONLY)
+    assert c.commit([t], None)
+    state.template_link = {"id": "b", "name": "改名"}
+    c.show_status()
+    popups[0].replacements[0].chosen.emit("torque")
+    assert len(popups) == 2 and len(popups[1].replacements) == 1
+    popups[1].replacements[0].chosen.emit("speed")
+    assert len(popups) == 2
+    assert {row.name: row.also for row in c.store.get("b").channels} == {"T": ("torque",), "S": ("speed",)}
+    assert {name for _, name in state.checked} == {"torque", "speed"}

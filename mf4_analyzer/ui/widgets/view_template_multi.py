@@ -27,6 +27,7 @@ class ViewTemplateMultiDialog(QDialog):
         self._planner = planner
         self._submitter = submitter
         self._plan = None
+        self._again = frozenset()
         self._checks = {}
         root = QVBoxLayout(self)
         root.setContentsMargins(20, 16, 20, 16)
@@ -86,6 +87,9 @@ class ViewTemplateMultiDialog(QDialog):
         self._pick()
 
     def _pick(self):
+        previous = self._plan and self._plan.template.id
+        if previous != self.templates.currentData():
+            self._again = frozenset()
         self._original = self._draft = next(
             (t for t in self._templates() if t.id == self.templates.currentData()), None,
         )
@@ -97,10 +101,11 @@ class ViewTemplateMultiDialog(QDialog):
 
     def _replan(self):
         selected = self._plan.selected if self._plan else None
-        self._plan = self._planner(
-            self._draft, selected, overlay=self.mode.currentIndex() == 1,
-        ) if self._draft else None
+        self._plan = self._ask(self._draft, selected) if self._draft else None
         self._render()
+
+    def _ask(self, draft, selected):
+        return self._planner(draft, selected, overlay=self.mode.currentIndex() == 1, again=self._again)
 
     def _render(self):
         plan = self._plan
@@ -124,7 +129,7 @@ class ViewTemplateMultiDialog(QDialog):
             check = QCheckBox(body)
             self._checks[row.key] = check
             check.setAccessibleName(row.name)
-            check.setChecked(row.key in plan.selected)
+            check.setChecked(row.key in plan.selected and (row.again or not row.existing))
             check.toggled.connect(partial(self._toggle, row.key))
             line.addWidget(check)
             source = self._files[row.fids[0]]
@@ -132,7 +137,7 @@ class ViewTemplateMultiDialog(QDialog):
             line.addWidget(name, 3)
             status = "通道齐全" if not row.missing else f"缺 {len(row.missing)} 个"
             if row.existing:
-                status = "已有这个 View"
+                status = "已有，另建一个" if row.again else "已有这个 View"
             elif not row.matched:
                 status = "没有匹配，跳过"
             label = QLabel(status, body)
@@ -142,7 +147,7 @@ class ViewTemplateMultiDialog(QDialog):
                 label.setObjectName("viewTemplateHtmlFileStatus")
             line.addWidget(label)
             layout.addLayout(line)
-            if not check.isChecked() or row.existing:
+            if not check.isChecked():
                 continue
             for missing in sorted(row.missing, key=lambda item: not item.is_x):
                 indent = QHBoxLayout()
@@ -162,7 +167,7 @@ class ViewTemplateMultiDialog(QDialog):
         if not plan or not plan.rows:
             self.note.setText("请先打开文件并保存 View 模板")
         else:
-            skipped = sum(row.key in plan.selected and bool(row.skip) for row in plan.rows)
+            skipped = sum(row.key in plan.selected and not row.matched for row in plan.rows)
             parts = [plan.error] if plan.error else []
             if plan.capacity:
                 parts.append(f"还能创建 {plan.capacity} 个 View")
@@ -177,11 +182,15 @@ class ViewTemplateMultiDialog(QDialog):
 
     def _toggle(self, key, checked):
         selected = set(self._plan.selected)
-        if checked:
+        if any(row.key == key and row.existing for row in self._plan.rows):
+            # Unticking only cancels the extra View. Merging still includes the file.
+            self._again = self._again | {key} if checked else self._again - {key}
+            selected.add(key)
+        elif checked:
             selected.add(key)
         else:
             selected.discard(key)
-        self._plan = self._planner(self._draft, selected, overlay=self.mode.currentIndex() == 1)
+        self._plan = self._ask(self._draft, selected)
         self._render()
 
     def _replace(self, missing, name):
@@ -191,8 +200,7 @@ class ViewTemplateMultiDialog(QDialog):
             self.note.setText(str(exc))
             return
         if missing.is_x:
-            preview = self._planner(draft, self._plan.selected + (missing.group,),
-                                    overlay=self.mode.currentIndex() == 1)
+            preview = self._ask(draft, self._plan.selected + (missing.group,))
             if not any(p.x and p.x.channel == name for _, p in preview.targets):
                 self.note.setText("此名称无法改善横坐标覆盖，请另选通道")
                 return

@@ -438,3 +438,20 @@ def test_save_three_line_legend_fits_without_scrolling(scene, qapp, qtbot):
     assert legend.height() >= legend.heightForWidth(legend.width())
     assert scroll.viewport().rect().contains(legend.mapTo(scroll.viewport(), legend.rect().bottomRight()))
     assert scroll.verticalScrollBar().maximum() == 0
+
+
+def test_menu_badge_of_the_current_template_agrees_with_the_status(qtbot, scene):
+    bar, files, state, templates = scene
+    files["g"] = SimpleNamespace(
+        filename="other.mf4", get_prefixed_channel=str, channel_units={},
+        get_signal_channels=lambda: ["Torque"],
+    )
+    channels = (TemplateChannel("Torque"), TemplateChannel("A"))
+    current, other = (replace(row, channels=channels) for row in templates[:2])
+    state = replace(state, attached_file_ids=["f", "g"], checked=[("f", "Torque"), ("f", "A")],
+                    template_link={"id": current.id, "name": current.name})
+    menu = ViewTemplateMenu([current, other], None, state, files, bar)
+    qtbot.addWidget(menu)
+    texts = [menu.rows.model().item(row).text() for row in range(2)]
+    # The second row tells what applying it to every attached file would miss.
+    assert "缺" not in texts[0] and "缺 1 个" in texts[1]

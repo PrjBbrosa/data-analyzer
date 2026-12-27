@@ -23,10 +23,11 @@ class _Row:
     missing: tuple
     existing: bool
     matched: bool
+    again: bool = False
 
     @property
     def skip(self):
-        if self.existing:
+        if self.existing and not self.again:
             return "已有这个 View"
         return "" if self.matched else "无匹配，跳过"
 
@@ -46,10 +47,16 @@ class _Plan:
     @property
     def error(self):
         if not self.targets:
-            return "请选择有匹配通道且尚未创建 View 的文件"
+            if any(row.existing for row in self.rows):
+                return "没有要创建的 View，已有 View 的文件勾选后可再建一个"
+            return "请选择有匹配通道的文件"
         if len(self.targets) > self.capacity:
             return f"需创建 {len(self.targets)} 个 View，当前还能创建 {self.capacity} 个"
         return ""
+
+    @property
+    def again(self):
+        return frozenset(row.key for row in self.rows if row.again)
 
 
 class ViewTemplateCreation:
@@ -126,12 +133,17 @@ class ViewTemplateCreation:
         return True
 
     def _state(self, fids, projection, index, *, overlay=False):
-        filename = self._window.files[fids[0]].filename
+        base = name = f"{self._window.files[fids[0]].filename} · {projection.template.name}"
+        taken = {view.name for view in self._window.view_manager.views}
+        count = 1
+        while name in taken:
+            count += 1
+            name = f"{base} ({count})"
         # A first visit materializes the default X and ticks in controls.
         # Materialize them here too, so visiting a lazy tab isn't an edit.
         xt, yt = DEFAULT_CHART_TICK_DENSITY
         state = ViewState(
-            name=f"{filename} · {projection.template.name}",
+            name=name,
             tab_color=default_view_tab_color(index), attached_file_ids=list(fids),
             axis_opts={
                 "tick_density": {"x": xt, "y": yt},
@@ -143,8 +155,12 @@ class ViewTemplateCreation:
             state.plot_mode = "overlay"
         return state
 
-    def plan(self, template, selected=None, *, overlay=False):
-        """A preview for every physical file, based on the dialog's private draft."""
+    def plan(self, template, selected=None, *, overlay=False, again=()):
+        """A preview for every physical file, based on the dialog's private draft.
+
+        A file that already has a View of this template is skipped unless it
+        is listed in ``again``. That View may have been edited since.
+        """
         window = self._window
         manager = window.view_manager
         files = window.files
@@ -159,7 +175,7 @@ class ViewTemplateCreation:
                 for view in manager.views
             )
             row = _Row(key, fids, files[fids[0]].filename, projection.missing,
-                       existing, bool(projection.matched))
+                       existing, bool(projection.matched), existing and key in again)
             rows.append(row)
             if key in selected and not row.skip:
                 targets.append((fids, projection))
@@ -205,10 +221,12 @@ class ViewTemplateCreation:
             return plan.error
 
         def valid():
+            coordinator.reload()
             return (not window._time_render_busy() and self._focus() is not None
                     and not window._project_dirty.close_teardown_started
                     and plan.original is not None
-                    and self.plan(plan.template, plan.selected, overlay=plan.overlay) == plan)
+                    and self.plan(plan.template, plan.selected, overlay=plan.overlay,
+                                  again=plan.again) == plan)
 
         stale = "文件、模板或 View 已变更，请核对刷新后的预览"
         if not valid():
@@ -275,8 +293,9 @@ class ViewTemplateCreation:
         window = self._window
         manager = window.view_manager
         coordinator = self._coordinator
-        if self._focus() is None or window._time_render_busy():
-            return coordinator._reject("当前无法撤销创建")
+        hint = coordinator.undo_hint()
+        if hint:
+            return hint
         unchanged = []
         for state, sources, stored, live in stamps:
             idx = manager._index_of_state(state)
@@ -324,6 +343,7 @@ class ViewTemplateCreation:
         """Handle one registered physical file without prompting or switching twice."""
         window = self._window
         manager = window.view_manager
+        self._coordinator.reload()
         store = self._coordinator.store
         template = store.get(store.default_id)
         if not template or not fids or not window._imports.is_valid(request):

@@ -4,6 +4,7 @@ from __future__ import annotations
 import numpy as np
 from PyQt5.QtGui import QColor
 
+from ...signal.envelope import _is_monotonic_array
 from ..data_color import FilePaletteColor, stored_curve_color
 from ..time_xaxis import CHANNEL_MODE, TIME_MODE, CustomXAxisSpec
 from ..view_template import preview_keys
@@ -53,6 +54,13 @@ def _visible(canvas, state, template, files):
 def _arrays(canvas, key):
     query = canvas._native_queries.get(key)
     return _display_arrays(query) if query is not None else canvas.channel_data[key][:2]
+
+
+def _is_monotonic(canvas, key):
+    # Opening or closing any file clears these flags while the drawn curves
+    # stay on screen, so a missing flag means "not known", not "no curve".
+    known = canvas._channel_is_monotonic.get(key)
+    return _is_monotonic_array(canvas.channel_data[key][0]) if known is None else known
 
 
 def _bounds(x, y):
@@ -115,7 +123,7 @@ def _capture(canvas, state, template, files, *, minimum, both):
     normal, ranged = [], []
     for key, (name, x, y) in arrays.items():
         axis = visible[key][0]
-        monotonic = canvas._channel_is_monotonic[key]
+        monotonic = _is_monotonic(canvas, key)
         auto = y_ranges[axis]
         limits = axis.get_ylim() if name in recorded else auto
         color = _color_record(colors[name])

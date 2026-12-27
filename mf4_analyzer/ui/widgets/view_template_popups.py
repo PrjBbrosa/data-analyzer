@@ -204,7 +204,12 @@ class ViewTemplateMenu(_Popup):
         current = (state.template_link or {}).get("id")
         has_files = any(fid in files for fid in state.attached_file_ids)
         for template in templates:
-            projection = model.project_template(template, state.attached_file_ids, files) if has_files else None
+            projection = None
+            if has_files and template.id == current:
+                # Same scope as the status beside this menu.
+                projection = model.view_projection(template, state, files)
+            elif has_files:
+                projection = model.project_template(template, state.attached_file_ids, files)
             enabled = bool(projection and projection.matched)
             badge = "自动" if template.id == default_id else ""
             summary = model.settings_summary(template)
@@ -467,7 +472,7 @@ class ViewTemplateStatusPopup(_Popup):
         layout.addWidget(legend)
         self.replacements = []
         if any(row.is_x for row in status.missing):
-            has_x = model.project_template(template, state.attached_file_ids, files).x
+            has_x = model.view_projection(template, state, files).x
             note = ("" if has_x else "横坐标没有换。") + "替代横坐标会影响整个 View"
             layout.addWidget(QLabel(note, content))
         groups = model.physical_groups(state.attached_file_ids, files)
@@ -486,7 +491,9 @@ class ViewTemplateStatusPopup(_Popup):
         save.setEnabled(bool(state.checked))
         actions.addWidget(save)
         actions.addStretch()
-        actions.addWidget(self._button("更新模板", self.update_requested))
+        self.update_template = self._button("更新模板", self.update_requested)
+        self.update_template.setEnabled(bool(status.differences))
+        actions.addWidget(self.update_template)
         self.restore = self._button("恢复成模板", self.restore_requested)
         set_control_role(self.restore, "primary", size="base")
         self.restore.setEnabled(bool(status.differences))

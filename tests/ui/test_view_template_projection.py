@@ -15,7 +15,7 @@ from mf4_analyzer.ui.view_template import (
     CHANNELS_ONLY, KeepFlags, MissingChannel, TemplateChannel, TemplateLayout,
     TemplateStatus, TemplateXAxis, ViewTemplate, add_alias, alias_candidates,
     apply_projection, apply_replacement, can_capture_x, capture_template, compare, physical_groups,
-    project_template, summary, update_from_view, x_source_changed,
+    project_template, selected_projection, summary, update_from_view, view_projection, x_source_changed,
 )
 
 
@@ -288,6 +288,71 @@ def test_partial_same_name_checks_preserve_missing_and_unchecked_channels():
     channels, layout = compare(state, projection).differences
     assert channels.removed == ("Angle",) and not channels.added
     assert layout.summary == "Angle 未加入共轴组"
+
+
+def _scoped(files, checked):
+    state = ViewState("A", "", list(files), list(checked))
+    projection = view_projection(sample(), state, files)
+    state = apply_projection(state, selected_projection(state, projection))
+    state.checked = list(checked)
+    return state, view_projection(sample(), state, files)
+
+
+def test_unused_attached_file_does_not_affect_status():
+    files = {"a": Source("Torque", "Angle", "Speed"), "partial": Source("Torque"),
+             "renamed": Source("Trq", "Angle", "RPM")}
+    checked = [("a", "Torque"), ("a", "Angle")]
+    state, projection = _scoped(files, checked)
+    assert compare(state, projection) == TemplateStatus()
+    assert projection.x.channel == "Speed"
+    # Once the file contributes a curve, its own missing channels count.
+    state.checked.append(("partial", "Torque"))
+    status = compare(state, view_projection(sample(), state, files))
+    assert {(m.group, m.name) for m in status.missing} == {("partial", "Angle"), ("partial", "Speed")}
+
+
+def test_alias_copy_in_a_used_file_is_not_a_difference():
+    files = {"a": Source("Torque", "Angle", "Speed"), "b": Source("Trq", "Angle", "Speed")}
+    state, projection = _scoped(files, [("a", "Torque"), ("b", "Angle")])
+    assert compare(state, projection) == TemplateStatus()
+
+
+def test_only_source_of_an_unchecked_channel_stays_relevant():
+    """Complementary recordings: unchecking a curve is an edit, not a missing channel."""
+    files = {"a": Source("Torque", "Speed"), "b": Source("Angle", "Speed")}
+    state, projection = _scoped(files, [("a", "Torque")])
+    status = compare(state, projection)
+    assert [d.removed for d in status.differences if d.field == "channels"] == [("Angle",)]
+    restored = apply_projection(state, selected_projection(state, projection))
+    assert restored.checked == [("a", "Torque"), ("b", "Angle")]
+
+
+def test_nothing_checked_keeps_every_matching_file():
+    files = {fid: Source("Torque", "Angle", "Speed") for fid in ("a", "b")}
+    state = ViewState("A", "", list(files), [])
+    projection = view_projection(sample(), state, files)
+    assert projection == project_template(sample(), list(files), files)
+    assert selected_projection(state, projection) == projection
+
+
+def test_restore_only_undoes_reported_differences_randomized():
+    rng = random.Random(1226)
+    names = ("Torque", "Trq", "Angle", "Speed", "RPM", "Extra")
+    for _ in range(300):
+        files = {fid: Source(*(n for n in names if rng.random() < .6)) for fid in "abc"}
+        pairs = [(fid, n) for fid, fd in files.items() for n in fd.names]
+        state = ViewState("A", "", list(files), [p for p in pairs if rng.random() < .4])
+        projection = view_projection(sample(), state, files)
+        if not projection.matched:
+            continue
+        status = compare(state, projection)
+        restored = apply_projection(state, selected_projection(state, projection))
+        if not any(d.field == "channels" for d in status.differences):
+            assert set(restored.checked) == set(state.checked)
+        assert not compare(restored, view_projection(sample(), restored, files)).differences
+        for m in status.missing:
+            # X has one shared name, so a file may hold another accepted one.
+            assert m.is_x or m.name not in files[m.group].names
 
 
 def test_user_facing_diff_disambiguates_files_without_exposing_fids():

@@ -14,12 +14,12 @@ from .._color_utils import DEFAULT_CHANNEL_COLOR
 from ..plot_risk import PlotRiskLevel
 from ..view_template import (
     add_alias, apply_projection, apply_replacement, capture_template, compare, physical_groups,
-    project_template, update_from_view, x_source_changed,
+    project_template, selected_projection, update_from_view, view_projection, x_source_changed,
 )
 from ..pg_canvas.template_preview import capture_preview, capture_save_previews
 from ..view_template_preview import MAX_CURVES, usable_curves
 from ..view_template_preview_store import ViewTemplatePreviewStore
-from ..view_template_store import ViewTemplateStore
+from ..view_template_store import ViewTemplateStore, merge_snapshot
 from .plot_prompt import filter_state
 from .view_template_creation import ViewTemplateCreation
 
@@ -79,7 +79,7 @@ class ViewTemplateCoordinator(QObject):
             self.schedule_refresh()
 
     def _projection(self, template, state):
-        return project_template(template, state.attached_file_ids, self.window.files)
+        return view_projection(template, state, self.window.files)
 
     def refresh(self):
         w = self.window
@@ -159,6 +159,7 @@ class ViewTemplateCoordinator(QObject):
         w = self.window
         if w.chart_stack.current_mode() != "time" or w._project_dirty.close_teardown_started:
             return None
+        self.reload()
         focus = w._editable_time_focus()
         if not focus:
             self._reject("正在绘图，请稍后再试")
@@ -190,7 +191,12 @@ class ViewTemplateCoordinator(QObject):
 
         return valid
 
+    def reload(self):
+        if self.store.reload():
+            self.schedule_refresh()
+
     def _library(self):
+        self.reload()
         return self.store.list(), self.store.default_id
 
     def commit(self, templates, default_id):
@@ -209,16 +215,48 @@ class ViewTemplateCoordinator(QObject):
             rows = [*rows, template]
         return self.commit(rows, default)
 
-    def offer_undo(self, message, callback):
+    def offer_undo(self, message, callback, *, level="success"):
+        """The callback returns False to give up, or a hint if it can still run later."""
         self._undo = callback
-        self.window.toast(message, "success", actions=(("撤销", partial(self.undo, callback)),))
+        self.window.toast(message, level, actions=(("撤销", partial(self.undo, callback)),))
+
+    def undo_hint(self, owner=None):
+        """What the user has to do before a View can be undone, or empty text."""
+        w = self.window
+        if w.chart_stack.current_mode() != "time":
+            return "请先切回时域，再撤销"
+        focus = w._editable_time_focus()
+        if not focus:
+            return "正在绘图，请稍后再撤销"
+        if owner is not None and focus[1] is not owner and w.view_manager._index_of_state(owner) >= 0:
+            return f"请先切回“{owner.name}”，再撤销"
+        return ""
+
+    def _offer_library_undo(self, message, library, template_id, shape, after=None):
+        committed = self._library()
+
+        def revert():
+            if self._library() != committed:
+                return self._reject("模板库已变化，无法撤销")
+            if not self.commit(*library):
+                return False
+            self._write_preview(template_id, shape)
+            if after is not None:
+                after()
+            return True
+
+        self.offer_undo(message, revert)
 
     def undo(self, expected=None):
         callback = self._undo
         if callback is None or (expected is not None and callback is not expected):
             return self._reject("此操作已过期，无法撤销")
         self._undo = None
-        return callback() is not False
+        outcome = callback()
+        if isinstance(outcome, str):
+            self.offer_undo(outcome, callback, level="warning")
+            return False
+        return outcome is not False
 
     def confirm_risk(self, state, *, automatic=False):
         rows = [(fid, name, state.colors.get((fid, name), DEFAULT_CHANNEL_COLOR))
@@ -270,6 +308,9 @@ class ViewTemplateCoordinator(QObject):
         unchanged = self._guard(owner, camera=False)
 
         def revert():
+            hint = self.undo_hint(owner)
+            if hint:
+                return hint
             if not unchanged():
                 return self._reject("View、文件或模板已变化，无法撤销")
             if update and not self.commit(*library):
@@ -281,7 +322,7 @@ class ViewTemplateCoordinator(QObject):
         self.offer_undo(message, revert)
         return True
 
-    def apply(self, template_id):
+    def apply(self, template_id, *, restoring=False):
         owner = self._target()
         template = self.store.get(template_id)
         if not owner or not template:
@@ -289,7 +330,11 @@ class ViewTemplateCoordinator(QObject):
         if owner.curve_bindings:
             return self.creation.apply_new(template)
         before = self.window._snapshot_focused_view_readonly()
-        projection = self._projection(template, before)
+        if restoring:
+            # Only undo what the status listed. Other attached files stay unchecked.
+            projection = selected_projection(before, self._projection(template, before))
+        else:
+            projection = project_template(template, before.attached_file_ids, self.window.files)
         if not projection.matched:
             return self._reject(f"“{template.name}”在当前 View 中没有匹配的通道")
         target = apply_projection(before, projection)
@@ -298,7 +343,7 @@ class ViewTemplateCoordinator(QObject):
     def restore(self):
         owner = self._target()
         template = owner and self._linked(owner)
-        return bool(template and self.apply(template.id))
+        return bool(template and self.apply(template.id, restoring=True))
 
     def replace_missing(self, missing, name):
         owner = self._target()
@@ -328,6 +373,16 @@ class ViewTemplateCoordinator(QObject):
             target = apply_replacement(before, projection, keys)
         return self._apply(owner, before, target, f"已选择替代通道“{name}”", update=updated)
 
+    def _replace_from_popup(self, missing, name):
+        """Renamed channels come in batches, so go on with the next one."""
+        if not self.replace_missing(missing, name):
+            return False
+        owner = self._target()
+        template = owner and self._linked(owner)
+        if template and self._projection(template, self.window._snapshot_focused_view_readonly()).missing:
+            self.show_status()
+        return True
+
     def update(self):
         owner = self._target()
         template = owner and self._linked(owner)
@@ -339,22 +394,15 @@ class ViewTemplateCoordinator(QObject):
             updated = update_from_view(template, state, self.window.files)
         except ValueError as exc:
             return self._reject(str(exc))
+        if updated == template:
+            self.window.toast(f"“{template.name}”没有可更新的内容", "info")
+            return True
         previous = self.previews.get(template.id)
         preview, _ = self._capture(owner, state, updated)
         if not self._put(updated):
             return False
         self._write_preview(template.id, preview)
-        committed = self._library()
-
-        def revert():
-            if self._library() != committed:
-                return self._reject("模板库已变化，无法撤销")
-            if not self.commit(*library):
-                return False
-            self._write_preview(template.id, previous)
-            return True
-
-        self.offer_undo(f"已更新“{template.name}”", revert)
+        self._offer_library_undo(f"已更新“{template.name}”", library, template.id, previous)
         return True
 
     def _when_current(self, valid, command, *args):
@@ -408,7 +456,7 @@ class ViewTemplateCoordinator(QObject):
         popup.restore_requested.connect(partial(guarded, self.restore))
         popup.save_requested.connect(partial(guarded, self.save))
         popup.update_requested.connect(partial(guarded, self.update))
-        popup.replace_requested.connect(partial(guarded, self.replace_missing))
+        popup.replace_requested.connect(partial(guarded, self._replace_from_popup))
         popup.popup(self.bar.status_button)
 
     def save(self):
@@ -433,24 +481,39 @@ class ViewTemplateCoordinator(QObject):
             dialog.deleteLater()
         if not valid():
             return self._reject("View 或模板已变化，请重新保存")
-        old = next((t for t in self.store.list() if t.name.casefold() == name.casefold()), None)
+        library = self._library()
+        old = next((t for t in library[0] if t.name.casefold() == name.casefold()), None)
         try:
             saved = capture_template(
                 state, w.files, keep, name=name,
-                template_id=old.id if old else self.store.new_draft_id(),
+                template_id=old.id if old else self.store.new_draft_id(), replacing=old,
             )
         except ValueError as exc:
             return self._reject(str(exc))
+        shape = None
         if old:
             saved = replace(saved, created_at=old.created_at, extra=old.extra)
+            shape = self.previews.get(old.id)
+            if keep.x:
+                # Curves of learned names are stored under the primary name.
+                previews = self._capture(owner, state, saved, save=True)
         if not self._put(saved):
             return False
         self._write_preview(saved.id, previews[int(keep.y)] if keep.x else None)
-        link = {"id": saved.id, "name": saved.name}
-        if owner.template_link != link:
+        before, link = owner.template_link, {"id": saved.id, "name": saved.name}
+        if before != link:
             owner.template_link = link
             w._note_user_project_mutation()
-        w.toast(f"已保存 View 模板“{saved.name}”", "success")
+        if not old:
+            w.toast(f"已保存 View 模板“{saved.name}”", "success")
+            return True
+
+        def relink():
+            if owner.template_link == link:
+                owner.template_link = before
+                w._reconcile_project_dirty_with_canonical_session()
+
+        self._offer_library_undo(f"已替换 View 模板“{saved.name}”", library, saved.id, shape, relink)
         return True
 
     def manage(self):
@@ -475,10 +538,10 @@ class ViewTemplateCoordinator(QObject):
         )
 
         def save_drafts(drafts, default_id, previews):
-            if self._library() != library:
-                dialog.set_error("模板库已变化，请重新打开管理窗口")
-                return
             try:
+                current = self._library()
+                if current != library:
+                    drafts, default_id = merge_snapshot(library, (drafts, default_id), current)
                 self.store.commit_snapshot(drafts, default_id)
             except (ValueError, OSError) as exc:
                 dialog.set_error(str(exc))
