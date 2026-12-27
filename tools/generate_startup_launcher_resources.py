@@ -20,7 +20,6 @@ from mf4_analyzer.startup_feedback import HANDOVER_FALLBACK_TIMEOUT_S
 from mf4_analyzer.startup_launch_policy import PASSTHROUGH_FLAGS
 from mf4_analyzer.theme_choice import DEFAULT_THEME
 from mf4_analyzer.startup_visual_contract import (
-    SPECTRUM_LAYERS,
     TIP_BATCH_SIZE,
     TIP_RECORDS,
     content_hash,
@@ -100,6 +99,7 @@ def render_header(payload: dict, digest: str) -> str:
         f"static const float kStartupRailRest = {float(payload['motion']['rail_rest'])}f;",
         f"static const float kStartupCornerRadius = {float(payload['geometry']['corner_radius'])}f;",
         f"static const float kStartupContentPadX = {float(payload['geometry']['content_pad_x'])}f;",
+        f"static const float kStartupVersionCenterX = {float(payload['geometry']['version_center_x'])}f;",
         *(
             f"static const float kStartupY{_camel(name)} = {float(value)}f;"
             for name, value in payload["layout_y"].items()
@@ -127,22 +127,6 @@ def render_header(payload: dict, digest: str) -> str:
     lines.append("static const char* kStartupTipBodies[] = {")
     for tip in TIP_RECORDS:
         lines.append(f"    {cpp_string(tip.body)},")
-    lines.append("};")
-    lines.append(f"static const int kStartupSpectrumRows = {len(SPECTRUM_LAYERS)};")
-    lines.append(f"static const int kStartupSpectrumSamples = {len(SPECTRUM_LAYERS[0].points)};")
-    widths = ", ".join(f"{layer.stroke_width:.4f}f" for layer in SPECTRUM_LAYERS)
-    lines.append(f"static const float kStartupSpectrumStroke[] = {{{widths}}};")
-    opacities = ", ".join(f"{layer.opacity:.4f}f" for layer in SPECTRUM_LAYERS)
-    lines.append(f"static const float kStartupSpectrumOpacity[] = {{{opacities}}};")
-    lines.append("static const float kStartupSpectrumX[] = {")
-    for layer in SPECTRUM_LAYERS:
-        coords = ", ".join(f"{point[0]:.6f}f" for point in layer.points)
-        lines.append(f"    {coords},")
-    lines.append("};")
-    lines.append("static const float kStartupSpectrumY[] = {")
-    for layer in SPECTRUM_LAYERS:
-        coords = ", ".join(f"{point[1]:.6f}f" for point in layer.points)
-        lines.append(f"    {coords},")
     lines.append("};")
     lines.extend(_theme_lines(payload))
     lines.append(

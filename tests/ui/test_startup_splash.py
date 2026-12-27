@@ -1,6 +1,6 @@
 """Focused tests for the independent ``StartupSplash``.
 
-Visual geometry and peak-pixel checks use offscreen ``grab()``; they do not
+Visual checks use offscreen ``grab()``; they do not
 assert CSS/QSS color strings alone. No MainWindow construction.
 """
 from __future__ import annotations
@@ -9,16 +9,19 @@ from datetime import date, timedelta
 from pathlib import Path
 
 import pytest
-from PyQt5.QtCore import QPointF, Qt
+from PyQt5.QtCore import QPointF, QRectF, Qt
 from PyQt5.QtGui import QColor, QFont, QImage
 from PyQt5.QtWidgets import QWidget
 
-from mf4_analyzer.app_meta import APP_CREDIT, APP_NAME, APP_VERSION
+from mf4_analyzer.app_meta import APP_CREDIT, APP_NAME, APP_VERSION, startup_panel_path
 from mf4_analyzer.startup_visual_contract import (
+    FONT_SIZES_PX,
     LAYOUT_Y,
+    PANEL_ART_SCALE,
     THEME_COLORS,
     TIP_BATCH_SIZE,
     TIPS,
+    VERSION_CHIP,
     tip_batch,
 )
 from mf4_analyzer.ui import startup_splash as splash_module
@@ -33,7 +36,6 @@ from mf4_analyzer.ui.startup_splash import (
     STAGE_PREPARING_WORKSPACE,
     StartupSplash,
     display_scale_for_work_area,
-    spectrum_reference_bounds,
 )
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -99,22 +101,17 @@ def _color_distance(a: QColor, b: QColor) -> int:
     return max(abs(a.red() - b.red()), abs(a.green() - b.green()), abs(a.blue() - b.blue()))
 
 
-def _assert_peak_spectrum_ink(splash: StartupSplash, image: QImage) -> None:
-    """Peak neighborhood is widget-logical; ``_sample`` converts to image pixels."""
-    peak = splash.peak_sample_point()
-    accent, card = splash._colors["accent"], splash._colors["card"]
-    around = [
-        _sample(image, peak + QPointF(dx, dy))
-        for dx in range(-2, 3)
-        for dy in range(-2, 3)
-    ]
-    hits = sum(_color_distance(c, accent) < _color_distance(c, card) for c in around)
-    assert hits >= 3, (
-        f"peak at {peak.x():.1f},{peak.y():.1f} lacks accent ink "
-        f"(hits={hits}, sample={_sample(image, peak).name()}, "
-        f"image={image.width()}x{image.height()} dpr={_image_pixels_per_logical(image):.3f})"
-    )
-    assert _color_distance(_sample(image, peak + QPointF(0, -5)), card) <= 2
+def _assert_panel_art_is_aligned(splash: StartupSplash, image: QImage) -> None:
+    """The art fills the panel at this DPR: same colors at the same card points."""
+    art = QImage(str(startup_panel_path(splash._theme)))
+    # Sky, highest fold, fold base and card bottom. No text or edges here.
+    points = [(320, 60), (375, 130), (100, 212), (300, 240), (320, 465)]
+    for x, y in points:
+        expected = art.pixelColor(x * PANEL_ART_SCALE, y * PANEL_ART_SCALE)
+        shown = _sample(image, QPointF(x, y) * splash._scale)
+        assert _color_distance(shown, expected) <= 4, (x, y, shown.name(), expected.name())
+    sky, fold = (_sample(image, QPointF(x, y) * splash._scale) for x, y in points[:2])
+    assert _color_distance(sky, fold) > 20
 
 
 def _assert_outer_shadow_clear(image: QImage, card) -> None:
@@ -155,38 +152,67 @@ def _render(splash: StartupSplash, *steps) -> QImage:
     return image
 
 
+def _luminance(color: QColor) -> float:
+    channels = (color.redF(), color.greenF(), color.blueF())
+    linear = [c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in channels]
+    return 0.2126 * linear[0] + 0.7152 * linear[1] + 0.0722 * linear[2]
+
+
 @pytest.mark.parametrize("theme", sorted(THEME_COLORS))
-def test_card_is_one_flat_theme_color_with_an_edge(qtbot, theme):
+def test_panel_art_is_shipped_at_full_size_and_keeps_text_readable(qtbot, theme):
+    art = QImage(str(startup_panel_path(theme)))
+    assert (art.width(), art.height()) == (
+        CARD_WIDTH * PANEL_ART_SCALE,
+        CARD_HEIGHT * PANEL_ART_SCALE,
+    )
     splash = StartupSplash(theme=theme)
     qtbot.addWidget(splash)
+    scale = splash._scale
+    image = _render(splash, splash._paint_card)
+    colors = THEME_COLORS[theme]
+    # Points across each glyph box, not the mean: the art is not one flat color.
+    zones = {
+        "ink": [(84, 34, 150, 34), (32, 294, 250, 18), (32, 348, 400, 18)],
+        "muted": [(32, 372, 576, 58)],
+        "quiet": [(555, 33, 64, 17), (380, 294, 228, 18), (540, 348, 68, 18), (32, 434, 576, 16)],
+    }
+    for role, rects in zones.items():
+        text = _luminance(QColor(colors[role]))
+        for x, y, w, h in rects:
+            inner = QRectF(x + 4, y + 4, w - 8, h - 8)
+            for step_y in range(5):
+                for step_x in range(40):
+                    point = QPointF(
+                        (inner.left() + inner.width() * step_x / 39) * scale,
+                        (inner.top() + inner.height() * step_y / 4) * scale,
+                    )
+                    high, low = sorted((text, _luminance(_sample(image, point))), reverse=True)
+                    assert (high + 0.05) / (low + 0.05) >= 4.5, (role, point)
+
+
+@pytest.mark.parametrize("theme", sorted(THEME_COLORS))
+def test_missing_panel_art_falls_back_to_one_flat_color(qtbot, monkeypatch, tmp_path, caplog, theme):
+    monkeypatch.setattr(splash_module, "startup_panel_path", lambda name: tmp_path / "none.png")
+    splash = StartupSplash(theme=theme)
+    qtbot.addWidget(splash)
+    assert "none.png" in caplog.text
     image = _render(splash, splash._paint_card)
     card = QColor(THEME_COLORS[theme]["card"])
     w, h = image.width(), image.height()
     for fx in (0.05, 0.5, 0.95):
-        for fy in (0.05, 0.5, 0.95):
+        for fy in (0.1, 0.5, 0.9):
             assert image.pixelColor(int(w * fx), int(h * fy)) == card
     edge = QColor(THEME_COLORS[theme]["edge"])
     for x, y in ((w // 2, 0), (w // 2, h - 1), (0, h // 2), (w - 1, h // 2)):
         assert _color_distance(image.pixelColor(x, y), edge) <= 2
 
 
-def test_front_rows_hide_the_rows_behind_them(splash_host):
-    splash, _ = splash_host
-    both = _render(splash, splash._paint_card, splash._paint_spectrum)
-    # The back row's closing edge runs behind the front rows. Nothing but the
-    # front row and card color may show just inside the front row's own shape.
-    front = splash.spectrum_paths_widget()[0]
-    card = QColor(LIGHT["card"])
-    rect = front.boundingRect()
-    clean = 0
-    for step in range(1, 40):
-        x = rect.left() + rect.width() * step / 40
-        for y in range(int(rect.top()), int(rect.bottom())):
-            point = QPointF(x, y)
-            if all(front.contains(point + QPointF(dx, dy)) for dx in (-3, 3) for dy in (-3, 3)):
-                assert _sample(both, point) == card
-                clean += 1
-    assert clean > 50
+def test_version_text_fits_its_glass_chip():
+    from mf4_analyzer.qt_panel_style import FONT_ROLE_CAPTION, panel_font_metrics
+
+    metrics = panel_font_metrics(FONT_ROLE_CAPTION, pixel_size=FONT_SIZES_PX["version"])
+    for version in (APP_VERSION, "v10.10.10"):
+        assert metrics.horizontalAdvance(version) <= VERSION_CHIP[2] - 8, version
 
 
 def test_theme_follows_the_startup_choice(qtbot, monkeypatch):
@@ -248,13 +274,18 @@ def test_rail_segment_stays_inside_its_track(splash_host):
     splash, _ = splash_host
     splash.set_reduced_motion(False)
     rail = splash._rail_rect()
-    card = QColor(LIGHT["card"])
+    bare = _render(splash, splash._paint_card)
+    accent = QColor(LIGHT["accent"])
+    y = rail.center().y()
     for phase in (0.0, 0.1, 0.5, 0.95):
         splash._rail_phase = phase
         image = _render(splash, splash._paint_card, splash._paint_rail)
-        y = rail.center().y()
-        assert _sample(image, QPointF(rail.left() - 4, y)) == card
-        assert _sample(image, QPointF(rail.right() + 4, y)) == card
+        for x in (rail.left() - 2, rail.right() + 2):
+            assert _sample(image, QPointF(x, y)) == _sample(bare, QPointF(x, y))
+        on_track = [
+            _sample(image, QPointF(rail.left() + rail.width() * i / 100, y)) for i in range(1, 100)
+        ]
+        assert any(_color_distance(c, accent) <= 2 for c in on_track) == (phase > 0.0)
 
 
 def test_stage_copy_and_right_label(splash_host):
@@ -384,34 +415,6 @@ def test_every_tip_fits_the_compact_card(qtbot):
         assert rect.height() <= height, (title, rect.height(), height)
 
 
-def test_spectrum_reference_y_in_svg_band():
-    _xmin, ymin, _xmax, ymax = spectrum_reference_bounds()
-    assert ymin >= 15.0 - 1e-6
-    assert ymax <= 15.0 + 132.0 + 1e-6
-
-
-def test_path_stroke_bounds_inside_spectrum(splash_host):
-    splash, _host = splash_host
-    rect = splash.spectrum_draw_rect()
-    paths = splash.spectrum_paths_widget()
-    widths = splash.spectrum_stroke_widths_widget()
-    assert len(paths) == 16
-    assert len(widths) == 16
-    for path, width in zip(paths, widths):
-        half = width * 0.5
-        for i in range(path.elementCount()):
-            el = path.elementAt(i)
-            assert rect.left() - 0.5 <= el.x - half
-            assert el.x + half <= rect.right() + 0.5
-            assert rect.top() - 0.5 <= el.y - half
-            assert el.y + half <= rect.bottom() + 0.5
-
-
-def test_peak_pixel_is_not_clipped_flat(splash_host):
-    splash, _host = splash_host
-    _assert_peak_spectrum_ink(splash, _grab(splash))
-
-
 def test_all_tips_fit_in_tip_band(splash_host, qtbot):
     splash, _host = splash_host
     card = splash.card_rect_logical()
@@ -444,29 +447,29 @@ def test_all_tips_fit_in_tip_band(splash_host, qtbot):
         assert body
 
 
-def test_font_change_rebuilds_paths_once(splash_host, qtbot):
+def test_font_change_rebuilds_the_panel(splash_host, qtbot):
     splash, _host = splash_host
-    before = splash.path_build_count
+    before = splash.panel_build_count
     font = QFont(splash.font())
     font.setPointSize(font.pointSize() + 1 if font.pointSize() > 0 else 13)
     splash.setFont(font)
     qtbot.wait(20)
     splash.update()
     qtbot.wait(20)
-    assert splash.path_build_count >= before + 1
+    assert splash.panel_build_count >= before + 1
 
 
-def test_animation_ticks_do_not_rebuild_paths(splash_host, qtbot):
+def test_animation_ticks_do_not_rebuild_the_panel(splash_host, qtbot):
     splash, _host = splash_host
     splash.set_reduced_motion(False)
     splash.show()
     qtbot.waitExposed(splash)
     # Force a known baseline after show/layout.
-    splash._rebuild_paths_if_needed(force=True)
-    baseline = splash.path_build_count
+    splash._ensure_panel_pixmap(force=True)
+    baseline = splash.panel_build_count
     for _ in range(12):
         splash._on_tick()
-    assert splash.path_build_count == baseline
+    assert splash.panel_build_count == baseline
 
 
 def test_close_stops_timer_and_blocks_callbacks(splash_host, qtbot):
@@ -567,8 +570,7 @@ def test_screenshot_saved_and_geometry_asserted(splash_host):
     # pixel fails. Alpha < 40 is the existing antialias fringe, not widened.
     corner = image.pixelColor(1, 1)
     assert corner.alpha() < 40
-
-    _assert_peak_spectrum_ink(splash, image)
+    _assert_panel_art_is_aligned(splash, image)
 
 
 def test_no_self_painted_outer_shadow(splash_host):
@@ -761,7 +763,7 @@ def test_detector_failure_plays_motion_until_explicit_reduce(qtbot, monkeypatch)
 
 
 def run_dpr_pixel_probe() -> int:
-    """Fresh-process peak and shadow check. DPI env is already set by the parent.
+    """Fresh-process art and shadow check. DPI env is already set by the parent.
 
     Returns 0 when the requested scale was applied and the pixels match,
     2 when this platform did not apply ``QT_SCALE_FACTOR`` (caller skips),
@@ -801,7 +803,7 @@ def run_dpr_pixel_probe() -> int:
         assert abs(image.width() - expected_w) <= 1, (
             f"image width {image.width()} != widget {splash.width()} * dpr {image_dpr:.4f}"
         )
-        _assert_peak_spectrum_ink(splash, image)
+        _assert_panel_art_is_aligned(splash, image)
         _assert_outer_shadow_clear(image, splash.card_rect_logical())
     finally:
         splash.close_splash()
@@ -810,7 +812,7 @@ def run_dpr_pixel_probe() -> int:
 
 
 @pytest.mark.parametrize("scale", ["1", "2", "1.5"])
-def test_peak_and_shadow_pixels_follow_image_dpr(scale):
+def test_art_and_shadow_pixels_follow_image_dpr(scale):
     """Each scale is a new process so Qt DPI attributes exist before QApplication."""
     import os
     import subprocess

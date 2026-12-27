@@ -1,16 +1,18 @@
-"""Startup splash: waterfall spectrum line art in the selected theme's colors.
+"""Startup splash: text over a pre-rendered glass background for the theme.
 
 Display-only widget. No MainWindow / ui_kit / pyqtgraph / widgets imports.
 Controller / child-process wiring lives in ``startup_splash_child``.
-Colors and positions come from ``startup_visual_contract``.
+Colors and positions come from ``startup_visual_contract``. The background is
+an image from ``tools/build_startup_panel.py``.
 """
 from __future__ import annotations
 
+import logging
 import platform
 import random
 import subprocess
 from datetime import date
-from typing import Callable, Optional, Sequence, Tuple
+from typing import Callable, Optional, Tuple
 
 from PyQt5.QtCore import (
     QElapsedTimer,
@@ -20,12 +22,12 @@ from PyQt5.QtCore import (
     QTimer,
 )
 from PyQt5.QtGui import (
+    QBrush,
     QColor,
     QCursor,
     QGuiApplication,
     QImage,
     QPainter,
-    QPainterPath,
     QPen,
     QPixmap,
 )
@@ -37,6 +39,7 @@ from mf4_analyzer.app_meta import (
     APP_NAME,
     APP_VERSION,
     app_icon_path,
+    startup_panel_path,
 )
 from mf4_analyzer.startup_visual_contract import (
     CARD_HEIGHT,
@@ -55,17 +58,16 @@ from mf4_analyzer.startup_visual_contract import (
     RAIL_REST as _RAIL_REST,
     RIGHT_LABEL as _RIGHT_LABEL,
     SHADOW_PAD,
-    SPECTRUM_LAYERS as _SPECTRUM_LAYERS,
-    SPECTRUM_REF_H,
     STAGE_LOADING_COMPONENTS,
     STAGE_PREPARING,
     STAGE_PREPARING_WORKSPACE,
     THEME_COLORS,
     TIP_BATCH_SIZE,
+    VERSION_CHIP,
     choose_opening_index,
     display_scale_for_work_area,
     rail_segment_offset,
-    spectrum_reference_bounds,
+    rail_visible_span,
     status_label,
     tip_batch,
     tip_batch_for_date,
@@ -84,7 +86,9 @@ from mf4_analyzer.qt_panel_style import (
 )
 from mf4_analyzer.theme_choice import startup_theme_name
 
-# Stage copy, geometry, tips, and spectrum points live in
+logger = logging.getLogger(__name__)
+
+# Stage copy, geometry and tips live in
 # startup_visual_contract. Names below stay as the splash's public aliases.
 
 _VALID_STAGES = frozenset(
@@ -141,7 +145,7 @@ def _load_brand_pixmap(logical_size: int, dpr: float, theme: str) -> QPixmap:
 
 
 class StartupSplash(QWidget):
-    """Frameless splash: brand, spectrum, status, tips, credit."""
+    """Frameless splash: brand, status, tips and credit over the panel image."""
 
     def __init__(
         self,
@@ -187,9 +191,9 @@ class StartupSplash(QWidget):
         self._scale = DISPLAY_SCALE_COMPACT
         self._launch_screen_rect: Optional[Tuple[int, int, int, int]] = None
         self._painted_status = ""
-        self._path_build_count = 0
-        self._cached_paths: list[QPainterPath] = []
-        self._cached_path_key: Optional[Tuple[float, float, float, float, float]] = None
+        self._panel_build_count = 0
+        self._panel_pix = QPixmap()
+        self._panel_key: Optional[Tuple[int, int, float]] = None
         self._brand_pix = QPixmap()
         self._brand_key: Optional[Tuple[int, float]] = None
 
@@ -204,7 +208,7 @@ class StartupSplash(QWidget):
 
         self._apply_preferred_size()
         self._ensure_brand_pixmap()
-        self._rebuild_paths_if_needed()
+        self._ensure_panel_pixmap()
 
     # --- Public API ---------------------------------------------------------
 
@@ -267,8 +271,8 @@ class StartupSplash(QWidget):
     # --- Test / inspection helpers (not part of the frozen product API) -----
 
     @property
-    def path_build_count(self) -> int:
-        return self._path_build_count
+    def panel_build_count(self) -> int:
+        return self._panel_build_count
 
     @property
     def tip_index(self) -> int:
@@ -288,30 +292,6 @@ class StartupSplash(QWidget):
 
     def card_rect_logical(self) -> QRectF:
         return self._card_rect()
-
-    def spectrum_draw_rect(self) -> QRectF:
-        return self._spectrum_rect()
-
-    def spectrum_paths_widget(self) -> Sequence[QPainterPath]:
-        self._rebuild_paths_if_needed()
-        return tuple(self._cached_paths)
-
-    def spectrum_stroke_widths_widget(self) -> Tuple[float, ...]:
-        return tuple(self._s(layer.stroke_width) for layer in _SPECTRUM_LAYERS)
-
-    def peak_sample_point(self) -> QPointF:
-        """Widget-space sample of the highest peak (minimum Y) across layers."""
-        paths = self.spectrum_paths_widget()
-        best: Optional[QPointF] = None
-        best_y = float("inf")
-        for path in paths:
-            for i in range(path.elementCount()):
-                el = path.elementAt(i)
-                if el.y < best_y:
-                    best_y = el.y
-                    best = QPointF(el.x, el.y)
-        assert best is not None
-        return best
 
     # --- Geometry -----------------------------------------------------------
 
@@ -379,12 +359,6 @@ class StartupSplash(QWidget):
     def _y(self, name: str) -> float:
         return self._card_rect().top() + self._s(LAYOUT_Y[name])
 
-    def _spectrum_rect(self) -> QRectF:
-        card = self._card_rect()
-        return QRectF(
-            card.left(), self._y("spectrum_top"), card.width(), self._s(SPECTRUM_REF_H)
-        )
-
     def _rail_rect(self) -> QRectF:
         return QRectF(
             self._content_left(),
@@ -396,7 +370,7 @@ class StartupSplash(QWidget):
     def resizeEvent(self, event) -> None:  # noqa: N802
         super().resizeEvent(event)
         self._ensure_brand_pixmap()
-        self._rebuild_paths_if_needed(force=True)
+        self._ensure_panel_pixmap(force=True)
 
     def changeEvent(self, event) -> None:  # noqa: N802
         super().changeEvent(event)
@@ -408,7 +382,7 @@ class StartupSplash(QWidget):
             watched.add(screen_change)
         if event.type() in watched:
             self._ensure_brand_pixmap(force=True)
-            self._rebuild_paths_if_needed(force=True)
+            self._ensure_panel_pixmap(force=True)
 
     # --- Animation tick -----------------------------------------------------
 
@@ -430,37 +404,47 @@ class StartupSplash(QWidget):
             self._tip_index = tip_index
             self.update()
         else:
-            # Only the rail moves between tips; leave the spectrum alone.
+            # Only the rail moves between tips; leave the rest alone.
             self.update(self._rail_rect().toAlignedRect())
 
-    # --- Path cache ---------------------------------------------------------
+    # --- Pixmap cache -------------------------------------------------------
 
-    def _path_cache_key(self) -> Tuple[float, float, float, float, float]:
-        rect = self._spectrum_rect()
-        dpr = float(self.devicePixelRatioF())
-        return (rect.x(), rect.y(), rect.width(), rect.height(), dpr)
-
-    def _rebuild_paths_if_needed(self, force: bool = False) -> None:
-        key = self._path_cache_key()
-        if not force and key == self._cached_path_key and self._cached_paths:
+    def _ensure_panel_pixmap(self, force: bool = False) -> None:
+        """Scale, round and outline the background once per size and DPR."""
+        dpr = max(float(self.devicePixelRatioF()), 1.0)
+        width = max(1, int(round(self.width() * dpr)))
+        height = max(1, int(round(self.height() * dpr)))
+        key = (width, height, round(dpr, 3))
+        if not force and key == self._panel_key:
             return
-        origin = self._spectrum_rect().topLeft()
-        scale = self._scale
-        paths: list[QPainterPath] = []
-        for layer in _SPECTRUM_LAYERS:
-            path = QPainterPath()
-            first = True
-            for x, y in layer.points:
-                pt = QPointF(origin.x() + x * scale, origin.y() + y * scale)
-                if first:
-                    path.moveTo(pt)
-                    first = False
-                else:
-                    path.lineTo(pt)
-            paths.append(path)
-        self._cached_paths = paths
-        self._cached_path_key = key
-        self._path_build_count += 1
+        path = startup_panel_path(self._theme)
+        art = QImage(str(path))
+        if art.isNull():
+            logger.warning("startup panel background is unreadable: %s", path)
+            fill = QBrush(self._colors["card"])
+        else:
+            fill = QBrush(
+                art.scaled(width, height, Qt.IgnoreAspectRatio, Qt.SmoothTransformation)
+            )
+        image = QImage(width, height, QImage.Format_ARGB32_Premultiplied)
+        image.fill(Qt.transparent)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.Antialiasing, True)
+        # Fill and edge stay inside one rounded shape, so the window corners
+        # keep their transparent pixels.
+        stroke = max(1.0, self._s(1.0) * dpr)
+        inset = stroke * 0.5
+        radius = self._s(CORNER_RADIUS) * dpr - inset
+        painter.setPen(QPen(self._colors["edge"], stroke))
+        painter.setBrush(fill)
+        painter.drawRoundedRect(
+            QRectF(0, 0, width, height).adjusted(inset, inset, -inset, -inset), radius, radius
+        )
+        painter.end()
+        self._panel_pix = QPixmap.fromImage(image)
+        self._panel_pix.setDevicePixelRatio(dpr)
+        self._panel_key = key
+        self._panel_build_count += 1
 
     def _ensure_brand_pixmap(self, force: bool = False) -> None:
         dpr = float(self.devicePixelRatioF())
@@ -476,7 +460,7 @@ class StartupSplash(QWidget):
     def paintEvent(self, event) -> None:  # noqa: N802
         if self._closed:
             return
-        self._rebuild_paths_if_needed()
+        self._ensure_panel_pixmap()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setRenderHint(QPainter.TextAntialiasing, True)
@@ -487,7 +471,6 @@ class StartupSplash(QWidget):
             self._paint_rail(painter)
         else:
             self._paint_header(painter)
-            self._paint_spectrum(painter)
             self._paint_status(painter)
             self._paint_rail(painter)
             self._paint_tips(painter)
@@ -518,16 +501,7 @@ class StartupSplash(QWidget):
         return max(8, int(round(self._s(FONT_SIZES_PX[size]))))
 
     def _paint_card(self, painter: QPainter) -> None:
-        # Fill and edge stay inside one rounded path, so the window corners
-        # keep their transparent pixels.
-        width = max(1.0, self._s(1.0))
-        inset = width * 0.5
-        radius = self._s(CORNER_RADIUS)
-        painter.setPen(QPen(self._colors["edge"], width))
-        painter.setBrush(self._colors["card"])
-        painter.drawRoundedRect(
-            self._card_rect().adjusted(inset, inset, -inset, -inset), radius, radius
-        )
+        painter.drawPixmap(QPointF(0.0, 0.0), self._panel_pix)
 
     def _paint_header(self, painter: QPainter) -> None:
         left = self._content_left()
@@ -543,24 +517,15 @@ class StartupSplash(QWidget):
         word_y = top + (icon_size + metrics.ascent() - metrics.descent()) * 0.5
         painter.drawText(QPointF(left + icon_size + self._s(12.0), word_y), APP_NAME)
 
-        self._text(
-            painter, FONT_ROLE_CAPTION, "version", "quiet",
-            self._y("version"), APP_VERSION, right=True,
-        )
-
-    def _paint_spectrum(self, painter: QPainter) -> None:
-        # Back row first. The card-colored fill makes each row hide the rows
-        # behind it.
-        last = len(_SPECTRUM_LAYERS) - 1
-        for row in range(last, -1, -1):
-            layer, path = _SPECTRUM_LAYERS[row], self._cached_paths[row]
-            painter.fillPath(path, self._colors["card"])
-            color = QColor(self._colors["accent" if row == last else "ridge"])
-            color.setAlphaF(layer.opacity)
-            painter.strokePath(
-                path,
-                QPen(color, self._s(layer.stroke_width), Qt.SolidLine, Qt.RoundCap, Qt.RoundJoin),
-            )
+        # Centered on its glass chip.
+        version_px = self._font_px("version")
+        width = panel_font_metrics(
+            FONT_ROLE_CAPTION, pixel_size=version_px
+        ).horizontalAdvance(APP_VERSION)
+        center = self._card_rect().left() + self._s(VERSION_CHIP[0] + VERSION_CHIP[2] / 2)
+        painter.setFont(panel_font(FONT_ROLE_CAPTION, pixel_size=version_px))
+        painter.setPen(self._colors["quiet"])
+        painter.drawText(QPointF(center - width / 2, self._y("version")), APP_VERSION)
 
     def _paint_status(self, painter: QPainter) -> None:
         self._painted_status = self.status_text()
@@ -575,14 +540,18 @@ class StartupSplash(QWidget):
 
     def _paint_rail(self, painter: QPainter) -> None:
         rail = self._rail_rect()
-        painter.fillRect(rail, self._colors["line"])
-        segment = rail.width() * _RAIL_FRACTION
         if self._reduced_motion:
-            offset = (rail.width() - segment) * _RAIL_REST
+            offset = rail.width() * (1.0 - _RAIL_FRACTION) * _RAIL_REST
         else:
             offset = rail_segment_offset(self._rail_phase, rail.width())
-        moving = QRectF(rail.left() + offset, rail.top(), segment, rail.height())
-        painter.fillRect(moving.intersected(rail), self._colors["accent"])
+        start, width = rail_visible_span(offset, rail.width())
+        painter.setPen(Qt.NoPen)
+        for color, x, span in (("line", 0.0, rail.width()), ("accent", start, width)):
+            radius = min(rail.height(), span) / 2
+            painter.setBrush(self._colors[color])
+            painter.drawRoundedRect(
+                QRectF(rail.left() + x, rail.top(), span, rail.height()), radius, radius
+            )
 
     def _paint_tips(self, painter: QPainter) -> None:
         tip = self._tips[self._tip_index]
@@ -635,5 +604,4 @@ __all__ = [
     "StartupSplash",
     "detect_system_reduced_motion",
     "display_scale_for_work_area",
-    "spectrum_reference_bounds",
 ]

@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import hashlib
 import json
-import math
 from dataclasses import dataclass
 from datetime import date
 from typing import Any, Callable, Mapping, Sequence
@@ -37,15 +36,14 @@ DISPLAY_SCALE_LARGE = 1.5
 DISPLAY_SCALE_COMPACT = 1.0
 LARGE_SCALE_MIN_AVAILABLE_HEIGHT = 1200
 WORK_AREA_MARGIN = 24
-CORNER_RADIUS = 10.0
+CORNER_RADIUS = 26.0
 CONTENT_PAD_X = 32.0
 SHADOW_PAD = 0.0
-SPECTRUM_REF_W = 640.0
-SPECTRUM_REF_H = 184.0
-SPECTRUM_Y_TOP = 15.0
-SPECTRUM_Y_SPAN = 132.0
-SPECTRUM_ROWS = 16
-SPECTRUM_SAMPLES = 461
+# Backgrounds are rendered by tools/build_startup_panel.py at this many pixels
+# per card px: enough for the 1.5x panel on a 2x screen.
+PANEL_ART_SCALE = 3
+# Glass chip behind the version text: x, y, width, height. The text is centered.
+VERSION_CHIP = (554.0, 28.5, 66.0, 27.0)
 TIP_INTERVAL_MS = 5000
 # One batch is shown per week.
 TIP_BATCH_SIZE = 20
@@ -60,10 +58,9 @@ FRAME_INTERVAL_MS = 33
 LAYOUT_Y = {
     "icon_top": 30.0,
     "version": 46.0,
-    "spectrum_top": 102.0,
     "status": 307.0,
-    "rail_top": 322.0,
-    "rail_height": 2.0,
+    "rail_top": 321.0,
+    "rail_height": 4.0,
     "tip_title": 361.0,
     "tip_body_top": 372.0,
     "tip_body_bottom": 430.0,
@@ -71,27 +68,26 @@ LAYOUT_Y = {
 }
 
 # One flat set per application theme, keyed by ``theme_choice.THEME_IDS``.
-# Accent is used twice: the highest spectrum row and the moving rail segment.
+# ``card`` is the mean color of the glass behind the text. It checks contrast
+# and fills the panel if the background image is missing.
 THEME_COLORS = {
     "precision_light": {
-        "card": "#ffffff",
-        "edge": "#c6cecf",
-        "ink": "#1d2a2e",
-        "muted": "#5c6b70",
-        "quiet": "#6b787e",
-        "line": "#dce1e1",
-        "ridge": "#8c999d",
-        "accent": "#2f58b8",
+        "card": "#e6f2f8",
+        "edge": "#b4c4ce",
+        "ink": "#142834",
+        "muted": "#3a5160",
+        "quiet": "#435a68",
+        "line": "#cbdce5",
+        "accent": "#2a7fc6",
     },
     "graphite": {
-        "card": "#2d2e31",
-        "edge": "#4c4d52",
-        "ink": "#e3e1dc",
-        "muted": "#a3a19b",
-        "quiet": "#9a978f",
-        "line": "#3c3d41",
-        "ridge": "#77756f",
-        "accent": "#7a9cc6",
+        "card": "#28373f",
+        "edge": "#464f56",
+        "ink": "#f1f4f4",
+        "muted": "#cfd8da",
+        "quiet": "#c0cccf",
+        "line": "#536066",
+        "accent": "#6fc3d6",
     },
 }
 
@@ -114,13 +110,6 @@ class StartupTip:
     title: str
     body: str
     index: int
-
-
-@dataclass(frozen=True)
-class SpectrumLayer:
-    points: tuple[tuple[float, float], ...]
-    stroke_width: float
-    opacity: float
 
 
 def _tip(index: int, title: str, body: str) -> StartupTip:
@@ -339,6 +328,14 @@ def rail_segment_offset(phase: float, track_width: float) -> float:
     return -segment + (float(phase) % 1.0) * (track_width + segment)
 
 
+def rail_visible_span(offset: float, track_width: float) -> tuple[float, float]:
+    """Start and width of the part of the moving segment that is on the track."""
+
+    start = max(0.0, float(offset))
+    end = min(float(track_width), float(offset) + track_width * RAIL_FRACTION)
+    return start, max(0.0, end - start)
+
+
 def display_scale_for_work_area(avail_width: float, avail_height: float) -> float:
     """Choose 1.5 or 1.0 from the logical work area, then shrink to fit."""
 
@@ -357,59 +354,6 @@ def display_scale_for_work_area(avail_width: float, avail_height: float) -> floa
     if need_w <= max_w and need_h <= max_h:
         return DISPLAY_SCALE_COMPACT
     return DISPLAY_SCALE_COMPACT * min(max_w / need_w, max_h / need_h)
-
-
-def _compute_spectrum_layers() -> tuple[SpectrumLayer, ...]:
-    rows: list[list[tuple[float, float]]] = []
-    for row in range(SPECTRUM_ROWS):
-        points: list[tuple[float, float]] = []
-        for sample in range(SPECTRUM_SAMPLES):
-            i = sample / 4.0
-            x = 40.0 + i * 4.3 + row * 5.7
-            peaks = (
-                56.0 * math.exp(-(((i - 34.0 - row * 0.4) / 7.0) ** 2))
-                + 90.0 * math.exp(-(((i - 67.0 + row * 0.55) / 8.0) ** 2))
-                + 23.0 * math.exp(-(((i - 91.0) / 6.0) ** 2))
-            )
-            y = (
-                150.0
-                - row * 4.0
-                - peaks * (0.50 + row * 0.035)
-                + math.sin(i * 0.35 + row * 0.6) * 2.0
-            )
-            points.append((x, y))
-        rows.append(points)
-
-    ys = [point[1] for row in rows for point in row]
-    y_min = min(ys)
-    y_max = max(ys)
-    span = y_max - y_min if y_max > y_min else 1.0
-    layers: list[SpectrumLayer] = []
-    last = SPECTRUM_ROWS - 1
-    for row, points in enumerate(rows):
-        mapped = tuple(
-            (x, SPECTRUM_Y_TOP + (y - y_min) / span * SPECTRUM_Y_SPAN)
-            for x, y in points
-        )
-        layers.append(
-            SpectrumLayer(
-                points=mapped,
-                stroke_width=1.8 if row == last else 1.0,
-                opacity=1.0 if row == last else 0.4 + 0.45 * row / last,
-            )
-        )
-    return tuple(layers)
-
-
-# Row 0 is the front row. Draw from the last row to the first and fill each one
-# with the card color, so a front row hides what is behind it.
-SPECTRUM_LAYERS = _compute_spectrum_layers()
-
-
-def spectrum_reference_bounds() -> tuple[float, float, float, float]:
-    xs = [point[0] for layer in SPECTRUM_LAYERS for point in layer.points]
-    ys = [point[1] for layer in SPECTRUM_LAYERS for point in layer.points]
-    return min(xs), min(ys), max(xs), max(ys)
 
 
 def visual_payload() -> dict[str, Any]:
@@ -447,8 +391,7 @@ def visual_payload() -> dict[str, Any]:
             "display_scale_compact": DISPLAY_SCALE_COMPACT,
             "large_scale_min_available_height": LARGE_SCALE_MIN_AVAILABLE_HEIGHT,
             "work_area_margin": WORK_AREA_MARGIN,
-            "spectrum_rows": SPECTRUM_ROWS,
-            "spectrum_samples": SPECTRUM_SAMPLES,
+            "version_center_x": VERSION_CHIP[0] + VERSION_CHIP[2] / 2,
         },
         "motion": {
             "tip_interval_ms": TIP_INTERVAL_MS,

@@ -19,6 +19,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <sstream>
 #include <string>
@@ -77,6 +78,9 @@ struct LaunchState {
     std::string probe_host;
     std::string probe_port;
     std::string run_id;
+    std::unique_ptr<Gdiplus::Bitmap> background;
+    int background_width = 0;
+    int background_height = 0;
 };
 
 LaunchState* g_state = nullptr;
@@ -327,6 +331,55 @@ float cell_top(const Gdiplus::FontFamily& family, int style, float px, float bas
     return em > 0.0f ? baseline - px * ascent / em : baseline - px;
 }
 
+// Background image scaled to the panel, kept for the next frame. Null when the
+// file is missing or unreadable; the panel is then one flat color.
+Gdiplus::Bitmap* panel_background(LaunchState& state, int width, int height) {
+    if (state.background_width == width && state.background_height == height) {
+        return state.background.get();
+    }
+    state.background_width = width;
+    state.background_height = height;
+    state.background.reset();
+    // Same file as Python app_meta.startup_panel_path.
+    size_t slash = state.runtime_path.find_last_of(L"\\/");
+    std::wstring path = slash == std::wstring::npos ? L"" : state.runtime_path.substr(0, slash + 1);
+    path += L"_internal\\assets\\icons\\startup_panel_";
+    path += utf8_to_wide(kStartupThemeIds[state.theme]);
+    path += L".png";
+    Gdiplus::Bitmap art(path.c_str());
+    if (art.GetLastStatus() != Gdiplus::Ok) {
+        return nullptr;
+    }
+    auto scaled = std::make_unique<Gdiplus::Bitmap>(width, height, PixelFormat32bppPARGB);
+    Gdiplus::Graphics graphics(scaled.get());
+    graphics.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+    graphics.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
+    // Mirror at the borders, or the resampler blends in transparent pixels.
+    Gdiplus::ImageAttributes attributes;
+    attributes.SetWrapMode(Gdiplus::WrapModeTileFlipXY);
+    Gdiplus::Status drawn = graphics.DrawImage(
+        &art,
+        Gdiplus::Rect(0, 0, width, height),
+        0,
+        0,
+        static_cast<INT>(art.GetWidth()),
+        static_cast<INT>(art.GetHeight()),
+        Gdiplus::UnitPixel,
+        &attributes);
+    if (drawn != Gdiplus::Ok) {
+        return nullptr;
+    }
+    state.background = std::move(scaled);
+    return state.background.get();
+}
+
+void add_pill(Gdiplus::GraphicsPath& path, float x, float y, float width, float height) {
+    float diameter = width < height ? width : height;
+    path.AddArc(x, y, diameter, height, 90, 180);
+    path.AddArc(x + width - diameter, y, diameter, height, 270, 180);
+    path.CloseFigure();
+}
+
 void paint_panel(LaunchState& state) {
     if (state.hwnd == nullptr) {
         return;
@@ -368,7 +421,12 @@ void paint_panel(LaunchState& state) {
     card.CloseFigure();
     Gdiplus::SolidBrush card_brush(theme_color(theme.card));
     Gdiplus::Pen edge(theme_color(theme.edge), stroke);
-    graphics.FillPath(&card_brush, &card);
+    if (Gdiplus::Bitmap* background = panel_background(state, width, height)) {
+        Gdiplus::TextureBrush art_brush(background);
+        graphics.FillPath(&art_brush, &card);
+    } else {
+        graphics.FillPath(&card_brush, &card);
+    }
     graphics.DrawPath(&edge, &card);
 
     std::wstring family_name = L"Segoe UI";
@@ -403,7 +461,14 @@ void paint_panel(LaunchState& state) {
     const int regular = Gdiplus::FontStyleRegular;
     const int bold = Gdiplus::FontStyleBold;
     draw_line(kStartupAppName, wordmark, bold, kStartupPxWordmark, kStartupYIconTop + kStartupPxWordmark, ink, false);
-    draw_line(kStartupAppVersion, family, regular, kStartupPxVersion, kStartupYVersion, quiet, true);
+    // Centered on its glass chip.
+    Gdiplus::StringFormat centered(Gdiplus::StringFormat::GenericTypographic());
+    centered.SetAlignment(Gdiplus::StringAlignmentCenter);
+    Gdiplus::Font version_font(&family, kStartupPxVersion * scale, regular, Gdiplus::UnitPixel);
+    Gdiplus::PointF version_at(
+        kStartupVersionCenterX * scale,
+        cell_top(family, regular, kStartupPxVersion * scale, kStartupYVersion * scale));
+    graphics.DrawString(utf8_to_wide(kStartupAppVersion).c_str(), -1, &version_font, version_at, &centered, &quiet);
 
     long long elapsed = 0;
     if (state.present_tick != 0) {
@@ -418,26 +483,6 @@ void paint_panel(LaunchState& state) {
         tip_index = batch_position;
     }
 
-    // Back row first. Each row is filled with the card color, so it hides the
-    // rows behind it.
-    for (int row = kStartupSpectrumRows - 1; row >= 0; --row) {
-        std::vector<Gdiplus::PointF> points;
-        points.reserve(static_cast<size_t>(kStartupSpectrumSamples));
-        for (int sample = 0; sample < kStartupSpectrumSamples; sample += 2) {
-            int offset = row * kStartupSpectrumSamples + sample;
-            points.push_back(Gdiplus::PointF(
-                kStartupSpectrumX[offset] * scale, (kStartupYSpectrumTop + kStartupSpectrumY[offset]) * scale));
-        }
-        bool top_row = row == kStartupSpectrumRows - 1;
-        Gdiplus::Pen pen(
-            theme_color(top_row ? theme.accent : theme.ridge, kStartupSpectrumOpacity[row]),
-            kStartupSpectrumStroke[row] * scale);
-        pen.SetLineJoin(Gdiplus::LineJoinRound);
-        INT count = static_cast<INT>(points.size());
-        graphics.FillPolygon(&card_brush, points.data(), count);
-        graphics.DrawLines(&pen, points.data(), count);
-    }
-
     draw_line(stage_label(state.session, elapsed), family, bold, kStartupPxStatus, kStartupYStatus, ink, false);
     draw_line(kStartupRightLabel, family, regular, kStartupPxRightLabel, kStartupYStatus, quiet, true);
 
@@ -448,11 +493,19 @@ void paint_panel(LaunchState& state) {
         float phase = static_cast<float>(elapsed % kStartupRailPeriodMs) / static_cast<float>(kStartupRailPeriodMs);
         segment_left = left - segment + phase * (track + segment);
     }
-    Gdiplus::RectF rail(left, kStartupYRailTop * scale, track, kStartupYRailHeight * scale);
-    graphics.FillRectangle(&line, rail);
-    graphics.SetClip(rail);
-    graphics.FillRectangle(&accent, Gdiplus::RectF(segment_left, rail.Y, segment, rail.Height));
-    graphics.ResetClip();
+    float rail_top = kStartupYRailTop * scale;
+    float rail_height = kStartupYRailHeight * scale;
+    Gdiplus::GraphicsPath rail;
+    add_pill(rail, left, rail_top, track, rail_height);
+    graphics.FillPath(&line, &rail);
+    // Only the part on the track, as in Python rail_visible_span.
+    float visible_left = segment_left > left ? segment_left : left;
+    float visible_right = segment_left + segment < right ? segment_left + segment : right;
+    if (visible_right > visible_left) {
+        Gdiplus::GraphicsPath moving;
+        add_pill(moving, visible_left, rail_top, visible_right - visible_left, rail_height);
+        graphics.FillPath(&accent, &moving);
+    }
 
     std::string tip_count = std::to_string(batch_position + 1) + " / " + std::to_string(kStartupTipBatchSize);
     draw_line(kStartupTipTitles[tip_index], family, bold, kStartupPxTipTitle, kStartupYTipTitle, ink, false);
@@ -930,6 +983,8 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR, int) {
     if (state.parent_write != nullptr) {
         CloseHandle(state.parent_write);
     }
+    // The cached bitmap must go before GDI+ does.
+    state.background.reset();
     Gdiplus::GdiplusShutdown(gdiplus_token);
     LocalFree(argv);
     return state.exit_known ? state.exit_code : 0;

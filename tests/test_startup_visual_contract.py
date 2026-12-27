@@ -8,7 +8,7 @@ from pathlib import Path
 
 import pytest
 
-from mf4_analyzer.app_meta import APP_VERSION
+from mf4_analyzer.app_meta import APP_VERSION, startup_panel_path
 from mf4_analyzer.startup_visual_contract import (
     SLOW_AFTER_MS,
     SLOW_STATUS,
@@ -23,6 +23,7 @@ from mf4_analyzer.startup_visual_contract import (
     content_hash,
     display_scale_for_work_area,
     rail_segment_offset,
+    rail_visible_span,
     status_label,
     tip_batch,
     tip_batch_count,
@@ -120,6 +121,13 @@ def test_stage_and_scale_do_not_live_in_a_second_copy_of_the_version():
     assert rail_segment_offset(0.5, 100.0) == pytest.approx(37.0)
 
 
+def test_rail_segment_is_cut_at_both_ends_of_the_track():
+    assert rail_visible_span(-26.0, 100.0) == pytest.approx((0.0, 0.0))
+    assert rail_visible_span(-10.0, 100.0) == pytest.approx((0.0, 16.0))
+    assert rail_visible_span(37.0, 100.0) == pytest.approx((37.0, 26.0))
+    assert rail_visible_span(90.0, 100.0) == pytest.approx((90.0, 10.0))
+
+
 def _contrast(a: str, b: str) -> float:
     def luminance(color: str) -> float:
         channels = [int(color[i:i + 2], 16) / 255 for i in (1, 3, 5)]
@@ -161,3 +169,14 @@ def test_generated_resources_match_the_python_hash(tmp_path):
     saved = json.loads((tmp_path / "startup_resources.json").read_text(encoding="utf-8"))
     assert saved["content_hash"] == manifest["content_hash"]
     assert ROOT.joinpath("mf4_analyzer/startup_visual_contract.py").is_file()
+
+
+def test_native_launcher_reads_the_packaged_panel_art():
+    source = (ROOT / "native/startup_launcher/launcher_win32.cc").read_text(encoding="utf-8")
+    assert r'L"_internal\\assets\\icons\\startup_panel_"' in source
+    for theme in THEME_IDS:
+        path = startup_panel_path(theme)
+        assert path == ROOT / "assets" / "icons" / f"startup_panel_{theme}.png"
+        assert path.is_file()
+    # A GDI+ object that outlives GdiplusShutdown crashes on exit.
+    assert source.rindex("state.background.reset();") < source.rindex("GdiplusShutdown(")

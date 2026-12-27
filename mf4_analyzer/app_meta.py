@@ -37,3 +37,9 @@ def app_shortcut_icon_path(theme: str) -> Path | None:
     """.ico a Windows shortcut uses for a theme; ``None`` means the EXE's own icon."""
     stem = _APP_ICON_STEMS.get(theme, "tracelab")
     return None if stem == "tracelab" else asset_path("icons", f"{stem}.ico")
+
+
+def startup_panel_path(theme: str) -> Path:
+    """Startup panel background for a theme. It sits with the icons, which every
+    package already carries. The Windows launcher builds the same name."""
+    return asset_path("icons", f"startup_panel_{theme}.png")
