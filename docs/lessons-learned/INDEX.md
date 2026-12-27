@@ -435,6 +435,7 @@ lesson by default.
 | [Repaint chart strokes at the export density](qt-chart-export-bypass-screen-caches.md) | Changing chart copy, PNG export, render density or screen curve caches. | See lesson |
 | [UltraView 刷新时保留旧分组的父控件](ultraview-retired-library-group-queued-show.md) | View 库增删卡片、连续搜索，或同一轮事件内重复替换布局中的控件。 | See lesson |
 | [页面着色按按钮的逻辑尺寸请求图标](page-accent-request-logical-icon-size.md) | 高分屏上图标变小、外框正常，或修改页面着色与主题图标绘制。 | See lesson |
+| [普通下拉框要核对非首项的弹出位置](combo-popup-anchor-selected-row.md) | 调整下拉列表的弹出方向、样式或窗口顶部的文件选择器。 | See lesson |
 | [模板撤销要覆盖首次显示后的默认值](view-template-undo-after-initial-projection.md) | 按 View 的前后快照决定能否撤销，尤其是懒绘制和 Windows 延迟激活。 | See lesson |
 | [区分本机历史配置和外部模板的限制](local-migration-and-portable-template-limits.md) | 迁移本机配置、复用导入校验或新增可选设置。 | See lesson |
 | [在滚动区布局完成后检查控件边界](view-template-scroll-viewport-geometry.md) | Qt 滚动区域内有固定宽度下拉框，或需要按可见宽度切换布局。 | See lesson |

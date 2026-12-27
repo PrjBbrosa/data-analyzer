@@ -13,6 +13,9 @@ QDoubleSpinBox {
     selection-background-color: {{CONTROL_TEXT_SELECTION_BG}};
     selection-color: {{CONTROL_TEXT_SELECTION_TEXT}};
 }
+/* Use Qt's drop-down list placement, including its screen-edge fallback.
+ * The macOS menu style aligns the selected row over the input instead. */
+QComboBox:!editable { combobox-popup: 0; }
 QLineEdit:hover,
 QComboBox:hover,
 QSpinBox:hover,

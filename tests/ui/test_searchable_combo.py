@@ -310,3 +310,44 @@ def test_delegate_reads_the_active_theme_colors(qapp):
     delegate = _TwoLineChannelDelegate()
     assert delegate._MAIN_COLOR.name() == "#111827"
     assert delegate._HIGHLIGHT_COLOR.name() == "#0b73e7"
+
+
+def test_long_channel_preserves_both_ends_without_changing_edit_text(qapp, qtbot):
+    from PyQt5.QtWidgets import QPushButton, QWidget
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    host = QWidget()
+    qtbot.addWidget(host)
+    combo = SearchableComboBox(host)
+    combo.setGeometry(0, 0, 230, 32)
+    other = QPushButton("focus", host)
+    other.move(0, 50)
+    part = "_NominalSteerTorque_" * 2
+    names = [
+        f"111{part}{part}123",
+        f"222{part}{part}123",
+        f"111{part}{part}789",
+        f"111{part}different middle{part}123",
+    ]
+    combo.addItems(names)
+    host.show()
+    qtbot.waitExposed(host)
+    other.setFocus()
+    qapp.processEvents()
+    images = []
+    for index, name in enumerate(names):
+        combo.setCurrentIndex(index)
+        edit = combo.lineEdit()
+        assert not edit.hasFocus()
+        edit.setCursorPosition(len(name))
+        qapp.processEvents()
+        images.append(edit.grab().toImage())
+        assert edit.text() == combo.currentText() == name
+        assert combo.itemData(index, Qt.ToolTipRole) == name
+    assert images[0] == images[3], "only the middle should be elided"
+    assert images[0] != images[1], "prefix was clipped"
+    assert images[0] != images[2], "suffix was clipped"
+    combo.setFocus()
+    edit.selectAll()
+    assert edit.selectedText() == names[-1]

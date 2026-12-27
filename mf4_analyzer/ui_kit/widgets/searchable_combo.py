@@ -13,8 +13,8 @@ import re
 from contextlib import contextmanager
 
 from PyQt5.QtCore import QSortFilterProxyModel, QSize, Qt, QVariant
-from PyQt5.QtGui import QColor, QFont
-from PyQt5.QtWidgets import QComboBox, QCompleter, QStyledItemDelegate, QStyle
+from PyQt5.QtGui import QColor, QFont, QPainter, QPalette
+from PyQt5.QtWidgets import QComboBox, QCompleter, QLineEdit, QStyledItemDelegate, QStyle
 
 from ..combo_popup_shell import prepare_combo_popup
 from ..themes.active import WORKSPACE_COLORS
@@ -291,10 +291,30 @@ class _TwoLineChannelDelegate(QStyledItemDelegate):
         painter.restore()
 
 
+class _ChannelNameEdit(QLineEdit):
+    """Elide the idle field at paint time only. Editing always uses the full name."""
+
+    def paintEvent(self, event):
+        text = self.text()
+        if self.hasFocus() or not text:
+            return super().paintEvent(event)
+        # The combo owns the surrounding frame. Match QLineEdit's text inset.
+        rect = self.contentsRect().marginsRemoved(self.textMargins()).adjusted(2, 0, -2, 0)
+        label = self.fontMetrics().elidedText(text, Qt.ElideMiddle, rect.width())
+        if label == text:
+            return super().paintEvent(event)
+        painter = QPainter(self)
+        try:
+            painter.setPen(self.palette().color(QPalette.Text))
+            painter.drawText(rect, self.alignment() | Qt.TextSingleLine, label)
+        finally:
+            painter.end()
+
+
 class SearchableComboBox(QComboBox):
     def __init__(self, parent=None):
         super().__init__(parent)
-        self.setEditable(True)
+        self.setLineEdit(_ChannelNameEdit(self))
         self.lineEdit().setPlaceholderText("输入关键词搜索通道")
         self.setToolTip("可输入关键词搜索通道，也可点击右侧箭头选择。")
         self.setInsertPolicy(QComboBox.NoInsert)

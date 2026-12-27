@@ -149,3 +149,42 @@ def test_searchable_combo_completer_popup_gets_shared_shell(qapp):
     assert bool(flags & Qt.FramelessWindowHint)
     assert bool(flags & Qt.NoDropShadowWindowHint)
     combo.deleteLater()
+
+
+def test_dropdown_placement_is_independent_of_current_row(qapp, qtbot):
+    from PyQt5.QtCore import QPoint
+    from PyQt5.QtWidgets import QWidget
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    qapp.setStyle("Fusion")
+    load_stylesheet(qapp)
+    host = QWidget()
+    qtbot.addWidget(host)
+    screen = qapp.primaryScreen().availableGeometry()
+    host.setGeometry(screen.center().x() - 160, screen.top() + 40, 320, 160)
+    combo = QComboBox(host)
+    combo.setGeometry(20, 10, 240, 32)
+    combo.addItems(["first", "second", "third"])
+    host.show()
+    qtbot.waitExposed(host)
+    for index in (0, 2):
+        combo.setCurrentIndex(index)
+        combo.showPopup()
+        try:
+            qtbot.waitUntil(combo.view().window().isVisible)
+            popup = combo.view().window().frameGeometry()
+            # The Fusion list and field share one pixel of border.
+            assert popup.top() >= combo.mapToGlobal(QPoint(0, combo.height() - 1)).y()
+            assert popup.bottom() <= screen.bottom()
+        finally:
+            combo.hidePopup()
+
+    host.move(host.x(), screen.bottom() - host.frameGeometry().height() - 8)
+    combo.move(20, host.height() - combo.height() - 5)
+    qapp.processEvents()
+    combo.showPopup()
+    try:
+        qtbot.waitUntil(combo.view().window().isVisible)
+        assert combo.view().window().frameGeometry().bottom() <= combo.mapToGlobal(QPoint()).y()
+    finally:
+        combo.hidePopup()
