@@ -2485,8 +2485,8 @@ class UltraViewPage(QWidget):
         self._apply_library_rows(coerced)
 
     def _apply_library_rows(self, rows: Sequence[LibraryRow]) -> None:
-        self._library.set_rows(rows)
-        self._library.set_on_board(membership_set(self._board))
+        membership = membership_set(self._board)
+        self._library.set_rows([row.with_membership(membership) for row in rows])
 
     def _flush_projection_batch(self) -> None:
         """Apply one deferred projection, unless a drag owns widget lifetime."""
@@ -2670,7 +2670,9 @@ class UltraViewPage(QWidget):
                 self._pending_viewport_restore = {}
             self._sync_empty_board_cue()
             return
-        self._library.set_on_board(membership_set(board))
+        # Pending rows will project the final Board membership when the batch ends.
+        if self._pending_library_rows is None:
+            self._library.set_on_board(membership_set(board))
         if switching and self._projection_batch_depth:
             self._pending_viewport_restore = {}
             self._refresh_projection()

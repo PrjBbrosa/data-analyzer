@@ -5,7 +5,7 @@ typed intents and do not import the page host, FreeGridBoard, or MainWindow.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Mapping, Sequence
 
 from PyQt5.QtCore import QPoint, QRect, QRectF, QSize, QTimer, Qt, pyqtSignal
@@ -119,6 +119,13 @@ class LibraryRow:
     status: str = ""
     on_board: bool = False
     source_summary: str = ""
+
+    def with_membership(self, membership: set[UltraViewRef]) -> LibraryRow:
+        ref = parse_ref_payload({"section": self.section, "view_id": self.view_id})
+        if ref is None or (ref in membership) == self.on_board:
+            return self
+        return replace(self, on_board=ref in membership)
+
 
 def coerce_library_row(row: LibraryRow | Mapping[str, Any]) -> LibraryRow:
     if isinstance(row, LibraryRow):
@@ -550,22 +557,7 @@ class ViewLibraryPanel(QFrame):
         self._rebuild()
 
     def set_on_board(self, membership: set[UltraViewRef]) -> None:
-        updated: list[LibraryRow] = []
-        for row in self._rows:
-            parsed = parse_ref_payload({"section": row.section, "view_id": row.view_id})
-            on_board = parsed in membership if parsed is not None else row.on_board
-            if on_board != row.on_board:
-                row = LibraryRow(
-                    section=row.section,
-                    view_id=row.view_id,
-                    name=row.name,
-                    tab_color=row.tab_color,
-                    status=row.status,
-                    on_board=on_board,
-                    source_summary=row.source_summary,
-                )
-            updated.append(row)
-        self._rows = updated
+        self._rows = [row.with_membership(membership) for row in self._rows]
         self._rebuild()
 
     def set_selected(self, section: str, view_id: str) -> None:
@@ -614,7 +606,7 @@ class ViewLibraryPanel(QFrame):
         self._pin.setAccessibleName(label)
 
     def _rebuild(self) -> None:
-        # Effects are owned by their row widgets.  Clear them before detaching
+        # Effects are owned by their row widgets.  Clear them before retiring
         # a group host so selection remains an _selected projection, never a
         # lingering QObject/effect owned by a soon-to-die row.
         for row_widget in self._row_widgets:
@@ -623,7 +615,9 @@ class ViewLibraryPanel(QFrame):
             item = self._body_layout.takeAt(0)
             widget = item.widget()
             if widget is not None:
-                widget.setParent(None)
+                # A queued layout show can run before DeferredDelete. Keep the
+                # parent so a retired group can never flash as a top-level window.
+                widget.hide()
                 widget.deleteLater()
         self._row_widgets = []
         self._section_frames = {}

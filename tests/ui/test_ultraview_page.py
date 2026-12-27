@@ -916,6 +916,49 @@ def test_projection_batch_collapses_multiple_preview_updates(qtbot):
     assert calls == [1]
 
 
+def test_library_add_rebuilds_once_with_final_membership(qtbot, qapp, monkeypatch):
+    harness = _Harness(qtbot)
+    page = harness.page
+    page.set_library_visible(True)
+    qapp.processEvents()
+    panel = page.library_panel()
+    row = next(w for w in panel.row_widgets() if w.row().view_id == "time-1")
+    rebuilds = []
+    rebuild = panel._rebuild
+
+    def counted():
+        rebuild()
+        rebuilds.append(panel._groups_host)
+
+    monkeypatch.setattr(panel, "_rebuild", counted)
+    # Coordinator refreshes rows before the active Board in the same batch.
+    with page.projection_batch():
+        page.set_library_rows(_rows())
+        QTest.mouseClick(row._add, Qt.LeftButton)
+    assert len(rebuilds) == 1
+    current = next(w for w in panel.row_widgets() if w.row().view_id == "time-1")
+    assert current.row().on_board and current._add.property("action") == "remove"
+    assert page.card_widget("time", "time-1") is not None
+
+
+def test_library_queued_show_cannot_promote_retired_group_to_window(qtbot, qapp):
+    harness = _Harness(qtbot)
+    harness.page.set_library_visible(True)
+    qapp.processEvents()
+    panel = harness.page.library_panel()
+    # Replace a new group before Qt delivers the layout's queued show.
+    panel.search_field().setText("道路")
+    retired = panel._groups_host
+    panel.search_field().clear()
+    QCoreApplication.sendPostedEvents(retired, QEvent.MetaCall)
+    assert not retired.isWindow()
+    assert not retired.isVisible()
+    QCoreApplication.sendPostedEvents(retired, QEvent.DeferredDelete)
+    assert sip.isdeleted(retired)
+    qapp.processEvents()
+    assert panel._groups_host.isVisible()
+
+
 def test_projection_batch_delays_library_rows_until_exit(qtbot):
     harness = _Harness(qtbot)
     calls = []
