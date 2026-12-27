@@ -25,7 +25,12 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.7.2. UltraView fills missing previews when
+The current baseline is TraceLab 8.7.3. Time-domain View templates can store
+axis settings, filters and layout alongside channels. You can preview a
+template, compare it with the current View and undo its application. Chart
+copies and exports redraw curves at the output resolution by default.
+
+In 8.7.2, UltraView gained the ability to fill missing previews when
 Views are placed, replaced or rebound. Board text scales with the canvas, and
 the Layout panel switches between free placement and templates. Interactive
 and batch order analysis use the time span shared by the signal and speed

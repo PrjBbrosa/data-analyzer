@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TraceLab v8.7.2 · 使用说明</title>
+<title>TraceLab v8.7.3 · 使用说明</title>
 <!-- ===== FONTS ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -263,11 +263,11 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 {
   "meta": {
     "title": "TraceLab",
-    "version": "v8.7.2",
-    "versionLabel": "使用说明 · V8.7.2",
+    "version": "v8.7.3",
+    "versionLabel": "使用说明 · V8.7.3",
     "subtitle": "从导入数据到分析与导出，一份可直接照做的操作指南",
     "docVersion": "3.2",
-    "updated": "2026-12-25",
+    "updated": "2026-12-27",
     "credit": "GC02689"
   },
   "slides": [
@@ -887,7 +887,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "照着做",
       "kicker": "PLAYBOOK",
       "title": "三个常见场景，<c>照着做就行</c>",
-      "foot": "TraceLab v8.7.2 · 使用说明",
+      "foot": "TraceLab v8.7.3 · 使用说明",
       "density": "compact",
       "blocks": [
         {
@@ -933,7 +933,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         {
           "type": "lead",
           "center": true,
-          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.7.2"
+          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.7.3"
         }
       ]
     },
@@ -942,6 +942,15 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
   ],
 
   "changelog": [
+    { "v": "v8.7.3", "date": "2026-12-27", "items": [
+      "时域「通道配置」升级为「View 模板」，可一起保存横坐标、滤波、排布和纵轴范围。套用前可预览曲线、对照差异，套用后可撤销。",
+      "在「管理模板」里可直接修改设置和共轴组，无需打开文件。纵轴范围选「自动」后，每次套用都会按新数据缩放。",
+      "复制和导出图表时，默认按输出分辨率重绘曲线。复制时可临时选择倍率，复制后屏幕上的曲线保持原有清晰度。",
+      "UltraView 移除了套索和演示模式。要同时选中卡片和标注，按 V 后在空白处拖动框选。",
+      "通道编辑窗口将单通道运算、双通道运算和导出与删除分成三栏。下拉列表在输入框下方展开，长通道名保留首尾。",
+      "启动界面和应用图标随主题切换，修复高分屏上部分图标偏小的问题。",
+      "修复多采样率文件在时域切换到「叠加」时报错的问题，减少单游标完整读数面板更新时的抖动。"
+    ] },
     { "v": "v8.7.2", "date": "2026-12-25", "items": [
       "UltraView（总览）的「布局」面板可切换「自由摆放」和「模板」。拖动或调整卡片大小时会显示对齐线。",
       "添加、替换、重新绑定或放回 View 时，自动补齐缺失的预览。补图时主窗口可能短暂切换 View，完成后回到原处。没有结果的分析页仍显示「暂无结果」，不会自动计算。",
