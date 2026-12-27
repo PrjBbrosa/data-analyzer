@@ -177,6 +177,23 @@ def run_layout_probe(app: QApplication | None = None) -> int:
         app.processEvents()
         _record(records, unsaved, prompt_id="unsaved_project", output_dir=output_dir)
 
+        # Capture the buttons after page tinting and toolbar layout. The source
+        # QIcon alone cannot reveal a glyph that shrank inside its button.
+        from mf4_analyzer.ui.chart_stack.stack import ChartStack
+        from mf4_analyzer.ui.toolbar import Toolbar
+
+        workspace = Toolbar()
+        charts = ChartStack(defer_analysis_charts=True)
+        owned.extend((workspace, charts))
+        workspace.resize(1280, 44)
+        charts.resize(1280, 540)
+        workspace.show()
+        charts.show()
+        app.processEvents()
+        _record(records, workspace, prompt_id="probe_workspace_toolbar", output_dir=output_dir)
+        _record(records, charts._time_card.toolbar, prompt_id="probe_time_toolbar", output_dir=output_dir)
+        _record(records, charts._time_card._rows_btn, prompt_id="probe_subplot_rows", output_dir=output_dir)
+
         host, popover = _cursor_popover_demo(app)
         owned.extend((host, popover))
         screen = app.primaryScreen()

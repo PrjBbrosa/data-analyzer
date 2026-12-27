@@ -67,6 +67,10 @@ def test_run_layout_probe_writes_json_and_isolates_qsettings(qapp, tmp_path, mon
     assert "probe_synthetic_dialog" in ids
     assert "probe_batch_preview_30" in ids
     assert "unsaved_project" in ids
+    for name in ("probe_workspace_toolbar", "probe_time_toolbar", "probe_subplot_rows"):
+        record = next(demo for demo in payload["demos"] if demo["prompt_id"] == name)
+        assert record["visible"]
+        assert (tmp_path / record["screenshot"]).is_file()
     settings_file = QSettings().fileName()
     assert "MF4Analyzer" not in settings_file
     assert "DataAnalyzer" not in settings_file

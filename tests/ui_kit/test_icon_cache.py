@@ -333,3 +333,43 @@ for size in (16, 20, 24):
                  QT_AUTO_SCREEN_SCALE_FACTOR="0"),
         cwd=Path(__file__).resolve().parents[2], check=True, timeout=30,
     )
+
+
+@pytest.mark.parametrize("scale", ["1", "1.25", "1.5", "2"])
+def test_page_accent_preserves_icon_coverage(scale):
+    """Tinting a real button must preserve the glyph, including its transparent margin."""
+    import subprocess
+    import sys
+
+    probe = """
+from PyQt5.QtCore import QSize
+from PyQt5.QtGui import QIcon, QImage
+from PyQt5.QtWidgets import QApplication, QToolButton
+from mf4_analyzer.qt_app_support import configure_high_dpi
+from mf4_analyzer.ui_kit.icons import Icons
+from mf4_analyzer.ui_kit.page_accent import set_page_accent
+configure_high_dpi()
+app = QApplication([])
+for factory, size, role in ((Icons.subplot_rows, 20, "icon"), (Icons.annotate, 18, "selected"),
+                            (Icons.mode_fft, 16, "tab"), (Icons.chevron_down, 12, "quiet")):
+    button = QToolButton()
+    source = factory()
+    button.setCheckable(role in ("tab", "selected"))
+    button.setIconSize(QSize(size, size))
+    button.setIcon(source)
+    set_page_accent(button, "time", role)
+    for state in (QIcon.Off, QIcon.On) if button.isCheckable() else (QIcon.Off,):
+        for mode in (QIcon.Normal, QIcon.Disabled):
+            raw = source.pixmap(button.iconSize(), mode, state)
+            actual = button.icon().pixmap(button.iconSize(), mode, state)
+            assert not raw.isNull() and actual.devicePixelRatio() == raw.devicePixelRatio()
+            expected = raw.toImage().convertToFormat(QImage.Format_Alpha8)
+            assert actual.toImage().convertToFormat(QImage.Format_Alpha8) == expected, (
+                factory.__name__, mode, state)
+"""
+    subprocess.run(
+        [sys.executable, "-c", probe],
+        env=dict(os.environ, QT_QPA_PLATFORM="offscreen", QT_SCALE_FACTOR=scale,
+                 QT_AUTO_SCREEN_SCALE_FACTOR="0"),
+        cwd=Path(__file__).resolve().parents[2], check=True, timeout=30,
+    )

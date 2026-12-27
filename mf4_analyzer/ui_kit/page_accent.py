@@ -147,7 +147,9 @@ def _tinted_icon(button, source, colors, role):
     if colors.graphite_fill is None and role == "quiet":
         ink = colors.quiet_text
     icon = QIcon()
-    size = button.iconSize() * 2
+    # QIcon.pixmap takes a logical size and applies the screen DPR itself.
+    # Oversized requests pad fixed-size glyphs, shrinking them on the button.
+    size = button.iconSize()
     for state in (QIcon.Off, QIcon.On) if button.isCheckable() else (QIcon.Off,):
         color = ink
         if role == "tab" and state == QIcon.Off:
