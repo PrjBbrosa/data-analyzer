@@ -26,6 +26,9 @@ QLabel#toastText {
 QLabel#toastIcon {
     min-width: 18px;
     max-width: 18px;
+    /* Both sides fixed: a taller row stretched it, a shorter one lost the radius. */
+    min-height: 18px;
+    max-height: 18px;
     qproperty-alignment: AlignCenter;
     border-radius: 9px;
     color: {{WORKSPACE_TOAST_ICON_TEXT}};

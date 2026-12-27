@@ -360,3 +360,38 @@ def test_statistics_panel_empty_stats_clears(qapp, qtbot):
     panel.update_stats({'a': _stats()})
     panel.update_stats({})
     assert panel.tree.topLevelItemCount() == 0
+
+
+@pytest.mark.parametrize("actions", [(), (("撤销", lambda: None),)])
+@pytest.mark.parametrize("level", ["info", "success", "warning", "error"])
+def test_toast_icon_is_a_circle_with_or_without_a_button(qapp, qtbot, level, actions):
+    from mf4_analyzer.ui.widgets.toast import Toast
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    host.resize(600, 300)
+    old = qapp.styleSheet()
+    load_stylesheet(qapp)
+    try:
+        host.show()
+        toast = Toast(host)
+        toast.show_message("已套用", level, actions)
+        qapp.processEvents()
+        icon = toast._icon
+        assert (icon.width(), icon.height()) == (18, 18)
+        # Qt drops a border-radius larger than half the side, leaving a square.
+        toast.setGraphicsEffect(None)
+        image = toast.grab().toImage()
+        dpr = image.devicePixelRatio()
+        box = icon.geometry()
+
+        def pixel(x, y):
+            return image.pixelColor(int(x * dpr), int(y * dpr))
+
+        background = pixel(box.left() - 3, box.center().y())
+        assert pixel(box.left(), box.top()) == background
+        assert pixel(box.left() + 2, box.center().y()) != background
+        assert abs(icon.geometry().center().y() - toast._msg.geometry().center().y()) <= 1
+    finally:
+        qapp.setStyleSheet(old)
