@@ -1,15 +1,17 @@
 """The OS-drawn window frame follows the application theme."""
+import gc
 import logging
 
 import pytest
 from PyQt5.QtCore import QEvent, Qt
 from PyQt5.QtGui import QColor, QHideEvent, QPaintEvent, QPalette, QShowEvent
-from PyQt5.QtWidgets import QDialog, QMainWindow, QWidget
+from PyQt5.QtWidgets import QColorDialog, QDialog, QFileDialog, QMainWindow, QWidget
 
 from mf4_analyzer.ui_kit import native_window
 from mf4_analyzer.ui_kit.native_window import (
     DWMWA_BORDER_COLOR,
     DWMWA_CAPTION_COLOR,
+    DWMWA_CLOAK,
     DWM_USE_SYSTEM_DEFAULT,
     DWMWA_TEXT_COLOR,
     DWMWA_USE_IMMERSIVE_DARK_MODE,
@@ -30,10 +32,21 @@ class FakeApi:
         self.calls = []
         self.refreshed = []
         self._failing = set(failing)
+        self.cloaked = set()
+
+    def is_cloaked(self, hwnd):
+        return hwnd in self.cloaked
 
     def set_attribute(self, hwnd, attribute, value):
         self.calls.append((hwnd, attribute, value))
-        return -2147024809 if attribute in self._failing else 0  # E_INVALIDARG
+        if attribute in self._failing:
+            return -2147024809  # E_INVALIDARG
+        if attribute == DWMWA_CLOAK:
+            (self.cloaked.add if value else self.cloaked.discard)(hwnd)
+        return 0
+
+    def cloak_calls(self):
+        return [value for _, attribute, value in self.calls if attribute == DWMWA_CLOAK]
 
     def refresh_frame(self, hwnd):
         self.refreshed.append(hwnd)
@@ -144,6 +157,111 @@ def test_new_windows_are_themed_on_first_show_once_per_theme(qtbot, monkeypatch)
     qtbot.addWidget(popup)
     filt.eventFilter(popup, show)
     assert int(popup.winId()) not in {target for target, _, _ in api.calls}
+
+
+@pytest.mark.parametrize("frame", [GRAPHITE, LIGHT])
+@pytest.mark.parametrize("kind", ["dialog", "tool", "markup"])
+def test_waits_for_the_first_content_frame_on_every_show(qtbot, qapp, monkeypatch, frame, kind):
+    monkeypatch.setattr(native_window.active, "native_frame", lambda: frame)
+    api = FakeApi()
+    filt = native_window._NativeFrameFilter(None, api)
+    window = QWidget(None, Qt.Window) if kind == "markup" else QDialog()
+    if kind == "markup":
+        window.setProperty("tracelabDeferFirstFrame", True)
+    elif kind == "tool":
+        window.setWindowFlags(Qt.Window)
+    qtbot.addWidget(window)
+    window.installEventFilter(filt)
+    changes = []
+
+    class OpaqueBody(QWidget):
+        def paintEvent(self, event):
+            changes.append(api.cloak_calls())
+            super().paintEvent(event)
+
+    body = OpaqueBody(window)
+    body.setAttribute(Qt.WA_OpaquePaintEvent)
+    body.setGeometry(window.rect())
+    for n in range(2):
+        changes.clear()
+        window.show()
+        gc.collect()  # Qt owns the QWindow; do not rely on a cached Python wrapper.
+        qtbot.waitUntil(lambda: bool(changes))
+        assert changes[0] == [1, 0] * n + [1]
+        qtbot.waitUntil(lambda: api.cloak_calls() == [1, 0] * (n + 1))
+        window.hide()
+        qapp.processEvents()
+
+
+def test_hide_before_first_expose_then_reopen_cancels_the_old_reveal(qtbot, qapp):
+    api = FakeApi()
+    filt = native_window._NativeFrameFilter(None, api)
+    dialog = QDialog()
+    qtbot.addWidget(dialog)
+    dialog.installEventFilter(filt)
+    dialog.show()
+    dialog.hide()
+    assert api.cloak_calls() == [1, 0]
+    dialog.show()
+    qtbot.waitUntil(lambda: api.cloak_calls() == [1, 0, 1, 0])
+    qapp.processEvents()
+    assert not api.cloaked
+    assert dialog.isVisible()
+
+
+def test_native_dialogs_and_special_surfaces_are_left_alone(qtbot):
+    transparent = QDialog()
+    transparent.setAttribute(Qt.WA_TranslucentBackground)
+    probe = QDialog()
+    probe.setAttribute(Qt.WA_DontShowOnScreen)
+    for widget in (transparent, probe, QMainWindow(), QColorDialog(), QFileDialog(), QWidget()):
+        qtbot.addWidget(widget)
+        assert not native_window._wait_for_content(widget)
+
+
+@pytest.mark.parametrize("preexisting", [False, True])
+def test_unavailable_or_existing_cloak_is_never_released(qtbot, qapp, preexisting):
+    api = FakeApi(failing=() if preexisting else (DWMWA_CLOAK,))
+    filt = native_window._NativeFrameFilter(None, api)
+    dialog = QDialog()
+    qtbot.addWidget(dialog)
+    dialog.installEventFilter(filt)
+    if preexisting:
+        api.cloaked.add(int(dialog.winId()))
+    dialog.show()
+    qapp.processEvents()
+    dialog.hide()
+    assert api.cloak_calls() == ([] if preexisting else [1])
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+def test_failed_reveal_retries_and_never_leaves_a_hidden_modal_window(qtbot, failures):
+    class FlakyDwm(FakeApi):
+        attempts = 0
+
+        def set_attribute(self, hwnd, attribute, value):
+            if attribute == DWMWA_CLOAK and value == 0:
+                self.attempts += 1
+                if self.attempts <= failures:
+                    return -1
+            return super().set_attribute(hwnd, attribute, value)
+
+    api = FlakyDwm()
+    filt = native_window._NativeFrameFilter(None, api)
+    dialog = QDialog()
+    qtbot.addWidget(dialog)
+    dialog.installEventFilter(filt)
+    dialog.setModal(True)
+    dialog.show()
+    qtbot.waitUntil(lambda: api.attempts == 2, timeout=1000)
+    if failures == 2:
+        assert not dialog.isVisible()
+        assert not dialog.testAttribute(Qt.WA_WState_Created)
+        dialog.show()
+        qtbot.waitUntil(lambda: api.attempts == 3)
+        assert DWMWA_USE_IMMERSIVE_DARK_MODE in api.attributes(int(dialog.winId()))
+    assert dialog.isVisible()
+    assert not api.is_cloaked(int(dialog.winId()))
 
 
 def test_dark_dialog_primes_only_until_first_paint_or_hide(qtbot, monkeypatch):

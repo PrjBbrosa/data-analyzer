@@ -14,9 +14,10 @@ import logging
 import sys
 from ctypes import wintypes
 
-from PyQt5.QtCore import QEvent, QObject, Qt
-from PyQt5.QtGui import QGuiApplication
-from PyQt5.QtWidgets import QDialog
+from PyQt5 import sip
+from PyQt5.QtCore import QEvent, QObject, Qt, QTimer
+from PyQt5.QtGui import QGuiApplication, QPlatformSurfaceEvent
+from PyQt5.QtWidgets import QColorDialog, QDialog, QFileDialog, QFontDialog, QMessageBox
 
 from .application_events import install_application_event_filter
 from .themes import active
@@ -30,6 +31,8 @@ DWMWA_USE_IMMERSIVE_DARK_MODE_LEGACY = 19
 DWMWA_BORDER_COLOR = 34
 DWMWA_CAPTION_COLOR = 35
 DWMWA_TEXT_COLOR = 36
+DWMWA_CLOAK = 13
+DWMWA_CLOAKED = 14
 # SDK name DWMWA_COLOR_DEFAULT: a sentinel that hands the attribute back to
 # the system, not a color value.
 DWM_USE_SYSTEM_DEFAULT = 0xFFFFFFFF
@@ -129,6 +132,8 @@ class _WindowsApi:
         dwm.DwmSetWindowAttribute.argtypes = (
             wintypes.HWND, wintypes.DWORD, ctypes.c_void_p, wintypes.DWORD)
         dwm.DwmSetWindowAttribute.restype = ctypes.c_long
+        dwm.DwmGetWindowAttribute.argtypes = dwm.DwmSetWindowAttribute.argtypes
+        dwm.DwmGetWindowAttribute.restype = ctypes.c_long
         user32 = ctypes.WinDLL("user32", use_last_error=True)
         user32.SetWindowPos.argtypes = (
             wintypes.HWND, wintypes.HWND, ctypes.c_int, ctypes.c_int,
@@ -139,6 +144,17 @@ class _WindowsApi:
         user32.RedrawWindow.restype = wintypes.BOOL
         self._dwm = dwm
         self._user32 = user32
+
+    def is_cloaked(self, hwnd: int) -> bool:
+        flags = wintypes.DWORD()
+        result = self._dwm.DwmGetWindowAttribute(
+            hwnd, DWMWA_CLOAKED, ctypes.byref(flags), ctypes.sizeof(flags))
+        # Leave an existing shell/owner cloak alone. If the query is not
+        # supported either, do not take ownership of the window's visibility.
+        if result and (DWMWA_CLOAKED, result) not in self._rejected:
+            self._rejected.add((DWMWA_CLOAKED, result))
+            _LOGGER.info("DWM cloak query unavailable (HRESULT 0x%08X)", result & 0xFFFFFFFF)
+        return bool(result or flags.value)
 
     def set_attribute(self, hwnd: int, attribute: int, value: int) -> int:
         # BOOL and COLORREF are both 32-bit.
@@ -249,6 +265,94 @@ def apply_native_frame(app, *, platform=None, api=None) -> int:
     return updated
 
 
+def _wait_for_content(widget):
+    if (widget.testAttribute(Qt.WA_TranslucentBackground)
+            or widget.testAttribute(Qt.WA_DontShowOnScreen)
+            or widget.windowOpacity() != 1.0
+            or type(widget).__module__.startswith("mf4_analyzer.acquisition_ui.")):
+        return False
+    if isinstance(widget, QDialog):
+        return not isinstance(widget, (QFileDialog, QColorDialog, QFontDialog, QMessageBox))
+    return widget.property("tracelabDeferFirstFrame") is True
+
+
+class _FirstContentFrame(QObject):
+    """Allow Qt to compose the backing store before DWM presents the window."""
+
+    def __init__(self, widget, handle, hwnd, api):
+        # QWidget keeps this Python filter alive. A transient wrapper returned
+        # by windowHandle() alone can disappear before the first Expose.
+        super().__init__(widget)
+        self._handle = handle
+        self._hwnd = hwnd
+        self._api = api
+        self._retrying = False
+        self._timer = QTimer(self)
+        self._timer.setSingleShot(True)
+        self._timer.timeout.connect(self._release)
+        handle.installEventFilter(self)
+        # Fail open even if a platform plugin never sends a usable expose.
+        self._timer.start(500)
+
+    @classmethod
+    def arm(cls, widget, api):
+        handle = widget.windowHandle()
+        if handle is None:
+            return
+        hwnd = int(handle.winId())
+        try:
+            if api.is_cloaked(hwnd) or api.set_attribute(hwnd, DWMWA_CLOAK, 1):
+                return
+        except OSError:
+            _LOGGER.exception("could not defer first frame for %s", type(widget).__name__)
+            return
+        cls(widget, handle, hwnd, api)
+
+    def eventFilter(self, handle, event):
+        if event.type() == QEvent.Expose and handle.isExposed():
+            # QWidgetWindow handles Expose synchronously. Wait for it to
+            # return: an opaque child can be the only widget that paints.
+            self._timer.start(0)
+        elif event.type() == QEvent.Hide:
+            self._release(hiding=True)
+        elif (event.type() == QEvent.PlatformSurface and
+              event.surfaceEventType() == QPlatformSurfaceEvent.SurfaceAboutToBeDestroyed):
+            # The OS drops the cloak with the HWND. Never retry on a reused ID.
+            self._detach()
+        return False
+
+    def _detach(self):
+        self._timer.stop()
+        if not sip.isdeleted(self._handle):
+            self._handle.removeEventFilter(self)
+        self.deleteLater()
+
+    def _release(self, *, hiding=False):
+        widget = self.parent()
+        if (widget is None or sip.isdeleted(widget) or sip.isdeleted(self._handle)
+                or widget.windowHandle() is not self._handle):
+            self._detach()
+            return
+        try:
+            if not self._api.set_attribute(self._hwnd, DWMWA_CLOAK, 0):
+                self._detach()
+                return
+        except OSError:
+            _LOGGER.exception("could not reveal window %d", self._hwnd)
+        if hiding or not self._retrying:
+            self._retrying = True
+            self._timer.start(0)
+            return
+        # Never trap input behind an invisible modal. Discard only the failed
+        # platform surface so a cached dialog can create a fresh HWND on reuse.
+        _LOGGER.error("DWM reveal failed twice, dismissing %s", type(widget).__name__)
+        self._detach()
+        widget.hide()
+        if not sip.isdeleted(widget) and widget.windowHandle() is self._handle:
+            widget.setProperty(_EPOCH_PROPERTY, None)
+            widget.destroy()
+
+
 class _NativeFrameFilter(QObject):
     """Theme each Windows top-level window as it first shows.
 
@@ -261,9 +365,11 @@ class _NativeFrameFilter(QObject):
         self._api = api
 
     def eventFilter(self, obj, event):
-        if (event.type() == QEvent.Show and obj.isWidgetType() and has_native_frame(obj)
-                and obj.property(_EPOCH_PROPERTY) != active.theme_epoch()):
-            _apply_widget(obj, active.native_frame(), self._api, refresh=False)
+        if event.type() == QEvent.Show and obj.isWidgetType() and has_native_frame(obj):
+            if obj.property(_EPOCH_PROPERTY) != active.theme_epoch():
+                _apply_widget(obj, active.native_frame(), self._api, refresh=False)
+            if not event.spontaneous() and obj.isVisible() and _wait_for_content(obj):
+                _FirstContentFrame.arm(obj, self._api)
         return False
 
 

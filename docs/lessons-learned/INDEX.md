@@ -444,6 +444,7 @@ lesson by default.
 | [整份写入 QSettings 前先重读](qsettings-whole-document-needs-reload.md) | 把列表或整份 JSON 存进一个 QSettings 键，启动时读入、之后整份写回。 | See lesson |
 | [列表重建后把键盘焦点还给原操作对象](view-template-rebuild-keyboard-focus.md) | 点击或按键会重建列表，且同一窗口内多个控件都处理 Delete。 | See lesson |
 | [表格 `::item` 的内边距会缩小单元格控件](qss-item-padding-shrinks-cell-widgets.md) | 表格样式写了 `::item { padding }`，又用 `setCellWidget` 放按钮。 | See lesson |
+| [Windows 开窗闪白要检查最外层窗口的首次绘制](windows-dialog-client-first-paint.md) | Windows 打开面板先闪白，或增加带原生边框的对话框和工具窗口。 | See lesson |
 
 ## Selection Rules
 

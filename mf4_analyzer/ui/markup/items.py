@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import math
 
 from PyQt5.QtCore import QLineF, QPointF, QRectF, Qt
@@ -10,12 +11,58 @@ from PyQt5.QtGui import (
     QPainterPath,
     QPainterPathStroker,
     QPen,
+    QPixmap,
     QPolygonF,
 )
-from PyQt5.QtWidgets import QGraphicsItem, QGraphicsTextItem
+from PyQt5.QtWidgets import QGraphicsItem, QGraphicsPixmapItem, QGraphicsTextItem
+from ...diagnostics import throttled
 from ...ui_kit.themes.active import WORKSPACE_COLORS
 
 _HIT_TOLERANCE = 12.0
+
+
+class _MarkupBackgroundItem(QGraphicsPixmapItem):
+    """Keep the scene and export at source resolution, downsample only the view."""
+
+    def __init__(self, pixmap):
+        super().__init__(pixmap)
+        self._preview = QPixmap()
+
+    def setPixmap(self, pixmap):
+        # A crop or undo can replace the source at the same fitted size.
+        self._preview = QPixmap()
+        super().setPixmap(pixmap)
+
+    def paint(self, painter, option, widget=None):
+        # The editor only translates and uniformly scales the source. Include
+        # the screen DPR here so a 50% view on a 2x screen remains pixel exact.
+        scale = painter.deviceTransform().m11()
+        if widget is None or scale >= 1.0:
+            if widget is not None and not self._preview.isNull():
+                self._preview = QPixmap()
+            super().paint(painter, option, widget)
+            return
+
+        # Bilinear sampling at draw time still skips hairlines below 50%.
+        # Smooth scaling before drawing filters the entire source footprint.
+        source = self.pixmap()
+        width = max(1, round(source.width() * scale))
+        height = max(1, round(source.height() * scale))
+        if (self._preview.width(), self._preview.height()) != (width, height):
+            # Release the previous size first. Zooming a large export can
+            # otherwise keep two nearly full-resolution previews resident.
+            self._preview = QPixmap()
+            self._preview = source.scaled(
+                width, height, Qt.IgnoreAspectRatio, Qt.SmoothTransformation,
+            )
+            if self._preview.isNull():
+                throttled(
+                    logging.getLogger(__name__), "markup-preview", logging.WARNING,
+                    "Could not scale markup preview to %dx%d, drawing source", width, height,
+                )
+                super().paint(painter, option, widget)
+                return
+        painter.drawPixmap(self.boundingRect(), self._preview, QRectF(self._preview.rect()))
 
 
 class _ArrowAnnotationItem(QGraphicsItem):

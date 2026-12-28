@@ -6,6 +6,7 @@ from PyQt5.QtGui import (
     QKeyEvent,
     QKeySequence,
     QMouseEvent,
+    QPainter,
     QPainterPath,
     QPen,
     QPixmap,
@@ -226,6 +227,83 @@ def test_editor_initial_show_fits_entire_large_image(qtbot):
 
     assert editor._view.transform().m11() < 1.0
     assert editor._view.transform().m22() < 1.0
+
+
+def test_markup_tool_window_participates_in_windows_first_frame_protection(qtbot):
+    from mf4_analyzer.ui_kit import native_window
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    editor = MarkupEditor(_pixmap(), parent=host)
+    # Unlike the other protected tools, the editor is not a QDialog.
+    assert native_window.has_native_frame(editor)
+    assert native_window._wait_for_content(editor)
+
+
+def test_reduced_preview_keeps_single_pixel_grid_and_original_export(qtbot):
+    source = _pixmap(1200, 800, "#ffffff")
+    painter = QPainter(source)
+    columns = range(100, 1100, 57)
+    rows = range(80, 750, 49)
+    for x in columns:
+        painter.fillRect(x, 0, 1, source.height(), Qt.black)
+    for y in rows:
+        painter.fillRect(0, y, source.width(), 1, Qt.black)
+    painter.end()
+    source.setDevicePixelRatio(2)
+    editor = MarkupEditor(source)
+    qtbot.addWidget(editor)
+    editor.resize(780, 540)
+    editor.show()
+    QApplication.processEvents()
+    view = editor._view
+    viewport = view.viewport()
+    dpr = viewport.devicePixelRatioF()
+
+    # Sample each line in the unbroken margin before the perpendicular grid.
+    # Adjacent zooms change which lines nearest-neighbour sampling misses.
+    for scale in (0.301, 0.302):
+        editor.set_zoom(scale / dpr)
+        preview = viewport.grab().toImage()
+
+        def has_ink(x, y):
+            point = (view.viewportTransform().map(QPointF(x, y)) * dpr).toPoint()
+            return any(
+                preview.pixelColor(point.x() + dx, point.y() + dy).red() < 240
+                for dx in range(-2, 3) for dy in range(-2, 3)
+            )
+
+        assert all(has_ink(x, 40) for x in columns)
+        assert all(has_ink(40, y) for y in rows)
+        assert not has_ink(40, 40)
+    source.setDevicePixelRatio(1)
+    assert editor.render_result().toImage() == source.toImage()
+
+
+def test_same_size_preview_refreshes_on_crop_and_undo(qtbot):
+    source = _pixmap(1000, 600, "#ffffff")
+    painter = QPainter(source)
+    painter.fillRect(500, 300, 500, 300, Qt.black)
+    painter.end()
+    editor = MarkupEditor(source)
+    qtbot.addWidget(editor)
+    editor.show()
+    QApplication.processEvents()
+    view = editor._view
+    viewport = view.viewport()
+
+    def sample():
+        # Keep the preview width fixed as the source changes.
+        dpr = viewport.devicePixelRatioF()
+        editor.set_zoom(320 / (editor._scene.width() * dpr))
+        point = (view.viewportTransform().map(QPointF(100, 100)) * dpr).toPoint()
+        return viewport.grab().toImage().pixelColor(point)
+
+    assert sample() == QColor(Qt.white)
+    editor.apply_crop_rect(QRectF(500, 300, 500, 300))
+    assert sample() == QColor(Qt.black)
+    editor._undo_stack.undo()
+    assert sample() == QColor(Qt.white)
 
 
 def test_editor_refits_image_when_window_grows_in_fit_mode(qtbot):

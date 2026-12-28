@@ -23,7 +23,6 @@ from PyQt5.QtWidgets import (
     QGraphicsItemGroup,
     QGraphicsLineItem,
     QGraphicsPathItem,
-    QGraphicsPixmapItem,
     QGraphicsRectItem,
     QGraphicsScene,
     QGraphicsSimpleTextItem,
@@ -47,7 +46,7 @@ from ..image_utils import pixmap_as_device_pixels as _shared_pixmap_as_device_pi
 # and ``editor_mod.<name>`` continue to resolve after the split.
 from .commands import (_AddItemCommand, _CropCommand, _MoveCommand,
                        _DeleteCommand, _GeometryCommand, _StyleCommand)
-from .items import _ArrowAnnotationItem, _TextAnnotationItem
+from .items import _ArrowAnnotationItem, _MarkupBackgroundItem, _TextAnnotationItem
 from .handles import (
     CROP_ROLE_PREFIX,
     bare_role,
@@ -194,6 +193,7 @@ class MarkupEditor(QWidget):
         self.setWindowModality(Qt.NonModal)
         self.setAttribute(Qt.WA_DeleteOnClose, True)
         self.setObjectName("MarkupEditor")
+        self.setProperty("tracelabDeferFirstFrame", True)
         self.setWindowTitle("图片标注")
 
         self._on_done = on_done
@@ -219,7 +219,7 @@ class MarkupEditor(QWidget):
         self._asking_close = False
 
         self._scene = QGraphicsScene(self)
-        self._background_item = QGraphicsPixmapItem(self._current_pixmap)
+        self._background_item = _MarkupBackgroundItem(self._current_pixmap)
         self._background_item.setZValue(0)
         self._background_item.setAcceptedMouseButtons(Qt.NoButton)
         self._background_item.setFlag(QGraphicsItem.ItemIsSelectable, False)
