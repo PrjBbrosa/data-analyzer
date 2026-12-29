@@ -131,33 +131,46 @@ def test_toolbar_frf_unselected_uses_the_same_segment_style_as_other_modes():
     assert 'Toolbar QPushButton[segment="ultraview"]' not in selector
 
 
-def test_toolbar_mode_zone_keeps_symmetric_divider_gaps_and_fixed_height(qtbot, qapp):
-    """The analysis-mode cluster is a centered zone, not hand-placed chrome."""
-    from mf4_analyzer.ui_kit import load_stylesheet
+def test_toolbar_mode_zone_keeps_button_positions_without_dividers(qtbot, qapp):
+    from PyQt5.QtCore import QPoint
 
-    qapp.setStyle("Fusion")
-    load_stylesheet(qapp)
-    tb = Toolbar()
-    qtbot.addWidget(tb)
-    tb.resize(1440, 44)
-    tb.show()
-    qtbot.wait(20)
-
-    left_divider, right_divider = tb._mode_zone_dividers
-    segment = tb._mode_segment
-    left_gap = segment.x() - (left_divider.x() + left_divider.width())
-    right_gap = right_divider.x() - (segment.x() + segment.width())
-
-    assert tb.height() == 44
-    assert left_gap == right_gap
-    assert left_divider.height() == right_divider.height() == 16
-    assert abs(tb._mode_zone.geometry().center().x() - tb.rect().center().x()) <= 1
+    tb = _show_main_toolbar(qtbot, qapp, width=980, load_qss=True)
+    zone = tb._mode_zone
+    # Captured with Fusion before removing the two 8 px markers and 12 px gaps.
+    for width, zone_width, button_lefts in (
+        (980, 268, [384, 428, 470, 512, 554]),
+        (1440, 468, [514, 598, 680, 762, 844]),
+    ):
+        tb.resize(width, 44)
+        qapp.processEvents()
+        assert tb.height() == 44
+        assert abs(zone.geometry().center().x() - tb.rect().center().x()) <= 1
+        assert zone.width() == zone_width
+        assert [b.mapTo(tb, QPoint()).x() for b in _mode_buttons(tb)] == button_lefts
+        assert tb._mode_segment.x() == zone.width() - tb._mode_segment.geometry().right() - 1 == 26
+    assert zone.findChild(QWidget, "modeZoneDivider") is None
+    assert zone.findChild(QWidget, "modeZoneDividerTick") is None
     assert tb._mode_active_dots["time"].isVisible()
     assert not tb._mode_active_dots["fft"].isVisible()
 
     tb.btn_mode_fft.click()
     assert not tb._mode_active_dots["time"].isVisible()
     assert tb._mode_active_dots["fft"].isVisible()
+
+
+def test_toolbar_mode_compact_threshold_keeps_previous_chrome_budget(qtbot, qapp, monkeypatch):
+    tb = _show_main_toolbar(qtbot, qapp, load_qss=True)
+    metrics = tb.fontMetrics()
+    # The old chrome consumed 2 × (6 margin + 8 marker + 12 gap) + 4 segment padding.
+    threshold = 56 + sum(
+        max(60, 40 + metrics.horizontalAdvance(b.text())) + 2 for b in _mode_buttons(tb)
+    )
+    monkeypatch.setattr(tb, "_mode_zone_budget", lambda: threshold - 1)
+    tb._apply_mode_compact()
+    assert tb.is_mode_compact()
+    monkeypatch.setattr(tb, "_mode_zone_budget", lambda: threshold)
+    tb._apply_mode_compact()
+    assert not tb.is_mode_compact()
 
 
 def test_toolbar_theme_toggle_keeps_its_square_under_the_icon_role_qss(qtbot, qapp):

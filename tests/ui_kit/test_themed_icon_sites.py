@@ -114,6 +114,7 @@ def ink(icon, mode=QIcon.Normal):
 
 plain = Icons.search()
 colored = themed_icon(lambda: qta.icon("mdi.eraser", color=active.WORKSPACE_COLORS["WORKSPACE_CHART_TOOL_ICON"]))
+eye = Icons.eye_open()
 close = Icons.close_file()
 focused = Icons.close_file(active=True)
 
@@ -123,12 +124,13 @@ def snapshot():
     assert normal == QColor(active.CONTROL_ICON_COLORS["ICON_CLOSE_QUIET"]).name()
     assert hover == QColor(active.CONTROL_ICON_COLORS["ICON_CLOSE_ACTIVE"]).name()
     assert hover == ink(focused) != normal
-    return ink(plain), ink(colored), normal, hover
+    return ink(plain), ink(colored), normal, hover, ink(eye)
 
 before = snapshot()
-assert before[2:] == ("#a3aebb", "#c0392b")
+assert before[2:] == ("#a3aebb", "#c0392b", "#3a4a5e")
 active._load("graphite"); theme_choice.set_current_theme("graphite")
 after = snapshot()
+assert after[-1] == active.SURFACE_COLORS["SURFACE_CAPTION_TEXT"].lower()
 active._load("precision_light"); theme_choice.set_current_theme("precision_light")
 again = snapshot()
 assert all(a != b for a, b in zip(before, after)), (before, after)

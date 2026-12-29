@@ -80,31 +80,20 @@ QWidget#viewTabBar QTabBar#viewTabs::tab:hover {
 }
 
 QWidget#viewTabBar QTabBar#viewTabs::tab:selected {
-    background-color: {{SURFACE_ACTIVE_TINT_BG}};
-    border-color: {{SURFACE_ACTIVE_EDGE}};
-    border-bottom: 2px solid {{VIEW_TAB_SELECTED_LINE}};
-    color: {{SURFACE_ACTIVE_TEXT}};
-}
-
-/* Light motion paints the 2px marker. Keep selected thickness so hit
- * geometry is unchanged; hide the static blue so the two never stack. */
-QWidget#viewTabBar QTabBar#viewTabs[paintedMarker="true"]::tab:selected {
+    background-color: {{VIEW_TAB_SELECTED_BG}};
+    border-color: {{VIEW_TAB_SELECTED_EDGE}};
+    /* Reserve the same 2px while the tab bar paints the section marker. */
     border-bottom: 2px solid {{VIEW_TAB_MARKER_GAP}};
+    color: {{VIEW_TAB_SELECTED_TEXT}};
 }
 
-/* Inline rename editor — floats over the tab on double-click. It MUST look
- * like the user is typing directly on the selected tab, NOT a separate white
- * popover box. Mirror the ::tab:selected chrome (tinted blue fill, soft blue
- * border, rounded corners) and match the tab's text metrics so the caret sits
- * where the label text is. The geometry is set in view_tabbar.py to cover the
- * tab's text region; padding here keeps the text horizontally aligned with the
- * label it replaces. */
+/* The inline editor overlays the selected label and shares its colors. */
 QWidget#viewTabBar QLineEdit#viewTabRenameEditor {
-    background-color: {{SURFACE_ACTIVE_TINT_BG}};
-    border: 1px solid {{SURFACE_ACTIVE_EDGE}};
+    background-color: {{VIEW_TAB_SELECTED_BG}};
+    border: 1px solid {{VIEW_TAB_SELECTED_EDGE}};
     border-radius: 4px;
     padding: 0 9px;
-    color: {{SURFACE_ACTIVE_TEXT}};
+    color: {{VIEW_TAB_SELECTED_TEXT}};
     font-size: 12px;
     font-weight: 600;
     selection-background-color: {{WORKSPACE_VIEW_TAB_RENAME_EDITOR_SELECTION_BG}};

@@ -151,25 +151,6 @@ QWidget#modeSegment {
     padding: 2px;
     background-color: transparent;
 }
-/* The toolbar has three peer zones: file actions, analysis mode, and
- * brand/panel controls.  The mode zone is sized by its contents; its two
- * equal QHBoxLayout gaps place the boundary markers symmetrically rather than
- * relying on hand-tuned absolute offsets. */
-Toolbar QFrame#toolbarModeZone {
-    background-color: {{SURFACE_RAISED_TINT}};
-    border-radius: 7px;
-}
-Toolbar QFrame#modeZoneDivider {
-    background-color: {{SURFACE_RAISED_TINT}};
-    border-left: 1px solid {{SURFACE_SOFT_DIVIDER}};
-    border-right: 1px solid {{SURFACE_SOFT_DIVIDER}};
-    border-radius: 3px;
-}
-Toolbar QFrame#modeZoneDividerTick {
-    background-color: {{CONTROL_ACCENT_HI}};
-    border: none;
-    border-radius: 2px;
-}
 Toolbar QFrame#modeActiveDot {
     background-color: {{WORKSPACE_MODE_ACTIVE_DOT_BG}};
     border: 1px solid {{WORKSPACE_MODE_ACTIVE_DOT_EDGE}};

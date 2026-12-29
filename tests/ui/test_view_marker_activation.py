@@ -58,7 +58,7 @@ def test_generic_viewtabbar_stays_policy_off(qtbot):
 
     assert bar.motion_policy() == POLICY_OFF
     assert not bar.motion_policy().interpolates()
-    assert bar.tabBar().property("paintedMarker") in (None, "false")
+    assert bar._marker_rect == tab_marker_rect(bar.tabBar().tabRect(0))
 
 
 def test_chartstack_and_analysis_page_enable_light_after_construction(qtbot):
@@ -297,7 +297,7 @@ def test_chartstack_user_click_interpolates_and_program_snaps(qtbot):
     QApplication.processEvents()
     card_geo = cs._time_card.geometry()
     assert bar.motion_policy() == POLICY_LIGHT
-    assert bar.tabBar().property("paintedMarker") == "true"
+    assert bar._marker_display_rect().isValid()
 
     manager.set_active(2)
     QApplication.processEvents()
@@ -489,7 +489,7 @@ def test_hide_resize_and_off_policy_restore_static_marker_without_driver(qtbot):
     _wire_switch(manager, bar)
     _click_tab_body(bar.tabBar(), 1)
     assert bar._marker_driver.is_active()
-    assert bar.tabBar().property("paintedMarker") == "true"
+    assert bar._marker_display_rect().isValid()
 
     bar.resize(bar.width() + 80, bar.height())
     QApplication.processEvents()
@@ -504,11 +504,12 @@ def test_hide_resize_and_off_policy_restore_static_marker_without_driver(qtbot):
 
     bar.show()
     QApplication.processEvents()
+    _click_tab_body(bar.tabBar(), 1)
+    assert bar._marker_driver.is_active()
     bar.set_motion_policy(POLICY_OFF)
-    assert bar.tabBar().property("paintedMarker") == "false"
-    assert not bar._marker_rect.isValid()
+    assert bar._marker_rect == tab_marker_rect(bar.tabBar().tabRect(1))
     assert not bar._marker_driver.is_active()
     manager.set_active(0)
     QApplication.processEvents()
-    assert not bar._marker_rect.isValid()
+    assert bar._marker_rect == tab_marker_rect(bar.tabBar().tabRect(0))
     assert not bar._marker_driver.is_active()

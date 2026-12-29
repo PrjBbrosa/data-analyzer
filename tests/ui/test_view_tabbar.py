@@ -178,7 +178,6 @@ def test_view_tabbar_chrome_is_shared_outside_time_domain_dock():
         'QWidget#viewTabBar QTabBar#viewTabs[density="compact"]::tab {',
         "QWidget#viewTabBar QTabBar#viewTabs::tab:hover {",
         "QWidget#viewTabBar QTabBar#viewTabs::tab:selected {",
-        'QWidget#viewTabBar QTabBar#viewTabs[paintedMarker="true"]::tab:selected {',
         "QWidget#viewTabBar QLineEdit#viewTabRenameEditor {",
         "QWidget#viewTabBar QPushButton#viewTabPlus {",
         "QWidget#viewTabBar QPushButton#viewTabPlus:hover {",
@@ -2605,16 +2604,52 @@ def _between(value, start, end):
     return lo <= value <= hi
 
 
-def test_default_policy_has_no_marker_or_active_clock(qtbot):
+def test_default_policy_has_static_marker_without_active_clock(qtbot):
     _manager, bar = _shown_bar(qtbot, count=3, active=1)
 
     assert bar.motion_policy() == POLICY_OFF
     assert not bar.motion_policy().interpolates()
-    assert bar.tabBar().property("paintedMarker") in (None, "false")
-    assert not bar._marker_rect.isValid()
+    assert bar._marker_rect == tab_marker_rect(bar.tabBar().tabRect(1))
     assert not bar._marker_driver.is_active()
     assert bar._plus.size() == QSize(28, 28)
     assert bar._overflow.size() == QSize(28, 28)
+
+
+def test_marker_pixels_follow_section_and_theme_for_all_motion_policies(qtbot, qapp):
+    from mf4_analyzer.ui_kit import theme_runtime
+    from mf4_analyzer.ui_kit.page_accent import page_ink
+    from mf4_analyzer.ui_kit.themes.active import SURFACE_COLORS, theme_id
+
+    bars = {}
+    for section in ("time", "fft", "fft_time", "frf", "order", None):
+        bar = ViewTabBar(_manager_with_views(active=1), section=section)
+        qtbot.addWidget(bar)
+        bar.resize(900, 30)
+        bars[section] = bar
+        bar.show()
+    original = theme_id()
+    try:
+        for theme in ("precision_light", "graphite", "precision_light"):
+            theme_runtime._activate(theme)
+            load_stylesheet(qapp)
+            qapp.processEvents()
+            for section, bar in bars.items():
+                ink = page_ink(section) if section else SURFACE_COLORS["VIEW_TAB_SELECTED_LINE"]
+                tabs = bar.tabBar()
+                marker = tab_marker_rect(tabs.tabRect(1).intersected(tabs.rect()))
+                for policy in (POLICY_OFF, POLICY_LIGHT, POLICY_REDUCED):
+                    bar.set_motion_policy(policy)
+                    assert bar._marker_display_rect() == marker
+                    image = tabs.grab().toImage()
+                    dpr = image.devicePixelRatio()
+                    x = int(marker.center().x() * dpr)
+                    # Count both logical pixels, including the lower row that
+                    # used to be clipped by the 26px host of a 27px tab.
+                    for y in range(int(marker.top() * dpr), int(marker.bottom() * dpr)):
+                        assert image.pixelColor(x, y) == QColor(ink), (theme, section, policy, y)
+    finally:
+        theme_runtime._activate(original)
+        load_stylesheet(qapp)
 
 
 def test_light_policy_snaps_marker_inside_confirmed_tab(qtbot):
@@ -2623,7 +2658,7 @@ def test_light_policy_snaps_marker_inside_confirmed_tab(qtbot):
     marker = bar._marker_rect
 
     assert bar.motion_policy() == POLICY_LIGHT
-    assert bar.tabBar().property("paintedMarker") == "true"
+    assert bar._marker_display_rect().height() == 2
     assert bar._marker_view_id == manager.get(1).view_id
     assert marker == tab_marker_rect(tab)
     assert marker.height() == 2
@@ -2648,7 +2683,7 @@ def test_adding_views_keeps_marker_on_final_tab_geometry(qtbot, qapp):
         assert not bar._marker_driver.is_active()
 
 
-def test_off_and_reduced_remove_marker_and_keep_selected_background(qtbot):
+def test_off_and_reduced_keep_static_marker_and_selected_tab(qtbot):
     manager, bar = _motion_shown_bar(qtbot, count=3, active=1)
     switches = []
     bar.switch_requested.connect(switches.append)
@@ -2657,14 +2692,12 @@ def test_off_and_reduced_remove_marker_and_keep_selected_background(qtbot):
     bar.set_motion_policy(POLICY_REDUCED)
     assert manager.active == 1
     assert bar.tabBar().currentIndex() == 1
-    assert bar.tabBar().property("paintedMarker") == "false"
-    assert not bar._marker_rect.isValid()
+    assert bar._marker_rect == tab_marker_rect(bar.tabBar().tabRect(1))
     assert not bar._marker_driver.is_active()
 
     bar.set_motion_policy(POLICY_OFF)
     assert bar.tabBar().currentIndex() == 1
-    assert bar.tabBar().property("paintedMarker") == "false"
-    assert not bar._marker_rect.isValid()
+    assert bar._marker_rect == tab_marker_rect(bar.tabBar().tabRect(1))
     assert not bar._marker_driver.is_active()
     assert switches == []
 

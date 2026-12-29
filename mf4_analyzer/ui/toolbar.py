@@ -38,6 +38,7 @@ _MODE_LABELS = {
 # Icon-only half of the save split. Keep this tighter than a labeled chip so
 # 保存 / 批处理 can share one secondary width without the caret dominating.
 _SAVE_CARET_WIDTH = 20
+_MODE_ZONE_MARGIN = 26  # 6 px inset plus the former marker (8) and gap (12).
 
 # Suppress static checked fill while the shared plate owns that chrome.
 # Longhands only: a ``border:`` shorthand here would zero the 6px radius.
@@ -73,18 +74,6 @@ def _make_sep(parent):
     sep.setFixedWidth(1)
     set_themed_style(sep, "background: {{SURFACE_SUBTLE_BG}}; border: none;")
     return sep
-
-
-def _make_mode_zone_divider(parent):
-    """Return one symmetrical boundary marker for the analysis-mode zone."""
-    divider = QFrame(parent)
-    divider.setObjectName("modeZoneDivider")
-    divider.setFixedSize(8, 16)
-    tick = QFrame(divider)
-    tick.setObjectName("modeZoneDividerTick")
-    tick.setFixedSize(3, 8)
-    tick.move(2, 4)
-    return divider
 
 
 class _LogoLabel(QLabel):
@@ -261,10 +250,7 @@ class Toolbar(QWidget):
         left_widget.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         left_widget.setObjectName("toolbarLeftGroup")
 
-        # Center modes live in a self-contained zone.  Its equal inner layout
-        # gaps keep both boundary markers at the same perceived distance from
-        # the first/last mode button; the whole zone is then centered by the
-        # balanced outer side hosts below.
+        # The balanced outer hosts keep this group centered.
         center = QHBoxLayout()
         center.setContentsMargins(0, 0, 0, 0)
         center.setSpacing(0)
@@ -289,13 +275,8 @@ class Toolbar(QWidget):
         mode_zone.setObjectName("toolbarModeZone")
         mode_zone.setSizePolicy(QSizePolicy.Fixed, QSizePolicy.Preferred)
         mode_zone_layout = QHBoxLayout(mode_zone)
-        mode_zone_layout.setContentsMargins(6, 0, 6, 0)
-        mode_zone_layout.setSpacing(12)
-        left_mode_divider = _make_mode_zone_divider(mode_zone)
-        right_mode_divider = _make_mode_zone_divider(mode_zone)
-        mode_zone_layout.addWidget(left_mode_divider, 0, Qt.AlignVCenter)
+        mode_zone_layout.setContentsMargins(_MODE_ZONE_MARGIN, 0, _MODE_ZONE_MARGIN, 0)
         mode_zone_layout.addWidget(segment_frame, 0, Qt.AlignVCenter)
-        mode_zone_layout.addWidget(right_mode_divider, 0, Qt.AlignVCenter)
 
         # ── right layout ────────────────────────────────────────────────────
         right = QHBoxLayout()
@@ -340,7 +321,6 @@ class Toolbar(QWidget):
         self._right_layout = right
         self._mode_zone = mode_zone
         self._mode_segment = segment_frame
-        self._mode_zone_dividers = (left_mode_divider, right_mode_divider)
         self._pending_mirror_sync = False
         self._project_session_projection = None
         self._left_widget.installEventFilter(self)
@@ -472,7 +452,7 @@ class Toolbar(QWidget):
         for key, _button in self._mode_button_pairs():
             text_w = fm.horizontalAdvance(_MODE_LABELS[key])
             buttons += max(60, 16 + 4 + text_w + 20) + 2
-        return 12 + 16 + 24 + 4 + buttons
+        return 2 * _MODE_ZONE_MARGIN + 4 + buttons
 
     def _mode_zone_budget(self) -> int:
         left = max(self._left_widget.width(), self._left_widget.sizeHint().width(), 1)

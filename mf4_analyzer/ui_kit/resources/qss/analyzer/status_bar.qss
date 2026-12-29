@@ -115,7 +115,7 @@ QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton {
     min-height: 24px;
     max-height: 24px;
     padding: 0 7px;
-    background-color: {{CONTROL_ACCENT_WASH}};
+    background-color: transparent;
     border: 1px solid transparent;
     border-radius: 4px;
     color: {{WORKSPACE_VERSION_BUTTON_TEXT}};
@@ -124,7 +124,7 @@ QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton {
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:hover {
-    background-color: {{CONTROL_SELECT_HOVER_BOTTOM}};
+    background-color: {{CONTROL_ACCENT_WASH}};
     color: {{CONTROL_ACCENT_INK}};
 }
 

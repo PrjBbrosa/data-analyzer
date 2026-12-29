@@ -370,8 +370,9 @@ class Icons:
     @classmethod
     def eye_open(cls):
         """Visible-channel glyph for the TimeDomain channel tree."""
+        ink = QColor(CONTROL_ICON_COLORS["ICON_EYE_OPEN"])
         with _painting() as (pix, p):
-            p.setPen(_pen(_accent_icon_color(), 1.45))
+            p.setPen(_pen(ink, 1.45))
             p.setBrush(Qt.NoBrush)
             eye = QPainterPath()
             eye.moveTo(3, 10)
@@ -380,7 +381,7 @@ class Icons:
             eye.closeSubpath()
             p.drawPath(eye)
             p.setPen(Qt.NoPen)
-            p.setBrush(QBrush(_accent_icon_color()))
+            p.setBrush(QBrush(ink))
             p.drawEllipse(QRectF(8, 8, 4, 4))
         return QIcon(pix)
 
