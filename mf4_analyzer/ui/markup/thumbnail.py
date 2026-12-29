@@ -100,7 +100,7 @@ class CopyThumbnail(QWidget):
             QLabel#copyThumbnailPreview {
                 background: {{WORKSPACE_MARKUP_COPY_THUMBNAIL_PREVIEW_BG}};
                 border: 1px solid {{SURFACE_FIELD_EDGE}};
-                border-radius: 8px;
+                border-radius: 6px;
             }
             QWidget#copyThumbnailCloseWrap {
                 background: transparent;

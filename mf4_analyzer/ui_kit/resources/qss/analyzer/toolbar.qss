@@ -4,7 +4,7 @@ Toolbar#surfaceTopBar,
 QWidget#surfaceTopBar {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
 }
 /* Left action group + logo group: transparent so they sit on the tray band
  * (no white box; lets the logo embed into the tray). */
@@ -50,7 +50,7 @@ Toolbar QLabel#toolbarProjectSession {
     color: {{CONTROL_ACCENT_INK}};
     background-color: {{CONTROL_ACCENT_WASH}};
     border: 1px solid {{CONTROL_ACCENT_LINE_SOFT}};
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 2px 9px;
     min-height: {{CONTROL_H_COMPACT_BUTTON_CONTENT}};
 }
@@ -99,7 +99,7 @@ Toolbar QPushButton[role="panel-toggle"] {
     min-height: 0;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: transparent;
 }
 Toolbar QPushButton[role="panel-toggle"]:hover {

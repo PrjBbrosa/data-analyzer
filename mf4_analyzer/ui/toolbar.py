@@ -364,7 +364,7 @@ class Toolbar(QWidget):
         painter.setRenderHint(QPainter.Antialiasing, True)
         painter.setPen(QColor(SURFACE_COLORS["SURFACE_PANEL_EDGE"]))
         painter.setBrush(QColor(SURFACE_COLORS["SURFACE_PANEL_BG"]))
-        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 8, 8)
+        painter.drawRoundedRect(self.rect().adjusted(0, 0, -1, -1), 6, 6)
         painter.end()
         super().paintEvent(event)
 

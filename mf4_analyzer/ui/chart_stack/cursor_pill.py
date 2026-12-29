@@ -37,7 +37,7 @@ from ...ui_kit.theme_paint import theme_qcolor, theme_text, set_themed_style
 # Constants
 # ---------------------------------------------------------------------------
 
-_CURSOR_PILL_RADIUS = 9.0
+_CURSOR_PILL_RADIUS = 10.0
 def _cursor_pill_bg():
     return QColor(PLOT_COLORS["PLOT_PILL_BG"])
 

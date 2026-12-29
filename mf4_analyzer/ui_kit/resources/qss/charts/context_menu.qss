@@ -16,7 +16,7 @@ QMenu#pgContextMenu {
     padding-bottom: 8px;
     padding-left: 8px;
     border: 1px solid {{WORKSPACE_PG_CONTEXT_MENU_EDGE_TINT}};
-    border-radius: 14px;
+    border-radius: 10px;
     background-color: {{SURFACE_PANEL_BG}};
 }
 QMenu#pgContextMenu::item {
@@ -25,7 +25,7 @@ QMenu#pgContextMenu::item {
     padding-right: 30px;
     padding-bottom: 6px;
     padding-left: 14px;
-    border-radius: 9px;
+    border-radius: 10px;
     color: {{WORKSPACE_PG_CONTEXT_MENU_ITEM_TEXT}};
 }
 QMenu#pgContextMenu::item:selected {

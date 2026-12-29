@@ -82,7 +82,7 @@ QPushButton#recentOpenClear {
     border-width: 1px;
     border-style: solid;
     border-color: transparent;
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: transparent;
     color: {{RECENT_CLEAR_TEXT}};
     font-size: 11px;

@@ -89,7 +89,7 @@ class _TimePlotDiagnosticsPill(QFrame):
         self.setAttribute(Qt.WA_StyledBackground, True)
         set_themed_style(self, "QFrame#timePlotDiagnosticsPill {"
             "background:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_PILL_BG}};border:1px solid {{WORKSPACE_TIME_PLOT_DIAGNOSTICS_PILL_EDGE}};"
-            "border-radius:9px;}"
+            "border-radius:10px;}"
             "QToolButton#timePlotDiagnosticsButton {"
             "border:0;background:transparent;color:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_BUTTON_TEXT}};"
             "font-weight:600;padding:3px 7px;text-align:left;}"
@@ -681,7 +681,7 @@ class _ChartCard(QWidget):
         if color:
             bar.setStyleSheet(
                 f"background-color:{display_data_color(color)};"
-                "border-top-left-radius:11px;border-top-right-radius:11px;"
+                "border-top-left-radius:1px;border-top-right-radius:1px;"
             )
             self._position_focus_bar()
             bar.raise_()

@@ -3,7 +3,7 @@
 Inspector {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
-    border-radius: 7px;
+    border-radius: 6px;
 }
 QScrollArea#inspectorScroll {
     border: none;
@@ -179,7 +179,7 @@ Inspector QWidget#timeAlignPanel QPushButton {
     min-height: 26px;
     max-height: 26px;
     padding: 0 11px;
-    border-radius: 7px;
+    border-radius: 6px;
     font-size: 12px;
 }
 Inspector QWidget#timeAlignPanel QPushButton:disabled {
@@ -191,7 +191,7 @@ Inspector QWidget#timeAlignRow QToolButton {
     min-height: 0;
     padding: 0;
     border: none;
-    border-radius: 5px;
+    border-radius: 4px;
     background-color: transparent;
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 15px;
@@ -221,7 +221,7 @@ Inspector QLabel#timeAlignName {
 }
 Inspector QFrame#timeAlignSteps {
     border: none;
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: {{SURFACE_SUBTLE_BG}};
 }
 Inspector QWidget#timeAlignStep QLabel {

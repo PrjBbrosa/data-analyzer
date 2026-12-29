@@ -26,7 +26,7 @@ QPushButton#BatchAnalysisPresetCard {
      * keeps its two-line content and 66px hit target, not a second visual
      * button family. */
     border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: qlineargradient(
         x1: 0, y1: 0, x2: 0, y2: 1,
         stop: 0 {{CONTROL_SURFACE_TOP}}, stop: 1 {{CONTROL_SURFACE_BOTTOM}}
@@ -61,7 +61,7 @@ QPushButton#BatchAnalysisPresetCard:checked:disabled {
 }
 QLabel#BatchPresetSyncBadge {
     padding: 3px 7px;
-    border-radius: 9px;
+    border-radius: 10px;
     color: {{BATCH_PRESET_SYNC_BADGE_TEXT}};
     background-color: {{BATCH_PRESET_SYNC_BADGE_BG}};
     font-size: 10px;
@@ -76,7 +76,7 @@ QPushButton#BatchGroupingCard {
     min-height: 132px;
     padding: 0;
     border: 1px solid {{SURFACE_GROUP_BORDER}};
-    border-radius: 9px;
+    border-radius: 10px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_SECONDARY_TEXT}};
     font-size: 10px;

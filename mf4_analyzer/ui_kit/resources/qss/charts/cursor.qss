@@ -55,7 +55,7 @@ QLabel#cursorDisplayOptionTitle {
 QFrame#cursorDisplayPopover QCheckBox#cursorDisplayOption {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{CURSOR_OPTION_EDGE}};
-    border-radius: 5px;
+    border-radius: 4px;
     color: {{SURFACE_BADGE_TEXT}};
     font-size: 11px;
     min-height: 20px;

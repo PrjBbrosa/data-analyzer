@@ -7,7 +7,7 @@
 这里有三层守卫：
 
 1. **统一层** ``test_all_combos_share_one_corner_radius``
-   ——所有下拉框的框半径必须是同一个值（7px）。半径每多一档，gutter 补偿规则
+   ——所有下拉框的框半径必须是同一个值（6px）。半径每多一档，gutter 补偿规则
    就要多一条、漏配的机会就多一个；收敛成一档之后 gutter 只剩一条规则。
 
 2. **契约层** ``test_every_combo_radius_override_has_matching_dropdown_radius``
@@ -32,7 +32,7 @@ from tests.ui_kit._qss_parse import iter_qss_rule_blocks, split_selector_list
 
 
 # 子控件按 padding box 定位（已被 1px 边框内缩一圈），所以它的弧比父框的弧
-# 正好小一个边框宽。实测 7px 会在填充与边框之间留一圈羽化缝，6px 才严丝合缝。
+# 正好小一个边框宽，外框 6px 时内弧为 5px。
 BORDER_WIDTH_PX = 1
 
 
@@ -54,10 +54,8 @@ def _combo_selectors(selectors):
             yield sel
 
 
-#: 全 app 下拉框统一的圆角。7px 不是 6/7/8 取中，而是输入族
-#: （QLineEdit / QSpinBox / QDoubleSpinBox 与 QComboBox 共用文件顶部那条规则）
-#: 的既有半径——combo 在表单里大量与它们并排，脱队就会边缘对不齐。
-COMBO_RADIUS_PX = 7
+#: 与同一行的 QLineEdit、QSpinBox 和 QDoubleSpinBox 保持统一。
+COMBO_RADIUS_PX = 6
 
 
 def _radius_maps(text=None):
@@ -87,7 +85,7 @@ def test_all_combos_share_one_corner_radius():
 
     以前 combo 有三档半径（行内选择器 6px、标准表单 7px、导入对话框 8px）。
     它们各自都配得上所在的控件高度，但下拉框之间不一致，而且每多一档就要多
-    一条 gutter 补偿规则、多一个漏配的机会。收敛到 7px 之后，gutter 规则只剩
+    一条 gutter 补偿规则、多一个漏配的机会。收敛到 6px 之后，gutter 规则只剩
     一条；这条测试保证以后不会又长出第二档。
     """
     frame_radius, _ = _radius_maps()
@@ -118,6 +116,19 @@ def test_every_combo_radius_override_has_matching_dropdown_radius():
     frame_radius, gutter_radius = _radius_maps()
 
     _assert_matching_gutter(frame_radius, gutter_radius)
+
+
+@pytest.mark.parametrize("spin", ["QSpinBox", "QDoubleSpinBox"])
+def test_spin_buttons_match_the_input_inner_arc(spin):
+    rules = {
+        selector: body for selectors, body in iter_qss_rule_blocks()
+        for selector in split_selector_list(selectors)
+    }
+    radius = _px(rules[spin], "border-radius")
+    assert radius == COMBO_RADIUS_PX
+    for button, corner in (("up", "top"), ("down", "bottom")):
+        gutter = rules[f"{spin}::{button}-button"]
+        assert _px(gutter, f"border-{corner}-right-radius") == radius - BORDER_WIDTH_PX
 
 
 def _assert_matching_gutter(frame_radius, gutter_radius):
@@ -257,10 +268,10 @@ def test_tokenized_input_radius_drift_is_detected():
             border-radius: 9px;
             selection-color: {{CONTROL_TEXT}};
         }
-        QComboBox#other { border-radius: 7px; }
+        QComboBox#other { border-radius: 6px; }
         QComboBox::drop-down {
-            border-top-right-radius: 6px;
-            border-bottom-right-radius: 6px;
+            border-top-right-radius: 5px;
+            border-bottom-right-radius: 5px;
         }
     """
     frames, gutters = _radius_maps(sheet)

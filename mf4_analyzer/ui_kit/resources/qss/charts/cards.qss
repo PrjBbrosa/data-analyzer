@@ -1,6 +1,6 @@
 
 /* ============ Chart stack ============ */
-ChartStack { background-color: {{SURFACE_PANEL_BG}}; border: 1px solid {{SURFACE_PANEL_EDGE}}; border-radius: 7px; }
+ChartStack { background-color: {{SURFACE_PANEL_BG}}; border: 1px solid {{SURFACE_PANEL_EDGE}}; border-radius: 6px; }
 
 QWidget#timeDomainPage {
     background-color: transparent;
@@ -15,8 +15,8 @@ QWidget#timeViewBottomDock {
      * stops showing through) — see tests/ui/test_surface_layering.py
      * ::test_surface_top_bottom_and_panels_render_rounded_corners. Keep in
      * sync with ChartStack's border-radius above. */
-    border-bottom-left-radius: 7px;
-    border-bottom-right-radius: 7px;
+    border-bottom-left-radius: 6px;
+    border-bottom-right-radius: 6px;
 }
 
 QWidget#chartCard {
@@ -54,12 +54,12 @@ QFrame#xaxisDropHighlight {
 QWidget#slicePanel {
     background-color: {{SURFACE_RAISED_TINT}};
     border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 7px;
+    border-radius: 6px;
 }
 QWidget#sliceDirToggle {
     background-color: {{CONTROL_TRACK}};
     border: 1px solid {{CONTROL_TRACK_LINE}};
-    border-radius: 8px;
+    border-radius: 6px;
 }
 QWidget#sliceDirToggle QPushButton[role="slice-seg"] {
     border: 1px solid transparent;
@@ -69,7 +69,7 @@ QWidget#sliceDirToggle QPushButton[role="slice-seg"] {
     font-weight: 500;
     min-height: 20px;
     padding: 0 3px;
-    border-radius: 7px;
+    border-radius: 6px;
 }
 QWidget#sliceDirToggle QPushButton[role="slice-seg"]:hover {
     background-color: transparent;

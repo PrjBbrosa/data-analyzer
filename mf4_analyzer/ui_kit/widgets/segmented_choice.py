@@ -55,7 +55,7 @@ def _selection_style():
         border=CONTROL_COLORS["CONTROL_SEGMENT_LINE"],
         disabled_fill=CONTROL_COLORS["CONTROL_DISABLED_BG"],
         disabled_border=CONTROL_COLORS["CONTROL_DISABLED_LINE"],
-        radius=5,
+        radius=4,
     )
 
 

@@ -135,7 +135,7 @@ QLabel#BatchSectionNote {
 QWidget#BatchExportCard {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{BATCH_EXPORT_CARD_EDGE}};
-    border-radius: 9px;
+    border-radius: 10px;
 }
 QWidget#BatchExportCard QLabel#batchOutputSettingsSummary {
     border-top: 1px solid {{BATCH_OUTPUT_SETTINGS_SUMMARY_EDGE}};
@@ -329,7 +329,7 @@ QPushButton#batchOutputSettingsButton:checked {
 QFrame#batchOutputSettings {
     background-color: {{BATCH_OUTPUT_SETTINGS_BG}};
     border: 1px solid {{BATCH_OUTPUT_SETTINGS_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
 }
 QPushButton#batchOutputSettingsButton:checked {
     color: {{BATCH_OUTPUT_SETTINGS_BUTTON_CHECKED_TEXT}};
@@ -950,7 +950,7 @@ QGroupBox#axisSettingsGroup {
     margin-top: 14px;
     padding: 17px 9px 9px 9px;
     border: 1px solid {{BATCH_AXIS_SETTINGS_GROUP_EDGE}};
-    border-radius: 9px;
+    border-radius: 10px;
     background-color: {{SURFACE_PANEL_BG}};
 }
 QGroupBox#axisSettingsGroup::title {

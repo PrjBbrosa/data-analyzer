@@ -16,7 +16,7 @@ QWidget#viewTabBar QWidget#viewSectionAnchor {
 QWidget#viewTabBar QLabel#viewSectionAnchorIcon {
     background-color: {{SURFACE_ACTIVE_TINT_BG}};
     border: none;
-    border-radius: 5px;
+    border-radius: 4px;
     padding: 0;
     margin: 0;
 }
@@ -228,7 +228,7 @@ QWidget#viewOverflowListHost {
 
 QWidget#viewOverflowRow {
     min-height: 36px;
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: transparent;
 }
 
@@ -255,7 +255,7 @@ QPushButton#viewOverflowRowName:focus {
 
 QLabel#viewOverflowCurrentChip {
     padding: 3px 6px;
-    border-radius: 5px;
+    border-radius: 4px;
     background-color: {{VIEW_MENU_CURRENT_BG}};
     color: {{VIEW_MENU_CURRENT_TEXT}};
     font-size: 9px;
@@ -345,7 +345,7 @@ QWidget#viewTabBar QPushButton#viewSplitClear {
     margin: 3px 2px 1px 0;
     padding: 0 10px;
     border: 1px solid {{WORKSPACE_VIEW_SPLIT_CLEAR_EDGE}};
-    border-radius: 5px;
+    border-radius: 4px;
     background-color: {{WORKSPACE_VIEW_SPLIT_CLEAR_BG}};
     color: {{WORKSPACE_VIEW_SPLIT_CLEAR_TEXT}};
     font-weight: 600;

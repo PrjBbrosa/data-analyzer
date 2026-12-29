@@ -21,7 +21,7 @@ QDialog#DrawerSurface #ChannelEditorDialog {
 #ChannelEditorDialog QFrame#channelEditorCard {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
-    border-radius: 12px;
+    border-radius: 10px;
 }
 #ChannelEditorDialog QLabel#channelEditorHeading {
     font-size: 16px;
@@ -34,7 +34,7 @@ QDialog#DrawerSurface #ChannelEditorDialog {
 }
 #ChannelEditorDialog QFrame#channelNamePreview {
     background-color: {{SURFACE_DISABLED_BG}};
-    border-radius: 8px;
+    border-radius: 6px;
 }
 #ChannelEditorDialog QPushButton#channelSettings {
     background-color: transparent;
@@ -75,7 +75,7 @@ QDialog#DrawerSurface #ChannelEditorDialog {
     min-height: 26px; max-height: 26px;
     padding: 0;
     border: 1px solid {{EXPR_CHECK_BORDER}};
-    border-radius: 5px;
+    border-radius: 4px;
     background-color: {{EXPR_CHECK_BG}};
     color: {{EXPR_CHECK_TEXT}};
     font-size: 16px;
@@ -119,7 +119,7 @@ QDialog#DrawerSurface #ChannelEditorDialog {
 }
 #ChannelEditorDialog QListWidget#channelExportList::item {
     padding: 6px 4px;
-    border-radius: 5px;
+    border-radius: 4px;
     color: {{SURFACE_BODY_TEXT}};
     background-color: transparent;
 }
@@ -128,7 +128,7 @@ QDialog#DrawerSurface #ChannelEditorDialog {
 #ChannelEditorDialog QListWidget#channelExportList::item:selected:active {
     background-color: {{CONTROL_ACCENT_WASH}};
     color: {{SURFACE_BODY_TEXT}};
-    border-radius: 5px;
+    border-radius: 4px;
 }
 #ChannelEditorDialog QPushButton#channelDeleteBtn {
     color: {{DIALOG_CHANNEL_EDITOR_BUTTON_DANGER_TEXT}};

@@ -137,7 +137,7 @@ M0 已完成。两次拍摄间产品和工具没有变化时，复用上个模�
 - 页签区的宽度和五个按钮的位置，与改前记录的数值相同。
 - View 模板弹层和表格识别窗口的选中色没有变化。
 
-同步迁移 `test_view_marker_activation.py`、`test_view_tabbar.py`、`test_toolbar.py` 对旧属性和分隔控件的断言，验证最终标记像素、动画中断和页签位置。清单仅登记 §7 指定的四个控件删除。
+同步 `test_chart_stack.py::test_cursor_pill_toggle_qss_has_distinct_full_and_mini_rules` 的读数卡颜色。迁移 `test_view_marker_activation.py`、`test_view_tabbar.py`、`test_toolbar.py` 对旧属性和分隔控件的断言，验证最终标记像素、动画中断和页签位置。清单仅登记 §7 指定的四个控件删除。
 
 **跑**：`test_view_marker_activation.py` · `test_view_tabbar.py` · `test_view_tabbar_mount.py` · `test_toolbar.py` · `test_page_accent_workspace.py` · `test_channel_widget.py` · `test_cursor_pill_formatting.py` · `test_surface_layering.py` · `tests/ui_kit/test_themed_icon_sites.py` · 样式组
 
@@ -196,7 +196,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 规则：§9。
 
-**文件**：`ui_kit/resources/qss/` 下除 `ultraview`、`cockpit` 以外的目录；Python 里写死的圆角（用 `grep -rnE 'border-radius|drawRoundedRect|radius ?=' --include='*.py' mf4_analyzer/ui mf4_analyzer/ui_kit` 列出）。
+**文件**：`ui_kit/resources/qss/` 下除 `ultraview`、`cockpit` 以外的目录（仅同步 `cockpit/measurements.qss` 两个下拉框的局部外圆角，避免与共享箭头不对称）；Python 里写死的圆角（用 `grep -rnE 'border-radius|drawRoundedRect|radius ?=' --include='*.py' mf4_analyzer/ui mf4_analyzer/ui_kit` 列出）。
 
 **步骤**
 
@@ -208,7 +208,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **新增用例**：上面的检查用例；分段控件选中底板的圆角等于按钮的圆角。
 
-**跑**：`test_surface_layering.py` · `test_view_tabbar.py` · `test_toolbar.py` · `test_channel_widget.py` · `tests/ui_kit/test_combo_corner_radius.py` · `tests/ui_kit/test_segmented_choice.py` · `tests/ui_kit/test_selection_indicator.py` · `tests/ui_kit/test_selection_signature.py` · `tests/ui_kit/test_control_height_scale.py` · 样式组
+**跑**：`tests/ui_kit/test_radius_scale.py` · `test_surface_layering.py` · `test_view_tabbar.py` · `test_toolbar.py` · `test_channel_widget.py` · `tests/ui_kit/test_combo_corner_radius.py` · `tests/ui_kit/test_segmented_choice.py` · `tests/ui_kit/test_selection_indicator.py` · `tests/ui_kit/test_selection_signature.py` · `tests/ui_kit/test_control_height_scale.py` · 样式组
 
 **允许移位**：无。
 
@@ -295,7 +295,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 ## M6 普通提示移到底栏
 
-规则：§11.2。先确认 D3，没有答复就按“一起移”。
+规则：§11.2。D3 已确认，仅无按钮的 `info` 移到底栏，`success` 保留浮层。
 
 **文件**：`ui/widgets/toast.py`、`ui/main_window/window.py`、`ui_kit/resources/qss/analyzer/toast.qss`、两套主题。
 
@@ -309,8 +309,8 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **新增用例**
 
-- “已加载”显示在底栏内，不与横轴、View 标签重叠。
-- 警告、错误、带按钮的提示位置不变。
+- 无按钮的普通信息显示在底栏内，不与横轴、View 标签重叠。
+- 成功（含已加载、已复制）、警告、错误、带按钮的提示位置不变。
 - 先显示普通提示再显示错误，错误用大提示；反过来也对。
 - 计算进度显示时，两者不重叠；窄窗口下文字省略，全文在悬停提示里。
 - 批处理和通道编辑的提示位置不变。
@@ -319,7 +319,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **允许移位**：`#toast` 及其内部控件。
 
-**提交**：`style(ui): 普通完成提示移到底栏，不再压住横轴`
+**提交**：`style(ui): 普通信息移到底栏，不再压住横轴`
 
 ## M7 读数卡阴影
 
@@ -405,11 +405,11 @@ grep -rlE 'FILE_PALETTES|get_color_palette|_palette_default|get_channel_color_ov
 | 模块 | 状态 | 提交 | macOS | Windows |
 |---|---|---|---|---|
 | M0 | 已验收 | `339ebbc7` | 两轮 156 场景、27,360 对控件和 PNG 一致 | 不适用 |
-| M1 | 未开始 | | | |
+| M1 | 已提交 | `9215b8d4`、`60d98e7d` | 563 项通过，另复测选中字色。仅删除两组蓝块和子控件 | 未验证 |
 | M2 | 未开始 | | | |
 | M3 | 未开始 | | | |
 | M4 | 未开始 | | | |
-| M5 | 未开始 | | | |
+| M5 | 已提交 | `4648499c` | 394 项通过。卡片位移 0/4/8 px | 未验证 |
 | M6 | 未开始 | | | |
 | M7 | 未开始 | | | |
 | M8 | 未开始 | | | |

@@ -16,7 +16,7 @@ QWidget#markupEditorToolbar QToolButton {
     border-width: 1px;
     border-style: solid;
     border-color: {{SURFACE_FIELD_EDGE}};
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_SECONDARY_TEXT}};
 }

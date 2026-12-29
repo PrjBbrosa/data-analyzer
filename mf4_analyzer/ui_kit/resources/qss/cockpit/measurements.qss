@@ -28,7 +28,7 @@ QLabel#measurementEventPrefix {
     font-weight: 800;
 }
 /* Tighter padding and type than the standard field, but deliberately NOT a
- * tighter corner: every combo in the app shares one 7px radius, so the
+ * tighter corner: every combo in the app shares one 6px radius, so the
  * family reads as a single control regardless of row height.
  *
  * Spelled out rather than left to cascade from the input rule at the top:
@@ -40,7 +40,7 @@ QComboBox#batchEventSelect {
     min-height: 24px;
     padding: 1px 6px;
     border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_BODY_TEXT}};
     font-size: 11px;

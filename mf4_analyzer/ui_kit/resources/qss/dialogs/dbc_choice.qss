@@ -30,7 +30,7 @@ QFrame#DbcChoiceCard {
     border-width: 1px;
     border-style: solid;
     border-color: {{SURFACE_SOFT_DIVIDER}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
 }
 QFrame#DbcChoiceCard[blocked="true"] { background-color: {{DIALOG_DBC_CHOICE_CARD_BLOCKED_BG}}; }
@@ -174,7 +174,7 @@ QPushButton#DbcChoiceNew {
     border-width: 1px;
     border-style: dashed;
     border-color: {{DIALOG_DBC_CHOICE_NEW_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     color: {{CONTROL_ACCENT}};
     background-color: transparent;
 }
@@ -193,7 +193,7 @@ QFrame#DbcLibraryRow {
     border-width: 1px;
     border-style: solid;
     border-color: {{SURFACE_SOFT_DIVIDER}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
 }
 QToolButton#DbcLibraryPin[pinned="true"] { color: {{DIALOG_DBC_LIBRARY_PIN_PINNED_TEXT}}; }

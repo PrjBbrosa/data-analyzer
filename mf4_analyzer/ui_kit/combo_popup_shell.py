@@ -24,7 +24,7 @@ def _popup_view_qss():
 QAbstractItemView {{
     padding: 4px;
     border: 1px solid {SURFACE_COLORS["SURFACE_STRONG_HAIRLINE"]};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {SURFACE_COLORS["SURFACE_PANEL_BG"]};
     outline: none;
     selection-background-color: transparent;

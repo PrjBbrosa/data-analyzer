@@ -145,6 +145,30 @@ def test_segmented_choice_production_qss_renders_a_stable_track_and_selected_pil
     assert background_at(second) == QColor(CONTROL_COLORS["CONTROL_SURFACE_TOP"]).name()
 
 
+def test_segmented_choice_plate_matches_button_rounding_and_track_edge(
+    qtbot, production_stylesheet,
+):
+    from tests.ui_kit._qss_parse import iter_qss_rule_blocks
+
+    choice = SegmentedChoice()
+    qtbot.addWidget(choice)
+    choice.bind(_binary_combo())
+    choice.set_motion_policy(POLICY_LIGHT)
+    choice.resize(260, 32)
+    choice.show()
+    production_stylesheet.processEvents()
+
+    rules = dict(iter_qss_rule_blocks())
+    radius = choice._indicator._style.radius
+    assert radius == 4
+    assert f"border-radius: {radius}px" in rules['QFrame#segmentedChoice QPushButton[role="choice"]']
+    assert "border-radius: 6px" in rules["QFrame#segmentedChoice"]
+    assert choice.frameWidth() == 1
+    image = choice.grab().toImage()
+    y = image.height() // 2
+    assert image.pixelColor(0, y) == image.pixelColor(1, y) == QColor(CONTROL_COLORS["CONTROL_TRACK"])
+
+
 def test_segmented_choice_deferred_delete_owns_buttons_group_and_reparented_combo(qapp):
     host = QWidget()
     combo = _binary_combo()

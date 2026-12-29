@@ -182,13 +182,13 @@ class SignalPickerPopup(QWidget):
     # sunken grey — that grey (#eef2f7) sat darker than even the *disabled*
     # global input fill, so users read the resting trigger as read-only.
     _TRIGGER_REST_QSS = (
-        "#SignalPickerTrigger {border:1px solid {{SURFACE_FIELD_EDGE}}; border-radius:7px;"
+        "#SignalPickerTrigger {border:1px solid {{SURFACE_FIELD_EDGE}}; border-radius:6px;"
         " background:{{SURFACE_PANEL_BG}};}"
         "#SignalPickerTrigger:hover {background:{{BATCH_SIGNAL_PICKER_TRIGGER_HOVER_BG}};"
         " border-color:{{SURFACE_FIELD_HOVER_EDGE}};}"
     )
     _TRIGGER_ACTIVE_QSS = (
-        "#SignalPickerTrigger {border:2px solid {{BATCH_SIGNAL_PICKER_TRIGGER_EDGE}}; border-radius:7px;"
+        "#SignalPickerTrigger {border:2px solid {{BATCH_SIGNAL_PICKER_TRIGGER_EDGE}}; border-radius:6px;"
         " background:{{SURFACE_PANEL_BG}};}"
     )
     # Disabled skin — same recipe as QLineEdit:disabled in style.qss. Applied
@@ -197,7 +197,7 @@ class SignalPickerPopup(QWidget):
     # its own, and a QFrame disabled mid-expand must not keep showing the
     # blue focus ring.
     _TRIGGER_DISABLED_QSS = (
-        "#SignalPickerTrigger {border:1px solid {{SURFACE_HAIRLINE}}; border-radius:7px;"
+        "#SignalPickerTrigger {border:1px solid {{SURFACE_HAIRLINE}}; border-radius:6px;"
         " background:{{SURFACE_MUTED_FILL}};}"
     )
     _TRIGGER_REST_MARGINS = (8, 0, 4, 0)
@@ -325,7 +325,7 @@ class SignalPickerPopup(QWidget):
         self._surface.setObjectName("SignalPickerSurface")
         self._surface.setAttribute(Qt.WA_StyledBackground, True)
         set_themed_style(self._surface, "#SignalPickerSurface {background:{{SURFACE_PANEL_BG}}; border:1px solid {{SURFACE_STRONG_HAIRLINE}};"
-            " border-radius:9px;}")
+            " border-radius:10px;}")
         shell_lay.addWidget(self._surface)
 
         pop_lay = QVBoxLayout(self._surface)
@@ -358,7 +358,7 @@ class SignalPickerPopup(QWidget):
             self._list,
             "#SignalPickerList {border:none; background:transparent;"
             " outline:none;}"
-            "#SignalPickerList::item {border-radius:5px;}"
+            "#SignalPickerList::item {border-radius:4px;}"
             "#SignalPickerList::item:hover {background:{{BATCH_SIGNAL_PICKER_LIST_ITEM_HOVER_BG}};}"
             "#SignalPickerList QCheckBox {background:transparent;"
             " color:{{BATCH_SIGNAL_PICKER_LIST_TEXT}}; spacing:8px; padding:2px 7px;"
@@ -387,7 +387,7 @@ class SignalPickerPopup(QWidget):
             "#SignalPickerNoticeText {color:{{BATCH_SIGNAL_PICKER_NOTICE_TEXT}}; background:transparent;}"
             "#SignalPickerNotice QPushButton {border:1px solid {{BATCH_SIGNAL_PICKER_NOTICE_BUTTON_EDGE}};"
             " background:{{BATCH_SIGNAL_PICKER_NOTICE_BUTTON_BG}}; color:{{BATCH_SIGNAL_PICKER_NOTICE_TEXT}}; padding:3px 8px;"
-            " border-radius:5px;}"
+            " border-radius:4px;}"
             "#SignalPickerNotice QPushButton:hover {background:{{BATCH_SIGNAL_PICKER_NOTICE_BUTTON_HOVER_BG}};}")
         notice_lay = QHBoxLayout(self._notice)
         notice_lay.setContentsMargins(10, 7, 10, 7)

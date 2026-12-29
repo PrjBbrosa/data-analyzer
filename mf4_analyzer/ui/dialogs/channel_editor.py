@@ -95,7 +95,7 @@ class _CardIcon(QWidget):
             painter.setRenderHint(QPainter.Antialiasing)
             painter.setPen(Qt.NoPen)
             painter.setBrush(QColor(colors.graphite_fill or CONTROL_COLORS["CONTROL_ACCENT_WASH"]))
-            painter.drawRoundedRect(self.rect(), 8, 8)
+            painter.drawRoundedRect(self.rect(), 6, 6)
             self._icon.paint(painter, self.rect().adjusted(5, 5, -5, -5))
         finally:
             painter.end()

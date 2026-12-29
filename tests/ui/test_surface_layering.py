@@ -242,11 +242,11 @@ def test_surface_qss_uses_compact_radius_scale():
     assert chart_match is not None
     chart_block = chart_match.group("body")
 
-    assert "border-radius: 8px;" in topbar_block
-    assert "border-radius: 8px;" in status_block
-    assert "border-radius: 7px;" in file_block
-    assert "border-radius: 7px;" in chart_block
-    assert "border-radius: 7px;" in inspector_block
+    assert "border-radius: 6px;" in topbar_block
+    assert "border-radius: 6px;" in status_block
+    assert "border-radius: 6px;" in file_block
+    assert "border-radius: 6px;" in chart_block
+    assert "border-radius: 6px;" in inspector_block
 
     assert "border-radius: 13px;" not in topbar_block
     assert "border-radius: 13px;" not in status_block

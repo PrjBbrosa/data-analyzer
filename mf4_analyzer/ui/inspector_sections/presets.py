@@ -141,12 +141,12 @@ class _PresetHoverCard(QFrame):
             }
             QFrame#presetHoverPanel {
                 border: 1px solid {{WORKSPACE_PRESET_HOVER_PANEL_EDGE_TINT}};
-                border-radius: 8px;
+                border-radius: 6px;
                 background-color: {{SURFACE_PANEL_BG}};
             }
             QFrame#presetHoverSection {
                 border: 1px solid {{WORKSPACE_PRESET_HOVER_SECTION_EDGE}};
-                border-radius: 7px;
+                border-radius: 6px;
                 background-color: {{WORKSPACE_PRESET_HOVER_SECTION_BG_TINT}};
             }
             QLabel#presetHoverTitle {
@@ -1308,7 +1308,7 @@ class PresetBar(QWidget):
             items.append(
                 '<span style="display:inline-block;margin:2px 4px 2px 0;'
                 f'padding:2px 6px;border:1px solid {WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_EDGE"]};'
-                f'border-radius:8px;background:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_BG"]};">'
+                f'border-radius:6px;background:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_BG"]};">'
                 f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_LABEL_TEXT"]};">{escape(label)}</span> '
                 f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_VALUE_TEXT"]};font-weight:700;">{escape(val)}</span>'
                 '</span>'

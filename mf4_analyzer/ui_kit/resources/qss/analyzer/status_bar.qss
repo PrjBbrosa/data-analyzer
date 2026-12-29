@@ -3,7 +3,7 @@ QStatusBar#surfaceStatusBar {
     background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_CAPTION_TEXT}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
 }
 
 QStatusBar#surfaceStatusBar::item {
@@ -16,7 +16,7 @@ QStatusBar#surfaceStatusBar QLabel#plotRiskLabel {
     max-height: 22px;
     padding: 1px 8px;
     margin: 0 4px;
-    border-radius: 5px;
+    border-radius: 4px;
     font-size: 12px;
     font-weight: 700;
     qproperty-alignment: AlignCenter;
@@ -86,7 +86,7 @@ QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel {
     border-width: 1px;
     border-style: solid;
     border-color: {{WORKSPACE_COMPUTE_PROGRESS_CANCEL_EDGE}};
-    border-radius: 5px;
+    border-radius: 4px;
     color: {{WORKSPACE_COMPUTE_PROGRESS_CANCEL_TEXT}};
     font-size: 12px;
     font-weight: 600;
@@ -145,7 +145,7 @@ QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton {
     padding: 0 5px;
     background-color: transparent;
     border: none;
-    border-radius: 5px;
+    border-radius: 4px;
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton:hover {
@@ -177,7 +177,7 @@ QWidget#computeProgressPreview QTextEdit {
 QWidget#computeProgressPreview QPushButton {
     min-height: 0;
     padding: 0 4px;
-    border-radius: 5px;
+    border-radius: 4px;
 }
 
 QWidget#computeProgressPreview QPushButton#computeProgressCopy {

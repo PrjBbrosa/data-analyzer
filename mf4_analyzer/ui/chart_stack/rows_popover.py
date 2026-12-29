@@ -129,7 +129,7 @@ class RowsPopover(CursorPopoverFrame):
             fill.setAlpha(32)
             p.setPen(Qt.NoPen)
             p.setBrush(fill)
-            p.drawRoundedRect(rect, 5, 5)
+            p.drawRoundedRect(rect, 4, 4)
         font = self.font()
         font.setPixelSize(12)
 

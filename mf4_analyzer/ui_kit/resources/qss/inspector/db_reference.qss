@@ -14,7 +14,7 @@
 }
 #dbReferenceManageButton {
     border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{WORKSPACE_DB_REFERENCE_MANAGE_BUTTON_BG}};
     color: {{WORKSPACE_DB_REFERENCE_MANAGE_BUTTON_TEXT}};
 }

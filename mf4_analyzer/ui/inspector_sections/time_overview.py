@@ -251,7 +251,7 @@ class OverviewStrip(QWidget):
         painter.setRenderHint(QPainter.Antialiasing)
         painter.setPen(QPen(edge))
         painter.setBrush(fill)
-        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 5, 5)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(.5, .5, -.5, -.5), 4, 4)
         if curve is not None:
             painter.setPen(QPen(curve, 1))
             painter.setBrush(Qt.NoBrush)

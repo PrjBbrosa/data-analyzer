@@ -9,6 +9,29 @@ from PyQt5.QtTest import QSignalSpy, QTest
 from PyQt5.QtWidgets import QAbstractSpinBox, QCheckBox
 
 
+def test_chart_statistics_metrics_have_round_ends(qtbot, qapp):
+    from PyQt5.QtGui import QColor
+    from mf4_analyzer.ui.drawers.batch.chart_statistics_panel import ChartStatisticsPanel
+    from mf4_analyzer.ui_kit import load_stylesheet
+    from mf4_analyzer.ui_kit.themes.active import SURFACE_COLORS
+
+    load_stylesheet(qapp)
+    panel = ChartStatisticsPanel()
+    qtbot.addWidget(panel)
+    panel.enabled.setChecked(True)
+    panel.resize(480, 328)
+    panel.show()
+    qapp.processEvents()
+    for metric in (panel.maximum, panel.minimum, panel.mean):
+        assert metric.height() == 28  # 26px content + 1px border on each side
+        image = metric.grab().toImage()
+        scale = image.devicePixelRatio()
+        fill = QColor(SURFACE_COLORS["SURFACE_ACCENT_TINT_BG"])
+        # With an oversized radius Qt paints a square corner at (2, 2).
+        assert image.pixelColor(QPoint(2, 2) * scale) != fill
+        assert image.pixelColor(QPoint(3, 13) * scale) == fill
+
+
 def test_chart_statistics_panel_round_trips_only_when_enabled(qtbot):
     from mf4_analyzer.ui.drawers.batch.chart_statistics_panel import (
         ChartStatisticsPanel,

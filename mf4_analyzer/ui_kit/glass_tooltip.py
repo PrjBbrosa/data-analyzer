@@ -211,7 +211,7 @@ class _GlassTooltipPopup(QWidget):
 
         r = self.rect().adjusted(1, 1, -1, -1)
         path = QPainterPath()
-        radius = 5.0 if self._emphasized else 10.0
+        radius = 4.0 if self._emphasized else 10.0
         path.addRoundedRect(
             float(r.x()), float(r.y()),
             float(r.width()), float(r.height()),

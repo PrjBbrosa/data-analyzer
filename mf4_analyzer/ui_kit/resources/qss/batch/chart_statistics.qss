@@ -28,7 +28,7 @@ QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric {
     spacing: 5px;
     padding: 0 9px 0 7px;
     border: 1px solid {{SURFACE_CHIP_BORDER}};
-    border-radius: 999px;
+    border-radius: 14px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
@@ -81,7 +81,7 @@ QLabel#BatchChartStatisticsRangeSummary {
 QWidget#BatchChartStatisticsContextField {
     min-height: 28px;
     border: 1px solid {{SURFACE_CHIP_BORDER}};
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
 }
 QLabel#BatchChartStatisticsContextPrefix {

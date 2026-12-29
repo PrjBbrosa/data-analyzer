@@ -42,7 +42,7 @@ from ...ui_kit.theme_paint import theme_qcolor
 _SCREEN_MARGIN = 8
 _ANCHOR_GAP = 4
 _FALLBACK_AVAILABLE_GEOMETRY = QRect(0, 0, 1920, 1080)
-_SURFACE_RADIUS = 12.0
+_SURFACE_RADIUS = 10.0
 def _surface_bg():
     return QColor(SURFACE_COLORS["SURFACE_PANEL_BG"])
 

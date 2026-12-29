@@ -3,7 +3,7 @@
 FileNavigator {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
-    border-radius: 7px;
+    border-radius: 6px;
 }
 QWidget#fileArea {
     background-color: {{SURFACE_PANEL_BG}};

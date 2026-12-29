@@ -11,7 +11,7 @@ QWidget#BatchMethodGroup QPushButton[batchMethod] {
     margin: 0;
     padding: 0 10px;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: 4px;
     background-color: transparent;
     color: {{BATCH_METHOD_TEXT}};
     font-size: 13px;

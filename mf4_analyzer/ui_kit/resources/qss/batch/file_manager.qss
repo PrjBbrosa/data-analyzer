@@ -1,6 +1,6 @@
 QFrame#BatchInlineFileManager {
     border: 1px solid {{SURFACE_GROUP_BORDER}};
-    border-radius: 9px;
+    border-radius: 10px;
     background-color: {{SURFACE_PANEL_BG}};
 }
 QLabel#BatchSectionTitle { color: {{SURFACE_STRONG_TEXT}}; font-size: 12px; font-weight: 700; }
@@ -95,7 +95,7 @@ QLabel#BatchFileRowState[ready="true"] { color: {{BATCH_FILE_ROW_STATE_READY_TEX
 QLabel#BatchFileRowState[failed="true"] { color: {{CONTROL_DANGER}}; }
 QWidget#BatchFilterSummary {
     border: 1px solid {{SURFACE_CHIP_BORDER}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_SECTION_BG}};
 }
 QLabel#BatchFilterSummaryTitle {

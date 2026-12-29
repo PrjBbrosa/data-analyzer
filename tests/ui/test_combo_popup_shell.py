@@ -78,6 +78,7 @@ def test_prepare_combo_popup_sets_first_frame_view_chrome(qapp):
     _assert_shell(view.window())
     assert view.frameShape() == view.NoFrame
     assert "border: 1px solid #cbd5e1;" in view.styleSheet()
+    assert "border-radius: 6px;" in view.styleSheet().split("}", 1)[0]
     assert "background-color: #ffffff" in viewport.styleSheet()
     assert viewport.palette().color(viewport.backgroundRole()).name().lower() == "#ffffff"
     combo.deleteLater()
@@ -90,7 +91,7 @@ def test_combo_popup_global_qss_draws_inner_rounded_border():
     block = qss[start:qss.index("}", start)]
 
     assert "border: 1px solid #cbd5e1;" in block
-    assert "border-radius: 8px;" in block
+    assert "border-radius: 6px;" in block
 
 
 def test_prepare_combo_popup_honors_fixed_popup_width_property(qapp):

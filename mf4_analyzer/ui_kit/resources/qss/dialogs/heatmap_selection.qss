@@ -14,7 +14,7 @@ QLabel#heatmapSnapshotTitle {
 
 QLabel#heatmapSnapshotCount {
     padding: 2px 7px;
-    border-radius: 5px;
+    border-radius: 4px;
     color: {{CONTROL_ACCENT_INK}};
     background-color: {{CONTROL_ACCENT_WASH}};
     font-weight: 600;
@@ -22,7 +22,7 @@ QLabel#heatmapSnapshotCount {
 
 QLabel#heatmapSnapshotFiltered {
     padding: 2px 7px;
-    border-radius: 5px;
+    border-radius: 4px;
     color: {{SURFACE_WARNING_TEXT}};
     background-color: {{SURFACE_WARNING_BG}};
     font-weight: 600;

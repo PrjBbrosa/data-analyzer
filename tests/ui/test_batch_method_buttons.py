@@ -484,6 +484,13 @@ def test_method_group_production_light_uses_navigation_slide_and_order_time_key(
         if child.objectName() == "selectionIndicatorPlate"
     ]
     assert plates == [pill]
+    from tests.ui_kit._qss_parse import iter_qss_rule_blocks
+
+    radius = group._indicator._style.radius
+    assert radius == 4
+    selector = "QWidget#BatchMethodGroup QPushButton[batchMethod]"
+    button_rule = dict(iter_qss_rule_blocks())[selector]
+    assert f"border-radius: {radius}px" in button_rule
     assert not hasattr(group, "_mode_active_dots")
     assert not hasattr(group, "_underlines")
     qss = group.styleSheet()
