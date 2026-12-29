@@ -329,7 +329,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **步骤**
 
-1. 先沿用 `scripts/probe_overlay_sync.py --live` 的双游标场景，在探针中增加输入至完成重绘的统计。按 §11.3 在同一台 Cocoa 机器上串行测量，保存原始样本。以下仅作额外平移检查，不能用于 5% 判定。
+1. 先沿用 `scripts/probe_overlay_sync.py --live` 的双游标场景，在探针中分开统计交替放置 A/B 和拖动读数卡，从输入到重绘完成。按 §11.3 在同一台 Cocoa 机器上串行测量，保存原始样本。以下仅作额外平移检查，不能用于 5% 判定。
 
 ```bash
 TMPDIR=/tmp PYTHONPATH=. .venv/bin/python scripts/benchmark_timedomain_interaction.py --assert-standards
@@ -350,7 +350,7 @@ TMPDIR=/tmp PYTHONPATH=. .venv/bin/python scripts/benchmark_timedomain_interacti
 - 复制图片前后哈希相同。
 - 夜曲下没有阴影控件。
 
-**跑**：`test_cursor_pill_formatting.py` · `test_cursor_layout_stability.py` · `test_pinned_cursor_geometry.py` · `test_pinned_cursor_panels.py` · `test_pinned_cursor_lifecycle.py` · `test_pinned_cursor_capture.py` · `test_pinned_cursor_architecture.py` · `test_theme_capture_boundary.py` · `tests/ui_kit/test_resize_session.py` · 样式组
+**跑**：`tests/test_overlay_sync_probe.py` · `test_pill_shadow.py` · `test_cursor_pill_formatting.py` · `test_cursor_layout_stability.py` · `test_pinned_cursor_geometry.py` · `test_pinned_cursor_panels.py` · `test_pinned_cursor_lifecycle.py` · `test_pinned_cursor_capture.py` · `test_pinned_cursor_architecture.py` · `test_theme_capture_boundary.py` · `tests/ui_kit/test_resize_session.py` · 样式组
 
 另外跑真机同步探针：`scripts/probe_overlay_sync.py`。
 
@@ -406,10 +406,10 @@ grep -rlE 'FILE_PALETTES|get_color_palette|_palette_default|get_channel_color_ov
 |---|---|---|---|---|
 | M0 | 已验收 | `339ebbc7` | 两轮 156 场景、27,360 对控件和 PNG 一致 | 不适用 |
 | M1 | 已提交 | `9215b8d4`、`60d98e7d` | 563 项通过，另复测选中字色。仅删除两组蓝块和子控件 | 未验证 |
-| M2 | 未开始 | | | |
+| M2 | 已提交 | `df283c65` | 1,583 项通过，补测 68 项。无纵向变化，采集和 UltraView 12 张像素一致 | 未验证 |
 | M3 | 已提交 | `243c2c4c` | 859 项及 2 项采集样式检查通过。156 场景无移位 | 未验证 |
 | M4 | 已提交 | `e4da9a87` | 样式 1，90 个主界面像素变化限于工具栏，66 个其他场景一致 | 未验证 |
 | M5 | 已提交 | `4648499c` | 394 项通过。卡片位移 0/4/8 px | 未验证 |
 | M6 | 未开始 | | | |
-| M7 | 未开始 | | | |
+| M7 | 性能超限，阴影暂缓 | 仅提交计时探针 | A/B p95 10.391→10.035 ms，拖动卡片 1.166→1.491 ms（+27.9%），8 组导出及复制哈希一致 | 未验证 |
 | M8 | 未开始 | | | |

@@ -116,3 +116,35 @@ def test_tally_counts_visible_errors():
     report = _row((-11.5, 0), (1.5, 0), (0, -9))["frames"]
     assert (report["samples"], report["x_over"], report["x_max"]) == (3, 1, 11.5)
     assert (report["y_off"], report["y_max"]) == (1, 9)
+
+
+def test_cursor_timing_rejects_non_live_or_other_pages(tmp_path):
+    for args in (["--pages", "time"], ["--live", "--pages", "fft"],
+                 ["--live", "--pages", "time", "--layout", "split"]):
+        with pytest.raises(SystemExit) as error:
+            probe.main(["--out", str(tmp_path / "result.json"), "--cursor-timing", *args])
+        assert error.value.code == 2
+
+
+def test_cursor_timing_requires_both_repaints(qtbot):
+    from scripts.probe_cursor_timing import FrameClock
+
+    a, b = QWidget(), QWidget()
+    for target in (a, b):
+        qtbot.addWidget(target)
+        target.show()
+    QApplication.processEvents()
+    with FrameClock(a, b) as clock:
+        assert clock.measure(lambda: (a.update(), b.update())) > 0
+        with pytest.raises(TimeoutError):
+            clock.measure(a.update, timeout=.01)
+
+
+def test_cursor_timing_excludes_warmup_and_uses_median_round_p95():
+    from scripts.probe_cursor_timing import measure_rounds
+
+    values = iter([100, 3, 7, 2])
+    result = measure_rounds(lambda: [next(values)] * 20)
+    assert result["p95_ms"] == [3, 7, 2]
+    assert result["median_p95_ms"] == 3
+    assert len(result["samples_ms"]) == 3

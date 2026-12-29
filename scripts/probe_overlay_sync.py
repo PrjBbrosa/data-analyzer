@@ -7,6 +7,9 @@ when a pinned axis label is painted away from its line, and 2 when a page that
 must show labels produced no sample. --scale sets QT_SCALE_FACTOR, which is
 in-process scaling and does not stand for the system display scale.
 
+Use --live --pages time --cursor-timing alone for interleaved A/B placements
+and a held-button card drag. Each uses one warmup and three timed trajectories.
+
 Steps are programmatic: 13 px horizontally, 9 px vertically, out and back.
 Positions are read while Qt delivers the paint event. That is what Qt draws,
 not what the display presents. Two sample sets are kept. ``frames`` reads every
@@ -596,6 +599,13 @@ def measure(layout, args, directory):
                 wait(50)
             else:
                 raise RuntimeError("The toast did not close")
+            if args.cursor_timing:
+                from scripts.probe_cursor_timing import time_live_cursor
+                canvas, = canvases
+                yield dict(layout=layout, page=page, window=[window.width(), window.height()],
+                           dpr=window.devicePixelRatioF(), **time_live_cursor(
+                               window, canvas, main_viewbox(canvas)))
+                continue
             for direction in args.directions:
                 peek = _peek(window, wait) if args.side_panel else None
                 run = Run(window, canvases, live=args.live and readable, peek=peek,
@@ -659,9 +669,13 @@ def main(argv=None):
     parser.add_argument("--limit", type=int, default=1000, help="longest wait for quiet in ms")
     parser.add_argument("--settle", type=int, default=900, help="ms observed after the last step")
     parser.add_argument("--scale", type=float, help="QT_SCALE_FACTOR for this process")
+    parser.add_argument("--cursor-timing", action="store_true",
+                        help="Measure A/B placement and card drag through completed Qt paints")
     parser.add_argument("--assert-sync", action="store_true")
     parser.add_argument("--tolerance-x", type=float, default=1.0)
     args = parser.parse_args(argv)
+    if args.cursor_timing and not (args.live and args.pages == ["time"] and args.layout == "single"):
+        parser.error("--cursor-timing requires --live --pages time --layout single")
     if args.assert_sync and (args.live or args.side_panel or args.no_pins
                              or not set(args.pages) & set(PINNED_PAGES)):
         parser.error("--assert-sync needs pinned labels on time, fft or frf")
@@ -689,11 +703,18 @@ def main(argv=None):
             hold_ms=args.hold, quiet_ms=args.quiet, rows=[])
         for layout in layouts:
             report["rows"].extend(measure(layout, args, directory))
-    errors, invalid = assess(report["rows"], args.tolerance_x)
-    report.update(tolerance_x=args.tolerance_x, errors=errors, invalid=invalid)
+    if args.cursor_timing:
+        report.update(mode="cursor-timing", points=20000, fs=1000, channels=3)
+    else:
+        errors, invalid = assess(report["rows"], args.tolerance_x)
+        report.update(tolerance_x=args.tolerance_x, errors=errors, invalid=invalid)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf8")
     print("measured", report["mf4_analyzer"], report["platform"], report["mode"])
+    if args.cursor_timing:
+        for name in ("placement", "card_drag"):
+            print(name, "median p95 ms", report["rows"][0][name]["median_p95_ms"])
+        return 0
     print_rows(report["rows"])
     if args.assert_sync:
         for line in (*invalid, *errors):
