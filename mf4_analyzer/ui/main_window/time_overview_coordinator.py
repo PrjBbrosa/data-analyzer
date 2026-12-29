@@ -24,7 +24,7 @@ from functools import partial
 import numpy as np
 from PyQt5.QtCore import QObject, QTimer
 
-from ...io.signal_access import channel_in_source, has_independent_time
+from ...io.signal_access import channel_in_source, has_independent_time, source_range
 from ...signal.envelope import build_envelope
 from ...ui_kit.themes.active import SURFACE_COLORS
 from ..time_xaxis import CHANNEL_MODE, channel_time_span
@@ -187,8 +187,11 @@ class TimeOverviewCoordinator(QObject):
     def _extent_of(self, key):
         fd = self._window.files[key[0]]
         if has_independent_time(fd, key[1]):
-            return independent_extent(fd, key[1])
-        return channel_time_span(fd, key[1])
+            span = independent_extent(fd, key[1])
+        else:
+            span = channel_time_span(fd, key[1])
+        shift = self._window._time_shifts_for_view().get(key[0], 0.0)
+        return (span[0] + shift, span[1] + shift) if span and shift else span
 
     def refresh(self, *, read_slow=False):
         """Bring the strip in line with the page, View and pane in focus."""
@@ -282,7 +285,8 @@ class TimeOverviewCoordinator(QObject):
     def _curve(self, key, extent, *, read_slow):
         fd = self._window.files[key[0]]
         slow = has_independent_time(fd, key[1])
-        token = (heatmap_source_revision(fd, key[1]), extent,
+        shift = self._window._time_shifts_for_view().get(key[0], 0.0)
+        token = (heatmap_source_revision(fd, key[1]), extent, shift,
                  None if slow else (id(fd.data), id(fd.time_array)))
         held = self._curves.get(key)
         if held is not None and held[0] == token:
@@ -295,8 +299,10 @@ class TimeOverviewCoordinator(QObject):
         try:
             t, y = self._window._fft_trace_for_source(*key, time_range=None)
             if t is not None and len(t):
-                t, y = build_envelope(t, y, xlim=extent, pixel_width=_COLUMNS)
+                t, y = build_envelope(t, y, xlim=source_range(extent, shift), pixel_width=_COLUMNS)
                 t, y = np.array(t, dtype=float), np.array(y, dtype=float)
+                if shift:
+                    t += shift
         except (TypeError, ValueError):
             t = y = None  # text or otherwise undrawable: the box still works
         self._curves[key] = token, t, y

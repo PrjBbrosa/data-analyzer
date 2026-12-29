@@ -1804,6 +1804,10 @@ class ProjectIOMixin:
         section = target[0]
         added = [fid for fid in new_fids if fid not in state.attached_file_ids]
         state.attached_file_ids.extend(added)
+        if section == "time" and state.time_alignment:
+            from ..time_alignment import expanded_alignment
+
+            state.time_alignment = expanded_alignment(state, self.files)
         if target == self._imports.capture_target():
             if section == "time":
                 self._project_view_controls(index)
@@ -3625,6 +3629,9 @@ class ProjectIOMixin:
         )
         health = getattr(self, "_project_restore_health", None)
         timebase_notices = list(getattr(restore, "timebase_notices", ()) or ())
+        remapped = pio.remap_view_fids(
+            doc.views, fid_map, file_refs=doc.files, notices=timebase_notices,
+        )
         if health is not None:
             health.adopt_restore(
                 missing_paths=missing,
@@ -3639,7 +3646,6 @@ class ProjectIOMixin:
         for notice in timebase_notices:
             self.toast(notice, "warning")
 
-        remapped = pio.remap_view_fids(doc.views, fid_map)
         states = [ViewState.from_dict(v) for v in remapped]
         if not states:
             states = [self.view_manager._make(0)]

@@ -41,12 +41,13 @@ from ...signal import (
 )
 from ... import app_meta
 from ... import db_reference
-from ...io.signal_access import has_independent_time
+from ...io.signal_access import has_independent_time, source_range
+from ..time_alignment import alignment_caption, expanded_alignment, shifts_for
 from ..compute_progress import ComputeProgressWidget, ProgressTask
 from ..plot_risk import PlotRisk, PlotRiskLevel, estimate_time_overlay_risk
 from ..time_plot_data import (
     JitteredFilterNote, TimePlotBuildResult, TimePlotSlot, build_time_plot_data,
-    estimate_fs, filter_suffix,
+    ShiftedClockCache, estimate_fs, filter_suffix,
 )
 from ..time_xaxis import (
     CHANNEL_MODE,
@@ -347,6 +348,8 @@ class MainWindow(
         # After _connect: its handlers must run behind the window's own.
         from .time_overview_coordinator import TimeOverviewCoordinator
         self._time_overview = TimeOverviewCoordinator(self)
+        from .time_align_coordinator import TimeAlignCoordinator
+        self._time_align = TimeAlignCoordinator(self)
         self._plot_prompt = PlotPrompt(self)
         from .startup_coordinator import StartupCoordinator
         self._startup_coordinator = StartupCoordinator(self)
@@ -1769,6 +1772,8 @@ class MainWindow(
         # active when the entry was inserted).
         self._last_range_state = None   # (enabled, lo, hi) or None
         self._last_plot_mode = None     # 'overlay' / 'subplot' / None
+        self._time_shift_cache = ShiftedClockCache()
+        self._last_shifts_by_canvas = {}
         self._last_filter_state_by_canvas = {}  # id(canvas) -> filter state
         self._last_time_render_context_by_canvas = {}
         # Overlay primary-axis pick: (fid, ch) chosen via the channel
@@ -2308,6 +2313,8 @@ class MainWindow(
     def _on_mode_changed(self, mode):
         self._time_render.pending_section_view = None
         old_mode = self.chart_stack.current_mode()
+        if old_mode == "time" and old_mode != mode:
+            self._time_align.finish()
         uv = getattr(self, "_ultraview", None)
         if uv is not None:
             uv.section_changing(mode)
@@ -2547,6 +2554,7 @@ class MainWindow(
         if state is None:
             return
         state.plot_mode = mode
+        self._time_align.reset_pick()
         self._view_templates.schedule_refresh()
         self._hint_focused_pane("分叠")
         self._replot_canvas_for_view(idx, canvas)
@@ -2945,19 +2953,33 @@ class MainWindow(
         span = getattr(query, "span", None) if query is not None else None
         self._apply_user_range_commit(span)
 
-    def _time_data_extent(self):
+    def _time_data_extent(self, state=None):
         """Return ``(lo, hi)`` covering every loaded file's time base.
 
         Fallback when nothing is plotted yet. Prefer
         :meth:`_plotted_time_extent` for「全部」and draft-local checks.
         """
-        spans = [span for fd in self.files.values() if (span := acquisition_span(fd)) is not None]
+        shifts = shifts_for(state, self.files) if state is not None else self._time_shifts_for_view()
+        spans = []
+        for fid, fd in self.files.items():
+            span = acquisition_span(fd)
+            if span is not None:
+                spans.append(span)
+                if fid in shifts:
+                    spans.append((span[0] + shifts[fid], span[1] + shifts[fid]))
         if not spans:
             return 0.0, 0.0
         return min(span[0] for span in spans), max(span[1] for span in spans)
 
-    def _update_time_source_range_limits(self):
-        lo, hi = self._time_data_extent()
+    def _update_time_source_range_limits(self, state=None):
+        lo, hi = self._time_data_extent(state)
+        if state is not None:
+            # A selection stays in display seconds even when all data moves
+            # out of its window. Do not clamp it while projecting the View.
+            selected = state.axis_opts.get("range_filter", {})
+            if selected.get("enabled"):
+                lo = min(lo, selected.get("start", lo))
+                hi = max(hi, selected.get("end", hi))
         self.inspector.top.set_range_limits(min(0, lo), max(0, hi))
 
     def _plotted_time_extent(self):
@@ -3016,6 +3038,7 @@ class MainWindow(
                 if checked:
                     break
         if checked:
+            shifts = self._time_shifts_for_view() if mode == "time" else {}
             lo = hi = None
             for item in checked:
                 if len(item) < 2:
@@ -3028,6 +3051,8 @@ class MainWindow(
                 if span is None:
                     continue
                 t0, t1 = span
+                if fid in shifts:
+                    t0, t1 = t0 + shifts[fid], t1 + shifts[fid]
                 lo = t0 if lo is None else min(lo, t0)
                 hi = t1 if hi is None else max(hi, t1)
             if lo is not None and hi is not None and hi > lo:
@@ -3786,6 +3811,8 @@ class MainWindow(
         idx = self._view_index_for_canvas(canvas)
         previous_spec = getattr(self, '_custom_xaxis_spec', CustomXAxisSpec())
         spec = spec or CustomXAxisSpec()
+        if spec.mode == CHANNEL_MODE and idx is not None and hasattr(self, "view_manager"):
+            self._time_align.finish()
         # NOTE: write through the compatibility shims rather than
         # ``self._custom_xaxis`` directly.  ``tests/ui/test_task4_cache_
         # invalidation.py`` drives this with a ``SimpleNamespace`` standing in
@@ -3949,6 +3976,7 @@ class MainWindow(
         channel = str(channel)
         if fid not in state.attached_file_ids:
             state.attached_file_ids.append(fid)
+            state.time_alignment = expanded_alignment(state, self.files)
         key = (fid, channel)
         existed = key in {(str(item[0]), str(item[1])) for item in state.checked}
         if not existed:
@@ -4281,6 +4309,7 @@ class MainWindow(
     def _on_chart_focus_changed(self, secondary_focused):
         if not self.chart_stack.split_active():
             return
+        self._time_align.finish()
         # Restoring a borrowed split is projection, not a user focus edit.
         if self._ultraview._restoring_split() is None:
             self._ultraview.cancel_navigation()
@@ -4438,7 +4467,16 @@ class MainWindow(
             details=details,
         )
 
-    def _time_axis_label(self, unit=None):
+    def _time_shifts_for_view(self, view_idx=None):
+        if view_idx is None:
+            if self.chart_stack.current_mode() != "time":
+                return {}
+            view_idx = self._focused_view_idx
+        if view_idx is None or not 0 <= view_idx < len(self.view_manager.views):
+            return {}
+        return shifts_for(self.view_manager.get(view_idx), self.files)
+
+    def _time_axis_label(self, unit=None, *, owner=None):
         """Return the visible time-domain X-axis title.
 
         A custom X source has its own physical unit. Keep the Inspector's
@@ -4448,7 +4486,13 @@ class MainWindow(
         applied = getattr(self, '_custom_xaxis_spec', CustomXAxisSpec())
         label = self._custom_xlabel or applied.label or self.inspector.top.xaxis_label()
         if applied.mode != CHANNEL_MODE or not applied.channel:
-            return label or 'Time (s)'
+            label = label or 'Time (s)'
+            if owner is not None and owner.time_alignment:
+                reference = self.files.get(owner.time_alignment["reference"])
+                caption = alignment_caption(owner, self.files)
+                if reference is not None and caption:
+                    label += f"，以 {reference.short_name} 为准，{caption}"
+            return label
 
         label = label or str(applied.channel)
         if unit is None:
@@ -4521,7 +4565,8 @@ class MainWindow(
             self.plot_time()
 
     def _estimate_current_time_overlay_risk(
-        self, mode: str, checked, *, time_filter=None, range_filter=None,
+        self, mode: str, checked, *, time_filter=None, range_filter=None, view_idx=None,
+        time_shifts=None,
     ) -> PlotRisk:
         if range_filter is not None:
             time_range = (
@@ -4559,6 +4604,7 @@ class MainWindow(
             files=self.files,
             mode=mode,
             time_range=time_range,
+            time_shifts=self._time_shifts_for_view(view_idx) if time_shifts is None else time_shifts,
             filter_enabled=filter_enabled,
             show_original=show_original,
             show_filtered=show_filtered,
@@ -4656,6 +4702,7 @@ class MainWindow(
         *,
         defer_axis_finalize=False,
         section_entry=False,
+        approved_risk=None,
     ):
         """Plot time data; deferred finalization leaves it to the caller."""
         contexts = getattr(self, '_last_time_render_context_by_canvas', None)
@@ -4747,12 +4794,13 @@ class MainWindow(
         if not isinstance(filter_cfg, dict):
             filter_cfg = {}
         risk = self._estimate_current_time_overlay_risk(
-            mode, checked, time_filter=filter_cfg,
+            mode, checked, time_filter=filter_cfg, view_idx=view_idx,
         )
         owner = self.view_manager.get(view_idx) if view_idx is not None else None
         if (
             risk.level is PlotRiskLevel.DANGER
             and is_primary
+            and risk != approved_risk
             and not self._view_templates.render_approved(owner)
             and not self._confirm_overlay_risk(risk)
         ):
@@ -4787,6 +4835,10 @@ class MainWindow(
         ):
             canvas.invalidate_envelope_cache("filter state changed")
         self._last_filter_state_by_canvas[canvas_key] = cur_filter_state
+        shift_key = tuple(sorted(self._time_shifts_for_view(view_idx).items()))
+        if self._last_shifts_by_canvas.get(canvas_key, ()) != shift_key:
+            canvas.invalidate_envelope_cache("time alignment changed")
+        self._last_shifts_by_canvas[canvas_key] = shift_key
 
         applied_x = getattr(self, '_custom_xaxis_spec', CustomXAxisSpec())
         render_context_key = (
@@ -4799,14 +4851,14 @@ class MainWindow(
             self._overlay_primary,
             cur_range_state,
             cur_filter_state,
-            self._time_axis_label(),
+            self._time_axis_label(owner=owner), shift_key,
         )
 
         from ..chart_stack import _STATS_STRIP_ENABLED
         collect_stats = update_primary_ui and _STATS_STRIP_ENABLED
         st = (
             self._build_time_statistics(
-                all_checked, range_enabled, range_lo, range_hi,
+                all_checked, range_enabled, range_lo, range_hi, view_idx=view_idx,
             )
             if collect_stats
             else {}
@@ -4933,7 +4985,7 @@ class MainWindow(
             # Empty string is an explicit, known custom-X unit cohort. Do not
             # collapse it to None, which means "derive from a provider" and
             # could leak the first provider's unrelated unit into the title.
-            xlabel = self._time_axis_label(result.x_unit)
+            xlabel = self._time_axis_label(result.x_unit, owner=owner)
             binding_context = result.binding_x_context(xlabel)
             if binding_context is not None:
                 x_axis_context = binding_context
@@ -4970,7 +5022,7 @@ class MainWindow(
                 cur_range_state,
                 cur_filter_state,
                 xlabel,
-                result.x_unit,
+                result.x_unit, shift_key,
             )
             if binding_context is not None:
                 render_context_key += (
@@ -5151,7 +5203,7 @@ class MainWindow(
         return measured_statistics(fd.time_array, signal, mask, window)
 
     def _build_time_statistics(
-        self, checked, range_enabled, range_lo, range_hi,
+        self, checked, range_enabled, range_lo, range_hi, *, view_idx=None,
     ):
         """Compute acquired-channel stats from every checked channel.
 
@@ -5161,7 +5213,10 @@ class MainWindow(
         from ...io.signal_access import channel_in_source
 
         stats = {}
+        shifts = self._time_shifts_for_view(view_idx) if range_enabled else {}
+        display_range = range_lo, range_hi
         for fid, channel, _color in checked:
+            range_lo, range_hi = source_range(display_range, shifts.get(fid, 0.0))
             fd = self.channel_list.get_file_data(fid)
             if fd is None or not channel_in_source(fd, channel):
                 continue
@@ -5294,6 +5349,8 @@ class MainWindow(
             checked, files, applied_x=applied_x,
             get_file_data=self.channel_list.get_file_data if checked else None,
             time_range=(range_lo, range_hi) if range_enabled else None,
+            time_shifts=self._time_shifts_for_view(view_idx) if views else None,
+            clock_cache=self._time_shift_cache if views else None,
             axis_groups=groups, bindings=bindings, hidden_binding_ids=hidden,
             companion_colors=companion_colors,
             filter_spec=spec if filt_enabled else None,
@@ -5447,13 +5504,18 @@ class MainWindow(
             if fd is not None and (ch in (staged or {}) or channel_in_source(fd, ch))
         ]
 
-    def _load_native_export_series(self, fd, channels, use_range, staged=None):
+    def _export_source_range(self, fid):
+        return source_range(self.inspector.top.range_values(),
+                            self._time_shifts_for_view().get(fid, 0.0))
+
+    def _load_native_export_series(self, fid, channels, use_range, staged=None):
         from ...io.file_data import SourceClosedError
         from ...io.signal_access import SignalAccessError, TimeSpan, read_signal
 
+        fd = self.files[fid]
         span = None
         if use_range:
-            lo, hi = self.inspector.top.range_values()
+            lo, hi = self._export_source_range(fid)
             span = TimeSpan(float(lo), float(hi))
         loaded = []
         for channel in channels:
@@ -5493,7 +5555,7 @@ class MainWindow(
                 from ...io.signal_access import TimeSpan
                 span = None
                 if use_range:
-                    lo, hi = self.inspector.top.range_values()
+                    lo, hi = self._export_source_range(fid)
                     span = TimeSpan(float(lo), float(hi))
                 result = export_native_samples(
                     fd, fp, layout="long", channels=valid_channels, span=span, staged=staged,
@@ -5508,7 +5570,7 @@ class MainWindow(
                 for ch in valid_channels:
                     df[ch] = fd.data[ch].values
                 if use_range and fd.time_array is not None:
-                    lo, hi = self.inspector.top.range_values()
+                    lo, hi = self._export_source_range(fid)
                     m = (fd.time_array >= lo) & (fd.time_array <= hi)
                     df = df.loc[m].reset_index(drop=True)
                 df.to_excel(fp, index=False, engine='openpyxl')
@@ -5543,7 +5605,7 @@ class MainWindow(
         independent = staged is not None or any(has_independent_time(fd, ch) for ch in valid_channels)
         if independent:
             try:
-                loaded = self._load_native_export_series(fd, valid_channels, use_range, staged)
+                loaded = self._load_native_export_series(fid, valid_channels, use_range, staged)
             except ValueError as exc:
                 self.toast(str(exc), "warning")
                 return
@@ -5586,7 +5648,7 @@ class MainWindow(
                 for ch in valid_channels
             }
             if use_range:
-                lo, hi = self.inspector.top.range_values()
+                lo, hi = self._export_source_range(fid)
                 mask = (t >= lo) & (t <= hi)
                 t = t[mask]
                 series = {ch: arr[mask] for ch, arr in series.items()}
@@ -5672,6 +5734,9 @@ class MainWindow(
         # preset is kept: everything except the RPM source is still valid, so
         # the Sheet opens pre-filled and only the channel is left to pick.
         handoff_notice = ""
+        if (current_preset is not None and self.toolbar.current_mode() == "time"
+                and "time_range" in current_preset.params and self._time_shifts_for_view()):
+            handoff_notice = "批处理按文件原始时间取范围，不使用当前 View 的对齐"
         if (current_preset is not None
                 and current_preset.method == 'order_time'
                 and self._order_view_uses_manual_rpm()):
@@ -6334,6 +6399,7 @@ class MainWindow(
                 return
         if holder is not None:
             holder.close_teardown_started = True
+        self._time_align.clear()
         self._view_templates.clear()
 
         stack = getattr(self, "chart_stack", None)

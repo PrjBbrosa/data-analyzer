@@ -80,19 +80,26 @@ class ViewMixin:
         return getattr(self, "_time_render", None)
 
     @contextmanager
-    def _time_render_scope(self):
+    def _time_render_scope(self, *, projecting=False):
         """Mark a render in flight; replay a deferred switch once it unwinds."""
         gate = self._time_render_gate()
         if gate is None:
             yield
             return
         gate.enter()
+        # Rebuilding curves after alignment restores the camera. Neither the
+        # transient autorange nor the restored zoom is a range-field edit.
+        if projecting:
+            previous = self._applying_view
+            self._applying_view = True
         dirty = getattr(self, "_project_dirty", None)
         if dirty is not None:
             dirty.begin_restore()
         try:
             yield
         finally:
+            if projecting:
+                self._applying_view = previous
             if dirty is not None:
                 dirty.end_restore()
             gate.leave()
@@ -549,6 +556,7 @@ class ViewMixin:
         if xrange_changed is not None:
             xrange_changed.connect(self._on_secondary_canvas_xrange_changed)
         self._time_overview.watch(canvas)
+        self._time_align.watch(canvas)
         canvas._view_range_connected = True
 
     def _capture_current_view(self):
@@ -590,6 +598,7 @@ class ViewMixin:
         """Resolve plotted dependencies before removal prunes the View records."""
         from .analysis_source_scope import collect_source_uses
 
+        self._time_align.before_remove(fids)
         targets = []
         for canvas in (self.canvas_time, self.chart_stack.secondary_canvas()):
             idx = self._view_index_for_canvas(canvas)
@@ -598,7 +607,9 @@ class ViewMixin:
             state = self.view_manager.get(idx)
             affected = [
                 fid for fid in fids
-                if any(use.role != "attachment"
+                if fid == state.time_alignment.get("reference")
+                or fid in state.time_alignment.get("shifts", {})
+                or any(use.role != "attachment"
                        for use in collect_source_uses(fid, time_views=(state,)))
             ]
             if not affected:
@@ -709,6 +720,7 @@ class ViewMixin:
             empty(section_label='时域', view_name=state.name)
         self._sync_record_curve_tree(state)
         self._view_templates.schedule_refresh()
+        self._time_align.schedule()
 
     def _sync_focus_accent(self):
         idx = self._focused_view_idx
@@ -895,6 +907,7 @@ class ViewMixin:
             gate.clear_pending_switch()
         if idx == self.view_manager.active:
             return
+        self._time_align.finish()
         if not (from_ultraview and self._ultraview._sync_navigating()):
             self._capture_focused_view()
         self.view_manager.set_active(idx)
@@ -902,6 +915,8 @@ class ViewMixin:
     def _apply_active_view(self, idx):
         if not (0 <= idx < len(self.view_manager.views)):
             return
+        if self._time_align.active and self._time_align.owner is not self.view_manager.get(idx):
+            self._time_align.finish()
         # Manager activation also covers duplicate, close and programmatic
         # selection. Never leave an explicit cover over the new View.
         if (self.chart_stack.current_mode() == "time"

@@ -228,6 +228,10 @@ class SubplotScrollBar(QScrollBar):
         if self.isSliderDown() or event.buttons():
             event.accept()
             return True
+        # While picking, plain wheel over a plot zooms X, even in a stack.
+        if (not on_rail and not fixed and canvas.align_pick.active
+                and event.modifiers() == Qt.NoModifier and canvas.align_pick.zoom(event)):
+            return True
         if self._wheel.route(
             canvas, event,
             canvas._subplot_viewport.wheel_axis_pairs(),

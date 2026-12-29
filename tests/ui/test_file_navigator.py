@@ -1581,3 +1581,38 @@ def test_file_card_shows_the_mean_rate_of_a_receive_stamped_clock(qapp, qtbot):
     texts = [row._lbl_meta.text() for row in nav.findChildren(_FileRow)]
     assert texts and "500.0 Hz" in texts[0]
     assert "（" not in texts[0]
+
+
+@pytest.mark.parametrize("dbc", [False, True])
+def test_alignment_labels_follow_the_grouped_file_and_only_show_in_time(qapp, qtbot, tmp_path, dbc):
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    nav = FileNavigator()
+    qtbot.addWidget(nav)
+    nav.resize(nav.default_expanded_width(), 700)
+    nav.show()
+    nav.add_file("a", FakeFd(filepath=tmp_path / "a.csv"))
+    for fid in ("x", "y"):
+        fd = FakeFd(filepath=tmp_path / ("can.blf" if dbc else "multi.wwt"), label_suffix=fid)
+        if dbc:
+            fd.source_metadata = {"dbc_paths": ["vehicle.dbc"], "dbc_auto": True}
+        nav.add_file(fid, fd)
+    nav.set_attached_file_ids(["a", "y"])
+    nav.set_attachment_context(view_name="View 1")
+    nav.set_alignment_labels({"y": "左移 1.152 s"})
+    qapp.processEvents()
+    qapp.processEvents()
+    button = nav.file_row_for("x")._btn_alignment
+    assert not nav.file_row_for("a")._btn_alignment.isVisible()
+    assert button.isVisible() and button.text() == "左移 1.152 s"
+    assert "重新对齐" in button.accessibleName()
+    assert nav._file_scroll.horizontalScrollBar().maximum() == 0
+    with qtbot.waitSignal(nav.alignment_requested) as hit:
+        button.click()
+    assert hit.args == ["y"]
+    nav.set_page_mode("fft")
+    assert not button.isVisible()
+    nav.set_page_mode("time")
+    nav.set_alignment_labels({})
+    assert not button.isVisible()

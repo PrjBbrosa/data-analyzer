@@ -114,6 +114,8 @@ Inspector QFrame#inspectorGroupHeader {
     background-color: transparent;
     padding: 2px 0;
 }
+Inspector QLabel#timeAlignHeading,
+Inspector QFrame#timeRangeCard QLabel#timeRangeHeading,
 Inspector QFrame#inspectorGroupHeader QLabel#inspectorGroupTitle {
     color: {{SURFACE_BODY_TEXT}};
     font-size: 12px;
@@ -136,11 +138,7 @@ Inspector QFrame#fftTimeSignalCard {
     padding: 0;
 }
 
-/* 2026-06-22 卡片重组: timeDomainSettingsCard is now a TRANSPARENT outer host
- * that stacks the persistent top (which owns the two white cards below) and
- * the time contextual (「绘图」). The white surfaces moved to the inner
- * timeXaxisCard / timeRangeFilterCard so the two settings cards read as
- * independent panels instead of one combined block. */
+/* The time, filter and X-axis cards share a transparent outer host. */
 Inspector QFrame#timeDomainSettingsCard {
     background-color: transparent;
     border: none;
@@ -148,10 +146,9 @@ Inspector QFrame#timeDomainSettingsCard {
     padding: 0;
 }
 
-/* The two independent time-domain settings cards: 时间范围与滤波 and the
- * folded 横坐标. Same white-card treatment as the analysis sig-cards. */
 Inspector QFrame#timeXaxisCard,
-Inspector QFrame#timeRangeFilterCard {
+Inspector QFrame#timeRangeCard,
+Inspector QFrame#timeFilterCard {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
     border-radius: 6px;
@@ -170,6 +167,28 @@ Inspector QLabel#xaxisDropHintText {
     background-color: transparent;
 }
 
+Inspector QFrame#timeAlignDivider {
+    border: none;
+    background-color: {{SURFACE_FIELD_EDGE}};
+}
+Inspector QWidget#timeAlignRow QToolButton {
+    min-height: 0;
+    padding: 0;
+    font-size: 15px;
+    border-radius: 5px;
+}
+Inspector QFrame#timeAlignSteps {
+    border: none;
+    border-radius: 5px;
+    background-color: {{SURFACE_SUBTLE_BG}};
+}
+Inspector QLabel#timeAlignCaption {
+    color: {{SURFACE_CAPTION_TEXT}};
+    font-size: 11px;
+    background-color: transparent;
+}
+Inspector QWidget#timeAlignPanel,
+Inspector QWidget#timeAlignRow,
 Inspector QWidget#timeXaxisGroup,
 Inspector QWidget#timeRangeGroup,
 Inspector QWidget#timeRangeFields {

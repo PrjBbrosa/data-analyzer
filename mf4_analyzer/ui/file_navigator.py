@@ -131,6 +131,7 @@ def _dbc_chip_icon(state, automatic):
 
 class _FileRow(QFrame):
     activated = pyqtSignal(str)       # emits primary fid
+    alignment_requested = pyqtSignal(str)
     close_requested = pyqtSignal(str)  # emits rows_key (filepath_str or fid)
     attach_requested = pyqtSignal(object)  # emits every logical fid on this card
     # Keyboard equivalent of drag-reorder: rows_key, "up"|"down".
@@ -206,7 +207,16 @@ class _FileRow(QFrame):
         self._lbl_meta.setFocusPolicy(Qt.NoFocus)
         meta.addWidget(self._lbl_meta, stretch=1)
         lay.addLayout(meta)
+        self._name_layout = top
         self._meta_layout = meta
+        self._alignment_fid = None
+        self._btn_alignment = QToolButton(self)
+        self._btn_alignment.setObjectName("fileRowAlignment")
+        self._btn_alignment.setCursor(Qt.PointingHandCursor)
+        self._btn_alignment.setFocusPolicy(Qt.StrongFocus)
+        self._btn_alignment.clicked.connect(self._on_alignment_clicked)
+        self._btn_alignment.hide()
+        self._btn_alignment.setMaximumWidth(120)
         self._btn_dbc = None
         self._refresh_dbc_chip()
 
@@ -249,6 +259,21 @@ class _FileRow(QFrame):
         self._refresh_meta()
         self._refresh_attachment_status()
 
+    def set_alignment_labels(self, labels):
+        fid = next((key for key in self._fids if labels.get(key)), None)
+        text = labels.get(fid, "")
+        self._alignment_fid = fid
+        if text != self._btn_alignment.text():
+            self._btn_alignment.setText(text)
+            name = f"{self.accessibleName()} {text}，重新对齐" if text else ""
+            self._btn_alignment.setAccessibleName(name)
+            self._btn_alignment.setToolTip(name)
+        self._btn_alignment.setVisible(bool(text))
+
+    def _on_alignment_clicked(self):
+        if self._alignment_fid in self._fids:
+            self.alignment_requested.emit(self._alignment_fid)
+
     def _refresh_dbc_chip(self):
         if self._btn_dbc is not None:
             self._meta_layout.removeWidget(self._btn_dbc)
@@ -256,8 +281,13 @@ class _FileRow(QFrame):
             self._btn_dbc.deleteLater()
         self._btn_dbc = self._build_dbc_chip()
         self._lbl_meta.setMinimumWidth(46 if self._btn_dbc is not None else 0)
+        # A CAN card can already have both DBC and partial-attachment badges
+        # in its second line. Keep file actions accessible in the narrow rail.
         if self._btn_dbc is not None:
             self._meta_layout.addWidget(self._btn_dbc)
+            self._name_layout.insertWidget(1, self._btn_alignment)
+        else:
+            self._meta_layout.addWidget(self._btn_alignment)
 
     def _build_dbc_chip(self):
         """「DBC · 组合名」 on a CAN log card; its menu lists the files and offers 更换."""
@@ -537,6 +567,8 @@ class _FileRow(QFrame):
             self._fds.pop(idx)
         except ValueError:
             pass
+        if self._alignment_fid == fid:
+            self.set_alignment_labels({})
         if self._fids:
             self.fid = self._fids[0]
             if self._btn_dbc is not None:
@@ -622,6 +654,7 @@ class _FileRow(QFrame):
 
 class FileNavigator(QWidget):
     file_activated = pyqtSignal(str)
+    alignment_requested = pyqtSignal(str)
     file_close_requested = pyqtSignal(str)
     # Physical card close: every logical source in the group, once.
     file_group_close_requested = pyqtSignal(list)
@@ -840,9 +873,16 @@ class FileNavigator(QWidget):
         self._sync_expanded_minimum_width()
         self._schedule_expanded_min_width_sync()
 
+    def set_alignment_labels(self, labels):
+        """Project one current Time View label onto each physical file card."""
+        for row in self._rows.values():
+            row.set_alignment_labels(labels if self._page_mode == "time" else {})
+
     def set_page_mode(self, mode):
         """The two heatmap pages share a projection role but have distinct ink."""
         self._page_mode = mode
+        if mode != "time":
+            self.set_alignment_labels({})
         set_page_accent(self.btn_auto_attach, mode, "active")
         set_page_accent(self.channel_list.btn_edit, mode, "icon")
         set_page_accent(self.channel_list.btn_selected_only, mode, "link")
@@ -908,6 +948,7 @@ class FileNavigator(QWidget):
                 row = _FileRow(fid, fd, self)
                 row._set_rows_key(fp_str)
                 row.activated.connect(self._activate)
+                row.alignment_requested.connect(self.alignment_requested)
                 row.close_requested.connect(self._request_close_group)
                 row.attach_requested.connect(self._on_row_attach_requested)
                 row.reorder_requested.connect(self._on_row_reorder_requested)
@@ -923,6 +964,7 @@ class FileNavigator(QWidget):
             row = _FileRow(fid, fd, self)
             row._set_rows_key(fid)
             row.activated.connect(self._activate)
+            row.alignment_requested.connect(self.alignment_requested)
             row.close_requested.connect(self._request_close_group)
             row.attach_requested.connect(self._on_row_attach_requested)
             row.reorder_requested.connect(self._on_row_reorder_requested)

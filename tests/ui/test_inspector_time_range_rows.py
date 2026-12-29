@@ -57,7 +57,9 @@ def _type(top, text, *, spin="spin_start"):
 def test_xaxis_card_is_last_and_never_folds(pane, qapp):
     _win, inspector = pane
     top, xaxis_card = inspector.top, inspector._xaxis_card
-    assert _rect(inspector, xaxis_card).top() > _rect(inspector, inspector._range_filter_card).bottom()
+    middle = _rect(inspector, top.filter_card())
+    assert _rect(inspector, xaxis_card).top() > middle.bottom()
+    assert middle.top() > _rect(inspector, top.range_card()).bottom()
     assert top.applied_xaxis_text() == "自动(时间)"
     assert top.findChildren(QToolButton, "inspectorCollapser") == []
     for mode in ("time", "fft", "time"):
@@ -194,7 +196,7 @@ def test_xaxis_summary_for_curve_bound_view(qapp, qtbot, tmp_path, monkeypatch):
 # -- R9: ordinary rows, aligned with their card ------------------------------
 
 def _reference_field(inspector, mode):
-    """(label left, field left, field right) of another row in the same card."""
+    """(label left, field left, field right) of another row on this page."""
     if mode == "time":
         panel = inspector.filter_panel
         label, field = panel._form.labelForField(panel.combo_kind.parentWidget()), panel.combo_kind
@@ -228,7 +230,7 @@ def test_range_rows_share_the_columns_of_their_card(pane, qapp, scheme):
         qapp.processEvents()
         label_left, left, right = _reference_field(inspector, mode)
         mode_label, start_label = top.range_labels()
-        assert mode_label.text() == ("时间范围:" if mode == "time" else "分析时间:")
+        assert mode_label.text() == ("时间范围" if mode == "time" else "分析时间:")
         for label, field in ((mode_label, top.choice_range),
                              (start_label, top._range_row_host)):
             rect = _rect(inspector, field)

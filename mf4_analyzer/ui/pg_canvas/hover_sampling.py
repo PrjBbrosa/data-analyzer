@@ -54,13 +54,13 @@ class _Curve(_Target):
 
 def _visible(vb, scene):
     return (vb is not None and not sip.isdeleted(vb) and vb.isVisible()
-            and vb.sceneBoundingRect().contains(scene))
+            and (scene is None or vb.sceneBoundingRect().contains(scene)))
 
 
 def _time_rows(canvas, scene):
     lines = canvas._channel_lines
     viewport = canvas._subplot_viewport
-    if viewport.rows and not canvas._overlay_mode:
+    if scene is not None and viewport.rows and not canvas._overlay_mode:
         # Include partially scrolled rows even when the active cursor scope
         # excludes them. Hidden companions are checked live on their own PDI.
         for i, (vb, _) in viewport.wheel_axis_pairs():
@@ -72,7 +72,8 @@ def _time_rows(canvas, scene):
         yield from lines.composite_items()
 
 
-def _time_curves(canvas, scene):
+def _time_curves(canvas, scene, *, alignment=False):
+    """With no scene point, list enabled rows including scrollable subplots."""
     cursor = canvas._cursor
     lines = canvas._channel_lines
     for ck, name, (handle, line) in _time_rows(canvas, scene):
@@ -87,8 +88,11 @@ def _time_curves(canvas, scene):
             continue
         xs, ys, color, unit = canvas.channel_data[ck]
         ordered = canvas._channel_is_monotonic.get(ck)
-        mask = cursor._measured_rows_for(ck, ys)
-        if mask is None and (ck in cursor._aligned_curves or ck in canvas._measured_rows):
+        # A filter companion draws a computed value even over a synthetic hold.
+        # During alignment its eligible X rows still come from its source.
+        origin = canvas._companion_source.get(ck, ck) if alignment else ck
+        mask = cursor._measured_rows_for(origin, ys)
+        if mask is None and (origin in cursor._aligned_curves or origin in canvas._measured_rows):
             continue
         if native is not None and not hasattr(native, "display_x"):
             # Legacy queries retain unmasked channel_data. Their display
@@ -96,7 +100,11 @@ def _time_curves(canvas, scene):
             # marked NaN, unlike the decimated PlotDataItem.
             xs, ys = native.display_time, native.display_values
             ordered = ordered and len(xs) == len(native.series.time)
-        source = _source_tuple(ck)
+        source = _source_tuple(origin)
+        if alignment:
+            source = canvas.companion_source_key(ck) or source
+            if not source or source[0] is None or not xs.size:
+                continue
         if source and lines.resolve_unique(name) is None:
             name = f"[{source[0]}] {name}"
         if ck in cursor._computed_curves:
@@ -137,14 +145,14 @@ def _fft_curves(canvas, scene):
                              owner, xs, ys, item._preview_sorted)
 
 
-def _curves(canvas, pos, fft):
+def _curves(canvas, pos, fft, *, alignment=False):
     scene = canvas._glw.mapToScene(pos)
     if fft:
         yield from _fft_curves(canvas, scene)
     else:
         host = canvas.subplot_cursor_host_rect()
         if host is None or host.contains(pos):
-            yield from _time_curves(canvas, scene)
+            yield from _time_curves(canvas, scene, alignment=alignment)
 
 
 def snap_extremum(curve, index, per_px, radius, *, center=None, budget=None):
@@ -191,7 +199,8 @@ def snap_extremum(curve, index, per_px, radius, *, center=None, budget=None):
     return result
 
 
-def pick_sample(canvas, viewport_pos, *, fft: bool, radius: float) -> HoverSample | None:
+def pick_sample(canvas, viewport_pos, *, fft: bool, radius: float,
+                alignment=False, allowed_fids=None) -> HoverSample | None:
     """Compare axes in logical pixels. A partial search is never a valid hit."""
     if not isfinite(radius) or radius <= 0:
         return None
@@ -200,8 +209,10 @@ def pick_sample(canvas, viewport_pos, *, fft: bool, radius: float) -> HoverSampl
     view = canvas._glw
     scene = view.mapToScene(viewport_pos)
     targets = []
-    for n, curve in enumerate(_curves(canvas, viewport_pos, fft)):
-        if n >= 64 or perf_counter() > deadline:
+    for curve in _curves(canvas, viewport_pos, fft, alignment=alignment):
+        if allowed_fids is not None and (not curve.source or curve.source[0] not in allowed_fids):
+            continue
+        if len(targets) >= 64 or perf_counter() > deadline:
             return None
         center = curve.vb.mapSceneToView(scene)
         transform = curve.vb.childGroup.deviceTransform(view.viewportTransform())
@@ -212,6 +223,10 @@ def pick_sample(canvas, viewport_pos, *, fft: bool, radius: float) -> HoverSampl
     # may widen the search, still sharing the original time and sample caps.
     dense = any(curve.xs.size > 4096 for curve, _, _ in targets)
     radii = (1.5, radius) if dense and radius > 1.5 else (radius,)
+    if alignment and dense and radius > 8:
+        # On million-point tracks the full 34 px disk may exceed the
+        # per-query cap. Prove a close hit first, with the same shared budget.
+        radii = (1.5, 8., radius)
     best, best_d2, tied = None, float("inf"), False
     for limit in radii:
         for curve, center, scales in targets:
@@ -236,10 +251,12 @@ def pick_sample(canvas, viewport_pos, *, fft: bool, radius: float) -> HoverSampl
     if tied or best is None or perf_counter() > deadline:
         return None
     curve, nearest, center, scales = best
-    per_px = (1. / abs(scales[0]), 1. / abs(scales[1]))
-    index, kind = snap_extremum(
-        curve, nearest, per_px, radius, center=center, budget=budget,
-    )
+    index, kind = nearest, ""
+    if not alignment:
+        per_px = (1. / abs(scales[0]), 1. / abs(scales[1]))
+        index, kind = snap_extremum(
+            curve, nearest, per_px, radius, center=center, budget=budget,
+        )
     if perf_counter() > deadline:
         return None
     show_name = len(targets) > 1 if fft else canvas._overlay_mode

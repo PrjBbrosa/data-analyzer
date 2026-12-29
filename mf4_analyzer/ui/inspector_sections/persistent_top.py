@@ -135,9 +135,9 @@ class RangeEditQuery:
 
 
 class PersistentTop(QWidget):
-    """Time-range and X-axis cards plus hidden tick-density compatibility state.
+    """Time, filter and X-axis cards plus hidden tick-density compatibility state.
 
-    Neither card folds. The X-axis header names the applied X axis, because
+    The X-axis header names the applied X axis, because
     the controls below it are a draft until 「应用」. 开始/结束 stay on screen
     under 全时段 too, read-only.
     """
@@ -207,10 +207,9 @@ class PersistentTop(QWidget):
             card_lay.setSpacing(6)
             return card, card_lay
 
-        # ------- Range (+ FilterPanel, mounted by Inspector) -------
-        self._range_card, range_card_lay = _make_card("timeRangeFilterCard")
+        # ------- Time -------
+        self._range_card, range_card_lay = _make_card("timeRangeCard")
         self._range_card_lay = range_card_lay
-        range_card_lay.addWidget(_make_group_header("时间范围与滤波"))
         # ------- Range rows, shared by all five pages -------
         g = QWidget()
         g.setObjectName("timeRangeGroup")
@@ -263,7 +262,8 @@ class PersistentTop(QWidget):
         # occupy no layout space.
         self._chk_range_host = _fit_field(self.choice_range)
         self._chk_range_host.setObjectName("timeRangeToggleRow")
-        self._range_label = QLabel("时间范围:")
+        self._range_label = QLabel("时间范围")
+        self._range_label.setObjectName("timeRangeHeading")
         mode_form.addRow(self._range_label, self._chk_range_host)
         # 紧凑化【1】: 开始 / 结束 share one form row.
         self.spin_start = _no_buttons(_TimeEndpointSpin())
@@ -315,6 +315,10 @@ class PersistentTop(QWidget):
         range_lay.addWidget(self._range_status_host)
         range_card_lay.addWidget(g)
         root.addWidget(self._range_card)
+
+        # FilterPanel stays here while the range rows move to an analysis page.
+        self._filter_card, self._filter_card_lay = _make_card("timeFilterCard")
+        root.addWidget(self._filter_card)
 
         # ------- Xaxis -------
         self._xaxis_card, xaxis_card_lay = _make_card("timeXaxisCard")
@@ -573,8 +577,14 @@ class PersistentTop(QWidget):
     def range_card_layout(self):
         return self._range_card_lay
 
+    def filter_card(self):
+        return self._filter_card
+
+    def filter_card_layout(self):
+        return self._filter_card_lay
+
     def set_range_group_embedded(self, embedded):
-        self._range_label.setText("分析时间:" if embedded else "时间范围:")
+        self._range_label.setText("分析时间:" if embedded else "时间范围")
         self._sync_range_mode_chrome()
 
     def _sync_range_mode_chrome(self):

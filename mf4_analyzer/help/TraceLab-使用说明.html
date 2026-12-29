@@ -327,7 +327,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
     },
 
     { "id": "interface", "sec": "界面导览", "kicker": "THE WINDOW", "title": "界面分三块，<c>各管一件事</c>", "foot": "顶部工具栏：左边管文件与项目，中间切视图，右上是品牌与更新",
-      "blocks": [ { "type": "raw", "html": "<img class='realshot reveal' src='assets/time-panel.webp' alt='TraceLab v8.2.1 时域主界面的真机截图'><div class='shotcap reveal'>v8.2.1 真机界面：左侧管理文件与通道，中间查看与操作图表，右侧集中设置当前图表。</div>" } ] },
+      "blocks": [ { "type": "raw", "html": "<img class='realshot reveal' src='assets/time-panel.webp' alt='TraceLab 时域主界面的真机截图'><div class='shotcap reveal'>左侧选择文件与通道，中间查看曲线，右侧设置时间范围、对齐、滤波和横坐标。</div>" } ] },
 
     { "id": "appearance", "sec": "界面导览", "kicker": "APPEARANCE", "title": "浅色与深色，<c>随时切换</c>", "foot": "工具栏太阳 / 月亮按钮 · 自动记住选择", "density": "compact",
       "blocks": [
@@ -536,12 +536,28 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         ] }
       ] },
 
+    { "id": "time-align", "sec": "看波形", "kicker": "TIME DOMAIN · ALIGN", "title": "两次录制起点不同，用<c>两点对齐</c>", "foot": "只影响当前时域 View · 平移量随工程保存",
+      "blocks": [
+        { "type": "when", "html": "在同一 View 画出两份文件的时间曲线，点右侧「时间范围」下方的<b>两点对齐</b>。" },
+        { "type": "cols", "align": "start",
+          "left": [ { "type": "steps", "items": [
+            "在两条曲线上各点一次同一动作，例如方向盘扭矩开始上升的位置。先点哪条都行。",
+            "基准不动，另一份文件的曲线和备注一起移。按 <span style='white-space:nowrap'>←/→</span> 微调一个采样点，按住 Shift 移十个，也可输入秒数。",
+            "点<b>完成</b>后可撤销。点文件卡上的平移量可重新对齐，点右侧的 × 只恢复这一份。"
+          ] } ],
+          "right": [ { "type": "card", "accent": "teal", "no": "举例", "h": "2.000 s 与 3.160 s",
+            "paras": [
+              "同一动作在基准文件中出现在 2.000 s，另一份录制在 3.160 s。第二次点击后，另一份录制左移 1.160 s。",
+              "指定范围、游标和统计都按图上的时间。按范围导出时，时间列仍是文件原始时间。四个分析页和批处理也使用原始时间。"
+            ] } ] }
+      ] },
+
     { "id": "filter", "sec": "看波形", "kicker": "TIME DOMAIN · FILTER", "title": "看波形 · <c>滤波</c>对比", "foot": "原始实线 · 滤波虚线",
       "blocks": [
         { "type": "when", "html": "想滤掉高频毛刺、或只留某段频率看清趋势时用它——在时域里直接做，立刻看前后对比。" },
         { "type": "cols", "align": "start",
           "left": [ { "type": "steps", "items": [
-            "在当前时域 View 的右侧「时间范围与滤波」卡片里打开<b>滤波</b>开关。",
+            "在当前时域 View 右侧的<b>滤波</b>卡片上打开开关。",
             "选类型：<b>低通 / 高通 / 带通 / 带阻</b>，填截止频率（带通 / 带阻填上下两个）。",
             "选<b>陡峭程度</b>（越大越陡），点 <span class='mono'>绘图</span>。",
             "勾「显示原始 / 显示滤波后」做<b>前后对比</b>——滤波结果以<b>虚线</b>叠在原曲线上。"

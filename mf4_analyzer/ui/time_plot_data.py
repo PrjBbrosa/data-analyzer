@@ -3,11 +3,12 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from weakref import ref
 
 import numpy as np
 
 from ..io.channel_frame import frame_for_column_reads
-from ..io.signal_access import has_independent_time
+from ..io.signal_access import has_independent_time, shifted_clock, source_range
 from ..signal import filters as _filters
 from ._color_utils import PLACEHOLDER_CURVE_COLOR
 from .pg_canvas import _perf_probe as _pp
@@ -16,6 +17,43 @@ from .time_xaxis import (
     CHANNEL_MODE, TIME_MODE, CursorXAxisContext, CustomXAxisSpec, TimePlotIssue,
     apply_unit_cohort, resolve_custom_xaxis,
 )
+
+
+class ShiftedClockCache:
+    """One recent translation per source clock, shared by plotted channels."""
+
+    def __init__(self):
+        self._clocks = {}
+
+    def discard(self, fid):
+        self._clocks.pop(fid, None)
+
+    def retain(self, shifts):
+        for fid, clocks in tuple(self._clocks.items()):
+            if not shifts.get(fid):
+                self.discard(fid)
+                continue
+            for key, (owner, delta, _) in tuple(clocks.items()):
+                if owner() is None or delta != shifts[fid]:
+                    del clocks[key]
+
+    def shift(self, fid, time, delta):
+        if not delta:
+            return time
+        # Native reads create new views of a shared clock. Verify the backing
+        # owner as well as the pointer, without keeping retired axes alive.
+        owner = time
+        while isinstance(owner.base, np.ndarray):
+            owner = owner.base
+        key = (time.ctypes.data, time.shape, time.strides, time.dtype)
+        clocks = self._clocks.setdefault(fid, {})
+        cached = clocks.get(key)
+        if cached is not None and cached[0]() is owner and cached[1] == delta:
+            return cached[2]
+        shifted = shifted_clock(time, delta)
+        if shifted is not None:
+            clocks[key] = (ref(owner), delta, shifted)
+        return shifted
 
 
 @dataclass
@@ -214,17 +252,26 @@ def build_time_plot_data(
     axis_groups=None, bindings=(), hidden_binding_ids=None, companion_colors=None,
     filter_spec=None, show_original=True, show_filtered=True,
     format_filter_suffix=filter_suffix, progress_callback=None,
+    time_shifts=None, clock_cache=None,
 ):
     """Use navigator sources for checked Y and the session registry for X and bindings.
 
     The optional navigator lookup runs only for unclaimed Y channels. The range is in
-    acquisition seconds, even when the display uses a channel for X. Pass a
-    validated, enabled filter spec or None. All source arrays are borrowed.
+    display seconds, even when the display uses a channel for X. Convert it once
+    per source before masking and filtering. All source arrays are borrowed.
     """
+    time_shifts = time_shifts or {}
+    if clock_cache is not None:
+        clock_cache.retain(time_shifts)
+    elif time_shifts:
+        clock_cache = ShiftedClockCache()
     if get_file_data is None:
         get_file_data = files.get
     range_enabled = time_range is not None
-    range_lo, range_hi = time_range if range_enabled else (0., 0.)
+    range_lo, range_hi = time_range if range_enabled else (None, None)
+    source_ranges = {
+        fid: source_range(time_range, delta) for fid, delta in time_shifts.items()
+    } if range_enabled else {}
     axis_groups = axis_groups or {}
     filt_enabled = filter_spec is not None
     result = TimePlotBuildResult(applied_x=applied_x)
@@ -238,8 +285,9 @@ def build_time_plot_data(
         bind_result = bound_time_plot_rows(
             bindings,
             files,
-            range_lo=range_lo if range_enabled else None,
-            range_hi=range_hi if range_enabled else None,
+            range_lo=range_lo,
+            range_hi=range_hi,
+            source_ranges=source_ranges,
             checked_channel_keys=checked_keys,
             channel_colors=checked_colors,
             hidden_binding_ids=hidden_binding_ids,
@@ -321,10 +369,8 @@ def build_time_plot_data(
                     if resolved.sample_time is not None
                     else source.time_array
                 )
-                mask = (
-                    (time_axis >= range_lo)
-                    & (time_axis <= range_hi)
-                )
+                lo, hi = source_ranges.get(resolved.source_fid, time_range)
+                mask = (time_axis >= lo) & (time_axis <= hi)
                 candidate_x = candidate_x[mask]
             if len(candidate_x) == 0:
                 continue
@@ -359,6 +405,8 @@ def build_time_plot_data(
         source_label = str(
             getattr(fd, 'short_name', '') or fid
         ) if fd is not None else str(fid)
+        requested_range = source_ranges.get(fid, time_range)
+        delta = float(time_shifts.get(fid, 0.)) if applied_x.mode != CHANNEL_MODE else 0.
         native_curve = None
         if has_independent_time(fd, ch):
             from .time_curve_bindings import load_native_checked_curve
@@ -414,8 +462,23 @@ def build_time_plot_data(
                 report_progress()
                 continue
             x_axis = resolved.x_values
+        elif delta:
+            x_axis = clock_cache.shift(fid, time_axis, delta)
+            if x_axis is None:
+                append_placeholder(TimePlotIssue(
+                    code="time_shift_precision",
+                    source_fid=str(fid),
+                    source_label=source_label,
+                    target_channel=str(ch),
+                    x_channel="",
+                    detail="平移量超出时间轴精度",
+                ))
+                completed_work += source_work * (2 if filt_enabled else 1)
+                report_progress()
+                continue
         else:
             x_axis = time_axis
+        full_x = x_axis
         unit = fd.channel_units.get(ch, '')
         name = fd.get_prefixed_channel(ch)
         # Filter admission reads this acquisition clock, never display X.
@@ -424,7 +487,8 @@ def build_time_plot_data(
         # Range controls are always in acquisition time, even when the
         # visible X axis is a channel.
         if range_enabled:
-            m = (time_axis >= range_lo) & (time_axis <= range_hi)
+            lo, hi = requested_range
+            m = (time_axis >= lo) & (time_axis <= hi)
             x_axis, sig = x_axis[m], sig[m]
         if len(sig) == 0:
             append_placeholder(TimePlotIssue(
@@ -453,7 +517,6 @@ def build_time_plot_data(
             segments = ()
             revision = ""
             clock_issue = ""
-            requested_range = (float(range_lo), float(range_hi)) if range_enabled else None
             if native_curve is not None:
                 series = native_curve.query.series
                 # Grade the selected clock while retaining full-source indices
@@ -568,6 +631,8 @@ def build_time_plot_data(
             "fid": str(fid),
             "channel": str(ch),
         }}
+        if delta:
+            appearance_meta["time_shift"] = delta
         edit_log = getattr(fd, "channel_edits", None)
         recipe = edit_log.active_derive(ch) if edit_log is not None else None
         logical = (getattr(fd, "logical_channels", None) or {}).get(ch)
@@ -605,6 +670,7 @@ def build_time_plot_data(
             from .time_curve_bindings import (
                 DisplayBindingError,
                 build_native_display_binding,
+                shifted_native_query,
             )
 
             record_indices = np.arange(
@@ -612,11 +678,14 @@ def build_time_plot_data(
             )
             if range_enabled:
                 record_indices = record_indices[m]
+            query = native_curve.query
+            if delta:
+                query = shifted_native_query(fd, query, full_x, delta)
             try:
                 binding = build_native_display_binding(
                     source_fid=str(fid),
                     channel=str(ch),
-                    query=native_curve.query,
+                    query=query,
                     display_x=x_axis,
                     display_y=sig,
                     record_indices=record_indices,
@@ -635,9 +704,7 @@ def build_time_plot_data(
                 continue
             plotted_x = binding.display_x
             plotted_y = binding.display_y
-            # The binding keeps the original quality query. Its
-            # display_x/display_y are what the canvas draws; display_time
-            # remains the acquisition clock and is not the plot X.
+            # Quality and record identities survive the clock translation.
             origin = fd.sample_origin_for(ch)
             if origin is None or origin.kind == "all":
                 appearance_meta["native_query"] = binding
@@ -692,6 +759,8 @@ def build_time_plot_data(
                     "channel": str(ch),
                 },
             }
+            if delta:
+                meta["time_shift"] = delta
             companion_color = color
             if companion_colors:
                 companion_color = companion_colors.get(

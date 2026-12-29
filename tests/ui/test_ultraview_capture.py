@@ -4639,3 +4639,21 @@ def test_idle_change_publishes_no_intermediate_stale(qtbot, monkeypatch, case):
     assert statuses == ["fresh", "fresh" if case in ("visible", "settling") else "stale"]
     coord.clear()
     coord.deleteLater()
+
+
+def test_only_aligned_time_views_change_the_preview_digest(qapp):
+    window, coord = _make_coord()
+    state = window.view_manager.get(0)
+    state.attached_file_ids = ["a", "b"]
+    ref = _ref(state.view_id)
+    before = coord.current_digest_for(ref)
+    assert before and "time_alignment" not in coord._capture.presentation_payload_for(ref)
+    state.time_alignment = {"reference": "a", "shifts": {"b": 1.16}}
+    aligned = coord.current_digest_for(ref)
+    assert aligned and aligned != before
+    state.time_alignment["shifts"]["b"] += 0.001
+    assert coord.current_digest_for(ref) != aligned
+    state.time_alignment = {}
+    assert coord.current_digest_for(ref) == before
+    coord.clear()
+    coord.deleteLater()

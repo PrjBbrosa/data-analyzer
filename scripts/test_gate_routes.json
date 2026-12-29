@@ -1001,6 +1001,29 @@
       ]
     },
     {
+      "id": "time_alignment",
+      "label": "Time View two-point alignment",
+      "source_paths": [
+        "mf4_analyzer/ui/time_alignment.py",
+        "mf4_analyzer/ui/pg_canvas/align_pick.py",
+        "mf4_analyzer/ui/inspector_sections/time_align.py",
+        "mf4_analyzer/ui/main_window/time_align_coordinator.py"
+      ],
+      "owner_tests": [
+        "tests/ui/test_time_alignment.py",
+        "tests/ui/test_time_alignment_plot.py",
+        "tests/ui/test_align_pick.py",
+        "tests/ui/test_time_align_panel.py",
+        "tests/ui/test_time_align_flow.py"
+      ],
+      "boundary_tests": [
+        "tests/ui/test_time_range_consumers.py",
+        "tests/ui/test_time_overview_linkage.py",
+        "tests/ui/test_time_view_capture_gate.py",
+        "tests/ui/test_pg_canvas_backref_invariants.py"
+      ]
+    },
+    {
       "id": "time_plot_data",
       "label": "Time-domain source and curve assembly",
       "source_paths": [

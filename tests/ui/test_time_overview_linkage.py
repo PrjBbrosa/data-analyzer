@@ -1033,3 +1033,33 @@ def test_auto_summary_counts_the_compared_view_in_focus(qtbot, qapp, section, wh
     assert f"自动({short})" in row.summary_text()
     win.focus_comparison(section, host.view_id, 0)
     assert f"自动({whole})" in row.summary_text()
+
+
+def test_alignment_strip_and_negative_time_stay_local_to_time_page(time_page, qapp):
+    w = time_page
+    b = add_file(w, "b")
+    state = w.view_manager.get(0)
+    state.attached_file_ids.append(b)
+    state.checked = [(w.fid, "torque"), (b, "torque")]
+    state.time_alignment = {"reference": w.fid, "shifts": {b: -20.0}}
+    w._apply_active_view(0)
+    top, _, strip = parts(w)
+    overview = w._time_overview
+    key = (b, "torque")
+    for _ in range(3):
+        qapp.processEvents()
+        overview.refresh()
+        assert strip.extent() == (-20, 120)
+        assert overview._curve(key, strip.extent(), read_slow=True)[0][0] == -20
+        assert top.spin_start.minimum() <= -20
+        w.toolbar._set_mode("fft")
+        qapp.processEvents()
+        assert overview._extent_of(key) == (0, 120)
+        assert overview._curve(key, (0, 120), read_slow=True)[0][0] == 0
+        w.toolbar._set_mode("time")
+    qapp.processEvents()
+    w.canvas_time.set_xlim(0, 20)
+    qapp.processEvents()
+    press_and_drag(strip, x_of(strip, 10), x_of(strip, -5))
+    qapp.processEvents()
+    assert top.range_values()[0] < 0

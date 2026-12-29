@@ -1670,6 +1670,7 @@ class UltraViewCaptureCoordinator(QObject):
                 if _channel_pair(key) is not None
             ],
             "plot_mode": str(state.plot_mode or ""),
+            **({"time_alignment": state.time_alignment} if state.time_alignment else {}),
             **({"subplot_position": facts.subplot_position}
                if facts.subplot_position is not None else {}),
             "xlim": self._pair(state.xlim),

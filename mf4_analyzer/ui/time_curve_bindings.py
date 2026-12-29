@@ -819,6 +819,7 @@ def bound_time_plot_rows(
     checked_channel_keys: AbstractSet[tuple[str, str]] | None = None,
     channel_colors: Mapping[tuple[str, str], str] | None = None,
     hidden_binding_ids: AbstractSet[str] | Iterable[str] | None = None,
+    source_ranges: Mapping[str, tuple[float, float]] | None = None,
 ) -> BoundTimePlotResult:
     """Resolve bindings to TimeDomain row tuples in binding order.
 
@@ -860,8 +861,9 @@ def bound_time_plot_rows(
         owner_fid = binding.y_ref.fid
         owner = files.get(owner_fid)
         if not native_xy and owner is not None:
+            lo, hi = (source_ranges or {}).get(owner_fid, (range_lo, range_hi))
             x_values, y_values = _apply_acquisition_mask(
-                x_values, y_values, owner, range_lo, range_hi
+                x_values, y_values, owner, lo, hi
             )
         meta = attach_appearance_ref(
             {"axis_group": binding.axis_id},
@@ -975,6 +977,16 @@ def load_native_checked_curve(file_data, channel):
     )
 
 
+def shifted_native_query(file_data, query, clock, delta):
+    """Use display seconds for cursor lookup without touching acquisition data."""
+    series = replace(query.series, time=clock, revision=f"{query.revision}:align:{delta.hex()}")
+    if not query.has_break:
+        # Translation preserves validity and sample count. Reuse the previous
+        # display values instead of scanning a clean native signal again.
+        return replace(query, series=series, revision=series.revision, display_time=clock)
+    return make_native_query(file_data, series)
+
+
 class DisplayBindingError(ValueError):
     """Display X, Y, and record indices do not describe the same samples."""
 
@@ -983,9 +995,8 @@ class NativeDisplayBinding:
     """One native curve's plot arrays plus the acquisition query they came from.
 
     ``display_x`` / ``display_y`` are the only arrays attach and refresh draw.
-    ``display_time`` / ``display_values`` stay the acquisition-time display
-    clock from ``query`` and are not a plotting coordinate. ``series.time``
-    is the raw acquisition clock. Filter code must keep using that clock,
+    ``series.time`` is the full query clock (in display seconds for aligned
+    time plots). Filters use the original acquisition series before binding,
     never ``display_x``.
     """
 
@@ -1022,7 +1033,7 @@ class NativeDisplayBinding:
 
     @property
     def acquisition_time(self):
-        """Raw acquisition clock. Not the Custom-X display coordinate."""
+        """Full query clock, distinct from a Custom-X display coordinate."""
         return self.series.time
 
     @cached_property

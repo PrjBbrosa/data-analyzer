@@ -34,6 +34,7 @@ from .pinned_cursor_state import (
     duplicate_collection,
     empty_collection,
 )
+from .time_alignment import normalize_alignment
 from .time_curve_bindings import TimeCurveBinding, parse_curve_bindings
 from .view_overlay_state import normalize_cursor_placement, normalize_remarks
 
@@ -357,7 +358,7 @@ def _coerce_appearance_channel_color_key(value: Any) -> str:
 
 def is_reusable_blank_view(state: "ViewState") -> bool:
     """True for an untouched initial time View that import may replace."""
-    if state.template_link is not None:
+    if state.template_link is not None or state.time_alignment:
         return False
     if state.attached_file_ids or state.checked or state.hidden_channels:
         return False
@@ -412,6 +413,7 @@ class ViewState:
     # Append optional fields to preserve positional compatibility.
     pinned_cursors: PinnedCursorCollection = field(default_factory=empty_collection)
     template_link: dict[str, str] | None = None
+    time_alignment: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -439,6 +441,11 @@ class ViewState:
             self.chart_appearance
         )
         data["pinned_cursors"] = collection_to_dict(self.pinned_cursors)
+        alignment = normalize_alignment(self.time_alignment)
+        if alignment:
+            data["time_alignment"] = alignment
+        else:
+            data.pop("time_alignment")
         link = _template_link(self.template_link)
         if link is None:
             data.pop("template_link")
@@ -490,6 +497,7 @@ class ViewState:
             ),
             pinned_cursors=collection_from_dict(data.get("pinned_cursors")),
             template_link=_template_link(data.get("template_link")),
+            time_alignment=normalize_alignment(data.get("time_alignment")),
         )
 
 

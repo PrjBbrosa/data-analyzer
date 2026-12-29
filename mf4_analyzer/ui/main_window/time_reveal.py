@@ -39,7 +39,7 @@ class TimePicture:
         return (state.attached_file_ids, state.checked, state.hidden_channels, state.colors,
                 state.plot_mode, state.overlay_primary, state.axis_opts, state.time_filter,
                 state.curve_bindings, state.hidden_curve_binding_ids, state.chart_appearance,
-                state.xlim, state.ylims)
+                state.xlim, state.ylims, state.time_alignment)
 
     @classmethod
     def capture(cls, files, state, canvas):

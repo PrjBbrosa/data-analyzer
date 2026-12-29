@@ -225,3 +225,72 @@ def test_binding_without_a_finite_xy_pair_cannot_vote_for_a_time_axis(x, y):
     result = build_time_plot_data([], {"a": fd}, bindings=bindings)
     assert result.binding_x_context("").mode == "physical"
     assert result.binding_x_context("").unit == "Nm"
+
+
+def test_alignment_reuses_the_clock_for_shared_channels_and_leaves_input_intact():
+    from mf4_analyzer.ui.time_plot_data import ShiftedClockCache
+
+    fd = _source("a.csv")
+    clock = fd.time_array
+    original = clock.copy()
+    cache = ShiftedClockCache()
+    checked = CHECKED[1:] + [("a", "Angle", "#112233")]
+
+    def build(delta):
+        return build_time_plot_data(
+            checked, {"a": fd}, time_shifts={"a": delta} if delta else {}, clock_cache=cache,
+        ).rows
+
+    shifted, other = build(-1.16)
+    assert shifted[2] is other[2] is build(-1.16)[0][2]
+    assert shifted[7]["time_shift"] == -1.16
+    np.testing.assert_array_equal(shifted[2], original - 1.16)
+    np.testing.assert_array_equal(clock, original)
+    assert not shifted[2].flags.writeable
+    assert np.shares_memory(shifted[3], fd.data.Speed.to_numpy(copy=False))
+    cache.discard("a")
+    recreated = build(-1.16)[0][2]
+    assert recreated is not shifted[2]
+    plain = build(0)[0]
+    assert plain[2] is clock and "time_shift" not in plain[7]
+    assert build(-1.16)[0][2] is not recreated
+
+
+@pytest.mark.parametrize("window", [None, (.2, 2.3)])
+def test_alignment_filters_on_the_same_source_indices(window):
+    fd = _source("a.csv")
+    spec = FilterSpec("low", cutoff=10)
+    delta = .1
+    source_window = None if window is None else tuple(t - delta for t in window)
+    raw = build_time_plot_data(CHECKED[1:], {"a": fd}, filter_spec=spec, time_range=source_window)
+    shifted = build_time_plot_data(CHECKED[1:], {"a": fd}, filter_spec=spec,
+                                   time_range=window, time_shifts={"a": delta})
+    assert not shifted.issues and len(shifted.rows) == len(raw.rows) == 2
+    for a, b in zip(raw.rows, shifted.rows):
+        assert a[3].tobytes() == b[3].tobytes()
+        np.testing.assert_array_equal(b[2], a[2] + delta)
+        assert b[7]["time_shift"] == delta
+
+
+def test_alignment_custom_x_votes_and_slices_by_source_time():
+    fd = _source("a.csv", offset=12.)
+    result = build_time_plot_data(CHECKED[1:], {"a": fd}, applied_x=ANGLE,
+                                  time_range=(0, 1), time_shifts={"a": -12.})
+    assert result.x_unit == "deg"
+    row, = result.rows
+    np.testing.assert_array_equal(row[2], fd.data.Angle[:101])
+    np.testing.assert_array_equal(row[3], fd.data.Speed[:101])
+    assert "time_shift" not in row[7]
+
+
+def test_shifted_clock_checks_direction_across_block_boundaries_and_overflow():
+    from mf4_analyzer.io.signal_access import shifted_clock
+
+    x = np.arange(65537, dtype=float)
+    x[-1] = x[-2] + 1e-6
+    assert shifted_clock(x, 2.**40) is None
+    assert shifted_clock(np.array([1.e308]), 1.e308) is None
+    assert shifted_clock(np.array([1.e25]), 1.) is None
+    irregular = np.array([1., 1., 1.1, 0., np.nan, 4.9, 5.])
+    np.testing.assert_array_equal(shifted_clock(irregular, -.25), irregular - .25)
+    assert shifted_clock(np.array([], dtype=float), 1.) is None

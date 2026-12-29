@@ -179,7 +179,7 @@ class CursorController(_CanvasBackref):
         "_native_sample_markers",
         "_dual_sample_markers",
         "_sample_rings_visible",
-        "_computed_curves",
+        "_computed_curves", "_time_shifts",
         "_aligned_curves",
         "visible",
         "dual",
@@ -259,6 +259,7 @@ class CursorController(_CanvasBackref):
         self._dual_sample_markers = []
         self._sample_rings_visible = True
         self._computed_curves = set()
+        self._time_shifts = {}
         self._aligned_curves = {}
 
     @property
@@ -919,7 +920,11 @@ class CursorController(_CanvasBackref):
                 return free.x
         return self._snap_cursor_x(viewport_pos, x, native_only=native_only)[0]
 
-    def register_sample_kind(self, key, kind):
+    def register_sample_kind(self, key, kind, time_shift=0.0):
+        if time_shift:
+            self._time_shifts[key] = time_shift
+        else:
+            self._time_shifts.pop(key, None)
         self._computed_curves.discard(key)
         self._aligned_curves.pop(key, None)
         if kind == "computed":
@@ -929,6 +934,7 @@ class CursorController(_CanvasBackref):
 
     def clear_sample_kinds(self):
         self._computed_curves.clear()
+        self._time_shifts.clear()
         self._aligned_curves.clear()
 
     def _sample_axis(self, channel_key, times, values):
@@ -1479,6 +1485,10 @@ class CursorController(_CanvasBackref):
             if held:
                 read_mode = "endpoint-hold"
             sample_delta = sample_time - x if sample_time is not None else None
+            # The distance to the cursor is in plot coordinates. Only the
+            # explicitly labelled original timestamp uses the file clock.
+            if sample_time is not None:
+                sample_time -= self._time_shifts.get(channel_key, 0.0)
             if native is None and not sample_delta and not read_mode:
                 sample_delta = None
         elif sample.mode in {"computed", "interpolated", "zero_order_hold"}:

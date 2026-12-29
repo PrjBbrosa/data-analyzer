@@ -1,0 +1,337 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TraceLab · 两份数据对齐方案</title>
+<style>
+:root{
+  --bg:#f3f5f8;--panel:#fff;--ink:#111827;--sub:#5b6878;--faint:#8b98a9;--edge:#d7dfe9;--line:#e8edf3;
+  --field:#f3f6fa;--plot:#fff;--grid:#e9edf2;--axis:#66758a;--warn:#a14a08;--warnbg:#fff5e2;--bad:#d02f2f;
+  --acc:#3f6b5e;--accink:#fff;--shadow:0 10px 28px rgba(20,35,60,.17);
+  --A1:#2f63d9;--B1:#0f9b84;--C1:#c8741c;--A2:#8aa6e6;--B2:#78c7b9;--C2:#e0b283;
+  font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+:root[data-theme=dark]{
+  --bg:#26272a;--panel:#2d2e32;--ink:#edebe7;--sub:#b1b0ac;--faint:#8b8b88;--edge:#45474c;--line:#3a3c40;
+  --field:#36383c;--plot:#202124;--grid:#35373b;--axis:#a5a4a0;--warn:#d6ab66;--warnbg:#3a352b;--bad:#e58a80;
+  --acc:#94b7a7;--accink:#1d2421;--shadow:0 10px 28px rgba(0,0,0,.5);
+  --A1:#8fb3e9;--B1:#74cdb5;--C1:#e0a45e;--A2:#5d759b;--B2:#4d8577;--C2:#8f6d45;color-scheme:dark}
+:root{--wash:color-mix(in srgb,var(--acc) 12%,var(--panel));--aline:color-mix(in srgb,var(--acc) 50%,var(--panel))}
+*{box-sizing:border-box}
+body{margin:0}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;white-space:nowrap}
+button:disabled{cursor:default;opacity:.42}
+:focus{outline:none}:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+[hidden]{display:none!important}
+
+/* 页面外壳 */
+.head{padding:14px 18px 10px;display:grid;gap:9px;max-width:1680px;margin:auto}
+.head h1{font-size:18px;margin:0;font-weight:650}
+.pick{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.pick>span{width:64px;color:var(--sub)}
+.pick button{height:32px;padding:0 13px;border:1px solid var(--edge);border-radius:8px;background:var(--panel)}
+.pick button:hover{border-color:var(--aline)}
+.pick button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:600}
+.pick .r{margin-left:auto;display:flex;gap:6px}
+.note{display:grid;grid-template-columns:1fr 1fr;gap:6px 26px}
+.note p{margin:0}.note b{font-weight:600}.note .c{color:var(--sub)}
+@media(max-width:760px){.note{grid-template-columns:1fr}.pick>span{width:100%}.pick .r{margin-left:0}}
+.wall{padding:4px 18px 26px;max-width:1680px;margin:auto;display:grid;gap:18px}
+.wall.two{grid-template-columns:repeat(2,minmax(0,1fr))}
+@media(max-width:1080px){.wall.two{grid-template-columns:minmax(0,1fr)}}
+.cell h2{font-size:14px;margin:0 0 6px;font-weight:600}
+.cell h2 small{font-weight:400;color:var(--sub);font-size:12.5px;margin-left:8px}
+.fit{position:relative;overflow:hidden;border:1px solid var(--edge);border-radius:10px;box-shadow:0 2px 10px rgba(20,35,60,.07)}
+
+/* 仿 TraceLab 窗口，固定 1280×760 后整体缩放 */
+.app{width:1280px;height:760px;position:absolute;left:0;top:0;transform-origin:0 0;background:var(--bg);display:grid;
+  grid-template:48px minmax(0,1fr) 28px/256px minmax(0,1fr) 250px;gap:5px;padding:5px;user-select:none}
+.box{background:var(--panel);border:1px solid var(--edge);border-radius:9px}
+.top{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 12px}
+.btn{height:28px;padding:0 11px;border:1px solid var(--edge);border-radius:7px;background:var(--panel);display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none}
+button.btn:hover:not(:disabled){border-color:var(--aline);background:var(--wash)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:600}
+button.btn.pri:hover{background:var(--acc);filter:brightness(1.08)}
+.modes{margin:auto;display:flex;gap:26px;color:var(--sub);align-items:center}
+.modes b{color:var(--acc);border:1px solid var(--aline);background:var(--wash);border-radius:7px;padding:4px 16px;font-weight:600}
+.left{display:grid;grid-template-rows:auto minmax(0,1fr);gap:5px;min-height:0}
+.sec{display:flex;align-items:center;font-weight:600;padding:9px 12px 7px}.sec small{margin-left:auto;font-weight:400;color:var(--sub);font-size:12px}
+.fs{padding:0 7px 8px;display:grid;gap:5px}
+.fc{border:1px solid var(--edge);border-radius:8px;padding:7px 9px;display:grid;gap:4px}
+.fc.off{opacity:.62}.fc.cur{border-color:var(--aline);background:var(--wash)}
+.fc .n{display:flex;align-items:center;gap:7px;font-weight:600}.fc .n button{margin-left:auto;width:22px;height:20px;border-radius:5px;color:var(--sub);font-weight:400}
+.fc .n button:hover{background:var(--field)}
+.fc .m{color:var(--sub);font-size:12px;display:flex;align-items:center;justify-content:space-between;min-height:20px}
+.dot{width:9px;height:9px;border-radius:3px;background:var(--k);flex:none}
+.chip{font-size:12px;border:1px solid var(--aline);background:var(--wash);color:var(--acc);border-radius:5px;display:inline-flex;height:20px;align-items:center;overflow:hidden}
+.chip button{height:100%;padding:0 6px}.chip button:hover{background:var(--panel)}.chip button+button{border-left:1px solid var(--aline)}
+.tree{padding:3px 10px;overflow:auto}
+.tree h4{font-size:12.5px;margin:7px 0 2px;font-weight:600}
+.tree label{display:flex;align-items:center;gap:7px;padding:3px 4px 3px 12px;border-radius:5px}.tree label:hover{background:var(--field)}
+.tree label .dot{margin-left:auto}
+input[type=checkbox]{accent-color:var(--acc);margin:0}
+.mid{display:grid;grid-template-rows:42px minmax(0,1fr) 36px;overflow:hidden;position:relative}
+.bar{display:flex;align-items:center;gap:5px;padding:0 8px;min-width:0}
+.bar.al{background:var(--wash);box-shadow:inset 0 -1px var(--aline);gap:8px;padding:0 8px 0 12px}
+.ic{width:28px;height:28px;border:1px solid var(--edge);border-radius:7px;display:grid;place-items:center;color:var(--sub);flex:none}
+.sp{flex:1;min-width:0}
+.seg{display:inline-flex;background:var(--field);border:1px solid var(--edge);border-radius:7px;padding:2px;flex:none}
+.seg button{height:22px;padding:0 10px;border-radius:5px;color:var(--sub)}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--acc);font-weight:600;box-shadow:0 0 0 1px var(--aline)}
+.stage{position:relative;overflow:hidden;background:var(--plot);touch-action:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.tabs{display:flex;align-items:center;gap:8px;padding:0 10px;border-top:1px solid var(--line);color:var(--sub)}
+.tabs b{border:1px solid var(--aline);border-radius:6px;padding:3px 16px;color:var(--ink);font-weight:600;background:var(--wash)}
+.right{display:flex;flex-direction:column;gap:5px;min-height:0;overflow:auto}
+.ins{padding:9px 11px;display:grid;gap:7px}.ins h3{margin:0;font-size:13px;font-weight:600;padding-bottom:5px;border-bottom:1px solid var(--line)}
+.kv{display:flex;align-items:center;gap:8px;color:var(--sub)}.kv .btn{flex:1;color:var(--ink)}
+.ov{height:34px;border:1px solid var(--aline);border-radius:5px;background:var(--wash)}
+.st{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:0 12px;color:var(--sub);font-size:12px}
+
+/* 对齐面板 */
+.al h3{display:flex;align-items:center}
+.num{display:inline-flex;align-items:center;border:1px solid var(--edge);border-radius:7px;background:var(--panel);height:28px;flex:none;overflow:hidden}
+.num button{width:22px;height:100%;color:var(--sub)}.num button:hover{background:var(--field);color:var(--ink)}
+.num input{width:62px;border:0;background:none;text-align:right;padding:0}.num span{color:var(--sub);padding:0 5px 0 3px}
+.num:focus-within{border-color:var(--acc)}
+select{height:28px;border:1px solid var(--edge);border-radius:7px;background:var(--panel);padding:0 6px;min-width:0}
+.row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:7px;min-height:28px}
+.row .nm{display:flex;align-items:center;gap:7px;overflow:hidden;white-space:nowrap}.row i{font-style:normal;color:var(--sub)}
+.row.cur .nm{font-weight:600}
+.steps{display:grid;gap:5px}
+.steps div{display:grid;grid-template-columns:20px minmax(0,1fr);gap:7px;color:var(--sub);align-items:start}
+.steps em{font-style:normal;width:19px;height:19px;border-radius:50%;border:1px solid var(--edge);display:grid;place-items:center;font-size:11.5px}
+.steps .now{color:var(--ink)}.steps .now em{background:var(--acc);border-color:var(--acc);color:var(--accink)}
+.steps .ok em{border-color:var(--acc);color:var(--acc)}
+.cands{display:grid;gap:4px}
+.cands button{display:grid;grid-template-columns:68px minmax(0,1fr) 32px;gap:7px;align-items:center;height:26px;padding:0 7px;border:1px solid var(--edge);border-radius:6px;text-align:left;background:var(--panel)}
+.cands button[aria-pressed=true]{border-color:var(--acc);background:var(--wash);font-weight:600}
+.cands i{font-style:normal}.cands s{height:5px;border-radius:3px;background:linear-gradient(90deg,var(--acc) var(--w),var(--line) var(--w))}
+.bar .cands{display:flex;gap:4px}.bar .cands button{display:flex;gap:6px}.bar .cands s{display:none}.bar .cands i{color:var(--sub);font-style:normal;font-weight:400}
+.hint{color:var(--sub);font-size:12px}.warn{color:var(--warn)}
+.ends{display:flex;gap:6px}.ends .btn{flex:1}
+.bar .ends .btn{flex:none}
+.bar .say{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.float{position:absolute;width:252px;background:var(--panel);border:1px solid var(--edge);border-radius:10px;box-shadow:var(--shadow);z-index:3}
+.float h3{cursor:move}
+.insal{border-color:var(--aline)}
+.toast{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--edge);border-radius:9px;box-shadow:var(--shadow);padding:7px 8px 7px 13px;display:flex;gap:12px;align-items:center;z-index:5;white-space:nowrap}
+.fb{border-top:1px solid var(--line);padding:8px 9px 9px;display:grid;gap:8px}
+</style>
+</head>
+<body>
+<header class="head">
+  <h1>两份数据对齐：怎么操作、面板放哪</h1>
+  <div class="pick" id="pm"><span>怎么对齐</span></div>
+  <div class="pick" id="pp"><span>面板位置</span></div>
+  <div class="pick" id="pv"><span>怎么看</span></div>
+  <div class="note" id="note"></div>
+</header>
+<main class="wall" id="wall"></main>
+
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),FS=250,N=5000,css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const CH={T:['Wheel Torque','Nm'],G:['Wheel Angle','deg']};
+const METHODS={
+  point:['两点','点两下同一个特征','最直观，也最可控。波形差别大、只有一处能对上时也能用。','要点得准，常要先放大；噪声大时会差几个采样点，所以配了「精修」。'],
+  drag:['拖动','直接拖曲线','不用学。边拖边看，接近最吻合的位置会吸住（按住 Alt 不吸）。','长录制里要拖很远；拖曲线和拖动画面容易混，要靠光标形状区分。'],
+  auto:['自动','按波形自动找','最快，不用找特征。给出几个候选和吻合度，自己选。','往复工况每个周期都像，可能差一整圈，必须看候选；两份波形不像时不能用。'],
+  level:['阈值','按同一个门槛','三份以上一次全对齐，规则说得清，可重复。适合「扭矩第一次超过 0.8 Nm」。','要有清楚的起始沿；要选通道和门槛，多一步设置。']};
+const PLACES={
+  bar:['工具栏原位','对齐时工具栏换成对齐条','图不变小、不跳动，眼睛不离开图；收起左右侧栏也能用。','一行放不下太多内容，三份以上要先选移动哪一份。'],
+  float:['图内浮窗','浮在图上，可拖走','离曲线最近，放得下步骤和每份的平移量。','一定会挡住一块曲线，要自己挪。'],
+  insp:['右侧栏','参数栏最上面多一张卡片','和滤波、时间范围放在一起，内容最全。','离曲线远；右栏收起时要自动展开，图会变窄。'],
+  file:['文件卡片','直接在左侧文件卡里显示','平移量就写在对应的文件上，最清楚移的是谁。','离图最远；文件多时要滚动。']};
+
+/* ---------- 合成数据 ---------- */
+function make(seed,delay,fr,rip){let r=seed;const rnd=()=>(r=(r*16807)%2147483647)/2147483647-.5,T=6.4,a=new Float32Array(N),q=new Float32Array(N);let s=0;
+  for(let i=0;i<N;i++){const t=i/FS-delay,w=2*Math.PI/T,on=t>0&&t<2.5*T,ph=w*Math.min(Math.max(t,0),2.5*T),v=on?Math.cos(ph):0;
+    a[i]=72*Math.sin(ph);s+=((v>.01?1:v<-.01?-1:0)-s)*.035;q[i]=fr*s+.009*a[i]+rip*Math.sin(a[i]*Math.PI/18)+rnd()*.2}
+  return {T:q,G:a}}
+const DATA={A:{name:'sample_A_run1',...make(11,1.2,1.25,.1)},B:{name:'sample_B_run1',...make(27,2.36,1.55,.13)},C:{name:'sample_C_run1',...make(53,.55,1.4,.2)}};
+const YR={T:[-3,3],G:[-90,90]};
+
+/* 归一化相关：b 平移 L 个采样后与 a 的重叠段 */
+function corr(a,b,L,st=1){const i0=Math.max(0,L),i1=Math.min(N,N+L);if(i1-i0<N*.4)return -1;let n=0,x=0,y=0,xx=0,yy=0,xy=0;
+  for(let i=i0;i<i1;i+=st){const p=a[i],q=b[i-L];n++;x+=p;y+=q;xx+=p*p;yy+=q*q;xy+=p*q}
+  const d=Math.sqrt((xx-x*x/n)*(yy-y*y/n));return d?(xy-x*y/n)/d:0}
+function best(a,b,c,w){let m=[-2,c];for(let L=c-w;L<=c+w;L++){const v=corr(a,b,L,2);if(v>m[0])m=[v,L]}return m}
+const memo={};
+function cands(ref,f,ch){return memo[ref+f+ch]??=(()=>{const a=DATA[ref][ch],b=DATA[f][ch],c=[];for(let L=-2500;L<=2500;L+=5)c.push([corr(a,b,L,5),L]);
+  const pk=c.filter((p,i)=>i&&i<c.length-1&&p[0]>.3&&p[0]>=c[i-1][0]&&p[0]>c[i+1][0]).sort((p,q)=>q[0]-p[0]),o=[];
+  for(const p of pk)if(o.length<3&&o.every(q=>Math.abs(q[1]-p[1])>250))o.push(best(a,b,p[1],6));return o})()}
+function cross(f,ch,lv,up){const y=DATA[f][ch];for(let i=1;i<N-12;i++)if(up?y[i-1]<lv&&y[i]>=lv:y[i-1]>lv&&y[i]<=lv){let s=0;for(let k=0;k<12;k++)s+=y[i+k];if(up?s/12>=lv:s/12<=lv)return i/FS}return null}
+const sg=(v,d=3)=>(v<-.0005?'−':v>.0005?'+':'')+Math.abs(v).toFixed(d);
+const words=v=>Math.abs(v)<.0005?'没有移动':(v<0?'左移 ':'右移 ')+Math.abs(v).toFixed(3)+' s';
+
+let live=null;
+/* ---------- 一个窗口 ---------- */
+function App(cell,method,place){
+  const root=document.createElement('div');root.className='app';cell.append(root);
+  root.innerHTML=`<div class="top box"><span class="btn">打开</span><span class="btn">保存</span><span class="btn">批处理</span><div class="modes"><b>时域</b><span>频谱</span><span>时频</span><span>阶次</span><span>频响</span></div><span style="color:var(--sub)">TraceLab</span></div>
+   <div class="left"><div class="box" data-r="files"></div><div class="box tree" data-r="tree"></div></div>
+   <div class="mid box"><div data-r="bar"></div><div class="stage"><canvas></canvas><div data-r="float"></div></div><div class="tabs"><span>时域</span><b>View 1</b><span class="btn" style="width:28px;padding:0">+</span></div><div data-r="toast"></div></div>
+   <div class="right"><div data-r="insp"></div><div class="box ins"><h3>时间范围与滤波</h3><div class="kv">时间范围<span class="btn">全时段</span></div><div class="ov"><svg width="100%" height="100%" viewBox="0 0 220 34" preserveAspectRatio="none" fill="none" stroke="var(--A1)" stroke-width="1.2"><path d="M0 17h13l4-10 14-3 3 17 32 9 4-19 30-7 4 17 32 9 4-19 30-7 4 17 16 6 3-9h30"/></svg></div><div class="kv">滤波<span class="sp"></span>关</div></div><div class="box ins"><h3>横坐标</h3><div class="kv">来源<span class="btn">自动(时间)</span></div><div class="kv">标签<span class="btn" style="color:var(--faint);justify-content:flex-start">Time (s)</span></div></div></div>
+   <div class="st box"><span data-r="status"></span><span>v8.7.3</span></div>`;
+  const R=n=>$(`[data-r=${n}]`,root),cv=$('canvas',root),stage=$('.stage',root);
+  const S={on:true,att:['A','B'],ref:'A',cur:'B',off:{A:0,B:0,C:0},chk:new Set(['AT','BT','CT']),mode:'overlay',xr:[0,20],p1:null,p2:null,h:null,ch:'T',lv:{T:.8,G:30},up:true,back:null,fp:[null,10]};
+  const me={root,draw,resize,key,theme:draw};let geo=null,toast=0,act=null;
+  const movers=()=>S.att.filter(f=>f!==S.ref),col=(f,c)=>`--${f}${c==='T'?1:2}`,dot=f=>`<span class="dot" style="--k:var(--${f}1)"></span>`,short=f=>DATA[f].name.slice(0,8);
+  const chs=()=>['T','G'].filter(c=>S.att.some(f=>S.chk.has(f+c)));
+  const setOff=(f,v)=>S.off[f]=Math.round(v*FS)/FS;
+  function begin(){S.on=true;S.back={...S.off};S.p1=S.p2=S.h=null;if(!movers().includes(S.cur))S.cur=movers()[0];
+    if(method==='auto')movers().forEach(f=>{const c=cands(S.ref,f,S.ch)[0];if(c)setOff(f,c[1]/FS)});if(method==='level')level();render()}
+  function level(){S.miss=[];const r=cross(S.ref,S.ch,S.lv[S.ch],S.up);for(const f of movers()){const t=cross(f,S.ch,S.lv[S.ch],S.up);if(r==null||t==null)S.miss.push(t==null?f:S.ref);else setOff(f,r-t)}}
+  function finish(ok){const old=S.back;S.on=false;S.p1=S.p2=S.h=null;if(!ok){S.off={...old};return render()}
+    const ch=movers().filter(f=>Math.abs(S.off[f]-old[f])>.0005);render();if(ch.length)say(ch.map(f=>`${short(f)} ${words(S.off[f])}`).join('，'),()=>{S.off={...old};render()})}
+  function say(t,undo){clearTimeout(toast);R('toast').innerHTML=`<div class="toast">${t}<button class="btn">撤销</button></div>`;$('button',R('toast')).onclick=()=>{R('toast').innerHTML='';undo()};toast=setTimeout(()=>R('toast').innerHTML='',9000)}
+  const fit=f=>corr(DATA[S.ref][S.ch],DATA[f][S.ch],Math.round((S.off[f]-S.off[S.ref])*FS),2);
+
+  /* 面板零件 */
+  const num=f=>`<span class="num"><button data-a="nud" data-f="${f}" data-d="-1" title="左移一个采样点（←，按住 Shift 十个）">◂</button><input data-off="${f}" value="${sg(S.off[f])}" aria-label="${short(f)} 平移量，秒"><span>s</span><button data-a="nud" data-f="${f}" data-d="1" title="右移一个采样点（→，按住 Shift 十个）">▸</button></span>`;
+  const ends=()=>`<div class="ends"><button class="btn" data-a="no">取消</button><button class="btn pri" data-a="ok">完成</button></div>`;
+  const chSel=()=>`<select data-i="ch" aria-label="用哪个通道对齐">${Object.entries(CH).map(([k,v])=>`<option value="${k}" ${k===S.ch?'selected':''}>${v[0]}</option>`).join('')}</select>`;
+  const lvl=()=>`<span class="num"><input data-i="lv" value="${S.lv[S.ch].toFixed(S.ch==='T'?2:0)}" style="width:44px" aria-label="门槛"><span>${CH[S.ch][1]}</span></span>`;
+  const edge=()=>`<span class="seg"><button data-a="up" aria-pressed="${S.up}">上升</button><button data-a="dn" aria-pressed="${!S.up}">下降</button></span>`;
+  const refine=()=>`<button class="btn" data-a="fine" title="在当前位置前后 0.4 s 内，按 ${CH[S.ch][0]} 的波形找最吻合的位置">精修</button>`;
+  const cand=f=>{const c=cands(S.ref,f,S.ch);return c.length?`<div class="cands">${c.map(([v,L])=>`<button data-a="cand" data-f="${f}" data-l="${L}" aria-pressed="${Math.abs(S.off[f]-L/FS)<.002}" title="吻合度 1 表示波形完全一样"><span>${sg(L/FS)} s</span><s style="--w:${v*100}%"></s><i>${v.toFixed(2)}</i></button>`).join('')}</div>`:`<div class="warn">两份波形不像，找不到可用位置</div>`};
+  const missing=()=>S.miss?.length?`<div class="warn">${[...new Set(S.miss)].map(short).join('、')} 没有越过这个门槛，没移动</div>`:'';
+  const done=()=>S.p2&&!S.p1;
+  function guide(){if(method==='point')return S.p1?`再点<b>另一份</b>里的同一处`:done()?'已对上。不准可再点两处':'在曲线上点一个特征，例如换向的边沿';if(method==='drag')return '左右拖动曲线，整份文件一起移动';return ''}
+  function steps(){const p=S.p1||S.q1;return `<div class="steps"><div class="${S.p1||done()?'ok':'now'}"><em>1</em><span>${S.p1||done()?`${short(p.f)}，${p.t.toFixed(3)} s`:'在曲线上点一个特征'}</span></div><div class="${S.p1?'now':done()?'ok':''}"><em>2</em><span>${done()?`${short(S.p2.f)} 已对上`:'再点另一份里的同一处'}</span></div></div>`}
+  function setup(f){return method==='point'?steps():method==='drag'?`<div class="hint">左右拖动曲线。接近最吻合处会吸住，按住 Alt 不吸。</div>`:method==='auto'?`<div class="row"><span>按通道</span>${chSel()}</div>`:`<div class="row"><span>通道</span>${chSel()}</div><div class="row"><span>第一次</span>${edge()}</div><div class="row"><span>越过</span>${lvl()}</div><div class="hint">也可以在图上拖门槛线。</div>${missing()}`}
+  const rows=()=>S.att.map(f=>f===S.ref?`<div class="row"><span class="nm">${dot(f)}${short(f)}</span><i>基准，不动</i></div>`:`<div class="row ${f===S.cur?'cur':''}"><span class="nm">${dot(f)}${short(f)}</span>${num(f)}</div>${method==='auto'?cand(f):''}`).join('');
+  const card=()=>`${setup()}<div style="display:grid;gap:5px;border-top:1px solid var(--line);padding-top:7px">${rows()}</div><div class="kv"><span class="hint" title="两份 ${CH[S.ch][0]} 波形的相关系数，1 表示完全一样">吻合度 ${fit(S.cur).toFixed(2)}</span><span class="sp"></span>${method==='point'||method==='drag'?refine():''}</div>${ends()}`;
+  const curSel=()=>movers().length>1?`<select data-i="cur" aria-label="移动哪一份">${movers().map(f=>`<option value="${f}" ${f===S.cur?'selected':''}>${short(f)}</option>`).join('')}</select>`:`<span style="display:flex;gap:6px;align-items:center">${dot(S.cur)}${short(S.cur)}</span>`;
+
+  function render(){
+    const al=S.on,p=al&&place,can=movers().length>0;
+    /* 工具栏 */
+    R('bar').className='bar'+(p==='bar'?' al':'');
+    R('bar').innerHTML=p==='bar'?`<b>对齐</b>${method==='auto'?`${chSel()}${curSel()}${cand(S.cur)}<span class="sp"></span>`:method==='level'?`${chSel()}<span>第一次</span>${edge()}${lvl()}<span class="say sp">${S.miss?.length?missing():movers().map(f=>`${short(f)} ${sg(S.off[f])} s`).join('　')}</span>`:`<span class="say sp">${guide()}</span>${curSel()}${num(S.cur)}${refine()}`}${ends()}`
+      :`${['M2 8l6-5 6 5M4 7v6h8V7','M9 4L5 8l4 4','M7 4l4 4-4 4','M8 2v12M2 8h12','M7 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M10 10l4 4','M3 13l3-1 7-7-2-2-7 7z'].map(d=>`<span class="ic"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="${d}"/></svg></span>`).join('')}<span class="sp"></span>
+       <button class="btn" data-a="go" ${al||!can?'disabled':''} title="${can?'让几份文件的时间对上':'当前 View 至少要有两份文件'}"><svg width="16" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M8 0v14M1 4h4M11 10h4M3 2l2 2-2 2M13 8l-2 2 2 2"/></svg>对齐</button>
+       <span class="seg"><button data-a="split" aria-pressed="${S.mode==='split'}">分屏</button><button data-a="over" aria-pressed="${S.mode==='overlay'}">叠加</button></span><span class="seg"><button aria-pressed="true">游标关</button><button>单游标</button><button>双游标</button></span>`;
+    /* 文件卡 */
+    R('files').innerHTML=`<div class="sec">文件<small>3</small></div><div class="fs">${Object.keys(DATA).map(f=>{const on=S.att.includes(f),o=S.off[f],isRef=f===S.ref;
+      return `<div class="fc ${on?'':'off'} ${p==='file'&&f===S.cur?'cur':''}"><div class="n">${dot(f)}${DATA[f].name}<button data-a="att" data-f="${f}" title="${on?'从当前 View 移除':'加入当前 View'}">${on?'✓':'＋'}</button></div>
+       ${p==='file'&&on?isRef?'<div class="m">基准，不动</div>':`<div class="m">平移${num(f)}</div>${method==='auto'?cand(f):''}`:`<div class="m"><span>5000 行 · 20.00 s</span>${on&&Math.abs(o)>.0005?`<span class="chip"><button data-a="go" title="这份在当前 View 里移动过，点这里调整">${words(o)}</button><button data-a="clr" data-f="${f}" title="恢复原来的时间">✕</button></span>`:''}</div>`}</div>`}).join('')}</div>${p==='file'?`<div class="fb">${setup()}${method==='point'||method==='drag'?`<div class="kv"><span class="hint">吻合度 ${fit(S.cur).toFixed(2)}</span><span class="sp"></span>${refine()}</div>`:''}${ends()}</div>`:''}`;
+    R('tree').innerHTML=`<div class="sec" style="padding-left:2px">通道</div>`+S.att.map(f=>`<h4>${DATA[f].name}</h4>${Object.entries(CH).map(([c,v])=>`<label><input type="checkbox" data-c="${f+c}" ${S.chk.has(f+c)?'checked':''}>${v[0]}<span class="dot" style="--k:var(${col(f,c)})"></span></label>`).join('')}`).join('');
+    R('insp').innerHTML=p==='insp'?`<div class="box ins insal al"><h3>对齐时间</h3>${card()}</div>`:'';
+    R('float').innerHTML=p==='float'?`<div class="float ins al" style="top:${S.fp[1]}px;${S.fp[0]==null?'right:10px':`left:${S.fp[0]}px`}"><h3>对齐时间</h3>${card()}</div>`:'';
+    R('status').textContent=al?'Esc 退出对齐　← → 移动一个采样点':movers().some(f=>Math.abs(S.off[f])>.0005)?'当前 View 里有文件移动过时间，原始数据没有改':'';
+    draw()}
+
+  /* ---------- 画图 ---------- */
+  function resize(k){me.k=k;draw()}
+  function draw(){
+    const W=stage.clientWidth,H=stage.clientHeight;if(!W)return;const q=(devicePixelRatio||1)*(me.k||1);cv.width=W*q;cv.height=H*q;const g=cv.getContext('2d');g.scale(q,q);
+    g.font='11px -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';
+    const items=S.att.flatMap(f=>['T','G'].filter(c=>S.chk.has(f+c)).map(c=>({f,c}))),two=S.mode==='overlay'&&new Set(items.map(i=>i.c)).size>1;
+    const L=44,Rr=W-(two?42:12),T=8,B=H-34,rs=S.mode==='split'?items.map(i=>[i]):items.length?[items]:[],n=rs.length||1,gap=6,h=(B-T-gap*(n-1))/n;
+    const X=t=>L+(t-S.xr[0])/(S.xr[1]-S.xr[0])*(Rr-L);
+    const C={grid:css('--grid'),axis:css('--axis'),edge:css('--edge'),acc:css('--acc'),ink:css('--ink'),panel:css('--panel')};
+    geo={L,R:Rr,T,B,X,W,inv:x=>S.xr[0]+(x-L)/(Rr-L)*(S.xr[1]-S.xr[0]),rows:(rs.length?rs:[[]]).map((it,i)=>{const a=T+i*(h+gap),b=a+h;return {it,a,b,Y:(c,v)=>b-(v-YR[c][0])/(YR[c][1]-YR[c][0])*h,V:(c,y)=>YR[c][0]+(b-y)/h*(YR[c][1]-YR[c][0])}})};
+    const span=S.xr[1]-S.xr[0],step=[.05,.1,.2,.5,1,2,5].find(s=>span/s<=12)||5;
+    for(const r of geo.rows){g.strokeStyle=C.grid;g.lineWidth=1;g.beginPath();for(let t=Math.ceil(S.xr[0]/step)*step;t<=S.xr[1];t+=step){g.moveTo(X(t),r.a);g.lineTo(X(t),r.b)}
+      const c0=r.it[0]?.c||'T',tk=c0==='T'?[-2,-1,0,1,2]:[-60,-30,0,30,60];for(const v of tk){g.moveTo(L,r.Y(c0,v));g.lineTo(Rr,r.Y(c0,v))}g.stroke();
+      g.fillStyle=C.axis;g.textAlign='right';if(h>50)for(const v of tk)g.fillText(v,L-6,r.Y(c0,v)+4);if(two){g.textAlign='left';for(const v of [-60,-30,0,30,60])g.fillText(v,Rr+6,r.Y('G',v)+4)}
+      g.save();g.beginPath();g.rect(L,r.a,Rr-L,h);g.clip();
+      const line=(f,c,o,al,w)=>{const y=DATA[f][c],i0=Math.max(0,Math.floor((S.xr[0]-o)*FS)),i1=Math.min(N-1,Math.ceil((S.xr[1]-o)*FS));g.globalAlpha=al;g.strokeStyle=css(col(f,c));g.lineWidth=w;g.beginPath();for(let i=i0;i<=i1;i++)g.lineTo(X(i/FS+o),r.Y(c,y[i]));g.stroke();g.globalAlpha=1};
+      if(S.on&&S.back)for(const {f,c} of r.it)if(Math.abs(S.off[f]-S.back[f])>.002)line(f,c,S.back[f],.2,1);
+      for(const {f,c} of r.it)line(f,c,S.off[f],1,S.on&&act?.f===f?1.8:1.2);
+      g.restore();g.strokeStyle=C.edge;g.strokeRect(L+.5,r.a+.5,Rr-L-1,h-1);
+      /* 图例，移动过的写明平移量 */
+      let y=r.a+16;for(const {f,c} of r.it){const o=S.off[f],s=`${short(f)}  ${CH[c][0]}${Math.abs(o)>.0005?'  '+sg(o)+' s':''}`;g.textAlign='left';const w=g.measureText(s).width;g.globalAlpha=.85;g.fillStyle=C.panel;g.fillRect(L+6,y-11,w+22,15);g.globalAlpha=1;g.fillStyle=css(col(f,c));g.fillRect(L+10,y-7,8,8);g.fillText(s,L+23,y+1);y+=16}
+      if(!r.it.length){g.fillStyle=C.axis;g.textAlign='center';g.fillText('在左侧勾选通道',(L+Rr)/2,(r.a+r.b)/2)}}
+    g.fillStyle=C.axis;g.textAlign='center';for(let t=Math.ceil(S.xr[0]/step-1e-6)*step;t<=S.xr[1]+1e-6;t+=step)g.fillText(+t.toFixed(2),X(t),B+15);
+    g.fillText('Time (s)'+(S.att.some(f=>Math.abs(S.off[f])>.0005)?`，以 ${short(S.ref)} 为准`:''),(L+Rr)/2,B+29);
+    if(!S.on)return;
+    /* 对齐时的标记 */
+    const tag=(x,y,s)=>{const w=g.measureText(s).width+12;x=Math.min(Math.max(x,L+4),Rr-w-4);y=Math.max(T+4,Math.min(y,B-22));g.fillStyle=C.panel;g.strokeStyle=C.acc;g.lineWidth=1;g.beginPath();g.roundRect(x,y,w,19,5);g.fill();g.stroke();g.fillStyle=C.ink;g.textAlign='left';g.fillText(s,x+6,y+13)};
+    const vline=(x,d)=>{g.strokeStyle=C.acc;g.lineWidth=1;g.setLineDash(d?[4,4]:[]);g.beginPath();g.moveTo(x,T);g.lineTo(x,B);g.stroke();g.setLineDash([])};
+    const ring=(x,y,f,c)=>{g.fillStyle=C.panel;g.strokeStyle=css(col(f,c));g.lineWidth=2.4;g.beginPath();g.arc(x,y,5,0,7);g.fill();g.stroke()};
+    const pos=p=>[X(p.t),geo.rows[p.r]?.Y(p.c,p.y)];
+    if(method==='point'){
+      if(S.p1){const [x,y]=pos(S.p1);vline(x);if(S.h){const [u,v]=pos(S.h);g.strokeStyle=C.acc;g.setLineDash([3,3]);g.beginPath();g.moveTo(x,y);g.lineTo(u,y);g.lineTo(u,v);g.stroke();g.setLineDash([]);const mv=S.h.f===S.ref?S.p1.f:S.h.f,d=S.h.f===S.ref?S.h.t-S.p1.t:S.p1.t-S.h.t;tag(u+10,v-28,`${short(mv)} ${words(d)}`)}ring(x,y,S.p1.f,S.p1.c)}
+      else if(done()){const a=S.p2;vline(X(a.t),1)}
+      if(S.h){const [x,y]=pos(S.h);ring(x,y,S.h.f,S.h.c);if(!S.p1)tag(x+10,y-28,`${short(S.h.f)}  ${S.h.t.toFixed(3)} s`)}}
+    if(method==='drag'&&act?.f){tag(act.mx+12,act.my-30,`${short(act.f)} ${words(S.off[act.f])}${act.stick?'　最吻合':''}`)}
+    if(method==='level'){let l=0;for(const [i,r] of geo.rows.entries())if(r.it.some(k=>k.c===S.ch)){const y=r.Y(S.ch,S.lv[S.ch]);g.strokeStyle=C.acc;g.lineWidth=1.4;g.setLineDash([7,4]);g.beginPath();g.moveTo(L,y);g.lineTo(Rr,y);g.stroke();g.setLineDash([]);if(!l++)tag(Rr-104,y-24,`${CH[S.ch][0].slice(6)} ${S.lv[S.ch].toFixed(S.ch==='T'?2:0)} ${CH[S.ch][1]}`);
+        for(const k of r.it)if(k.c===S.ch){const t=cross(k.f,S.ch,S.lv[S.ch],S.up);if(t!=null){vline(X(t+S.off[k.f]),1);ring(X(t+S.off[k.f]),y,k.f,k.c)}}}}
+  }
+
+  /* ---------- 图上操作 ---------- */
+  const at=e=>{const r=cv.getBoundingClientRect(),z=r.width/stage.clientWidth;return [(e.clientX-r.left)/z,(e.clientY-r.top)/z]};
+  function snap(mx,my,ok,lim=34){if(!geo)return null;const ri=geo.rows.findIndex(r=>my>=r.a&&my<=r.b);if(ri<0)return null;const r=geo.rows[ri];let d0=lim,h=null;
+    for(const {f,c} of r.it){if(!ok(f))continue;const o=S.off[f],y=DATA[f][c],a=Math.max(0,Math.floor((geo.inv(mx-12)-o)*FS)),b=Math.min(N-1,Math.ceil((geo.inv(mx+12)-o)*FS));for(let i=a;i<=b;i++){const d=Math.hypot(geo.X(i/FS+o)-mx,r.Y(c,y[i])-my);if(d<d0){d0=d;h={f,c,t:i/FS+o,y:y[i],r:ri}}}}return h}
+  const canPick=f=>!S.p1||(S.p1.f===S.ref?f!==S.ref:f===S.ref);
+  const onLevel=(my)=>geo?.rows.some(r=>r.it.some(k=>k.c===S.ch)&&Math.abs(r.Y(S.ch,S.lv[S.ch])-my)<8);
+  stage.addEventListener('pointerdown',e=>{if(e.target!==cv||e.button)return;live=me;const [mx,my]=at(e);cv.setPointerCapture(e.pointerId);act={x:mx,y:my,mx,my,xr:[...S.xr],k:'pan'};
+    if(S.on&&method==='drag'){const h=snap(mx,my,f=>f!==S.ref,26);if(h){S.cur=h.f;act={...act,k:'move',f:h.f,o:S.off[h.f],b:cands(S.ref,h.f,S.ch)[0]?.[1]/FS};render()}}
+    if(S.on&&method==='level'&&onLevel(my))act.k='lv'});
+  stage.addEventListener('pointermove',e=>{if(e.target!==cv)return;const [mx,my]=at(e);
+    if(!act){let cur='grab';if(S.on&&method==='point'){S.h=snap(mx,my,canPick);cur=S.h?'crosshair':'grab';draw()}if(S.on&&method==='drag'&&snap(mx,my,f=>f!==S.ref,26))cur='ew-resize';if(S.on&&method==='level'&&onLevel(my))cur='ns-resize';cv.style.cursor=cur;return}
+    const dt=(mx-act.x)/(geo.R-geo.L)*(S.xr[1]-S.xr[0]);act.mx=mx;act.my=my;if(Math.hypot(mx-act.x,my-act.y)>4)act.moved=true;
+    if(act.k==='pan'){if(act.moved){S.h=null;S.xr=act.xr.map(v=>v-dt);draw()}}
+    if(act.k==='move'){let o=act.o+dt;act.stick=!e.altKey&&Math.abs(o-act.b)/(S.xr[1]-S.xr[0])*(geo.R-geo.L)<7;setOff(act.f,act.stick?act.b:o);render()}
+    if(act.k==='lv'){const r=geo.rows.find(r=>my>=r.a&&my<=r.b&&r.it.some(k=>k.c===S.ch));if(r){const v=r.V(S.ch,my);S.lv[S.ch]=S.ch==='T'?Math.round(v*50)/50:Math.round(v);level();render()}}});
+  stage.addEventListener('pointerup',e=>{if(!act)return;const a=act;act=null;if(S.on&&method==='point'&&!a.moved&&a.k==='pan'){const h=snap(a.x,a.y,canPick);if(h)pickPoint(h)}else draw()});
+  stage.addEventListener('pointerleave',()=>{if(S.h&&!act){S.h=null;draw()}});
+  function pickPoint(h){if(!S.p1){S.p1=h;S.p2=S.h=null;if(h.f!==S.ref)S.cur=h.f;return render()}
+    const m=h.f===S.ref?S.p1:h,r=h.f===S.ref?h:S.p1;setOff(m.f,S.off[m.f]+r.t-m.t);S.cur=m.f;S.q1=S.p1;S.p2={...h,t:r.t};S.p1=S.h=null;render()}
+  stage.addEventListener('wheel',e=>{if(e.target!==cv)return;e.preventDefault();const [mx]=at(e),c=geo.inv(mx),k=Math.exp(e.deltaY*.0015),w=S.xr[1]-S.xr[0],z=Math.min(40,Math.max(.3,w*k))/w;S.xr=S.xr.map(v=>c+(v-c)*z);draw()},{passive:false});
+  stage.addEventListener('dblclick',e=>{if(e.target===cv&&method!=='point'){S.xr=[0,20];draw()}});
+
+  /* ---------- 面板操作 ---------- */
+  const nudge=(f,d)=>{setOff(f,S.off[f]+d/FS);S.cur=f;render()};
+  root.addEventListener('pointerdown',e=>{live=me;const h=e.target.closest('.float h3');if(!h)return;const b=h.parentNode,k=root.getBoundingClientRect().width/1280,x=b.offsetLeft,y=b.offsetTop;
+    const mv=v=>{S.fp=[Math.max(0,Math.min(stage.clientWidth-b.offsetWidth,x+(v.clientX-e.clientX)/k)),Math.max(0,Math.min(stage.clientHeight-b.offsetHeight,y+(v.clientY-e.clientY)/k))];b.style.right='auto';b.style.left=S.fp[0]+'px';b.style.top=S.fp[1]+'px'};
+    addEventListener('pointermove',mv);addEventListener('pointerup',()=>removeEventListener('pointermove',mv),{once:true})});
+  root.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const {a,f,d,l}=b.dataset;
+    if(a==='go')begin();else if(a==='ok')finish(true);else if(a==='no')finish(false);
+    else if(a==='nud')nudge(f,+d*(e.shiftKey?10:1));else if(a==='cand'){setOff(f,l/FS);S.cur=f;render()}
+    else if(a==='up'||a==='dn'){S.up=a==='up';level();render()}
+    else if(a==='fine'){const c=Math.round((S.off[S.cur]-S.off[S.ref])*FS);setOff(S.cur,S.off[S.ref]+best(DATA[S.ref][S.ch],DATA[S.cur][S.ch],c,100)[1]/FS);render()}
+    else if(a==='split'||a==='over'){S.mode=a==='split'?'split':'overlay';S.p1=S.h=null;render()}
+    else if(a==='clr'){const o={...S.off};S.off[f]=0;if(S.back)S.back[f]=0;render();say(`${short(f)} 已恢复原来的时间`,()=>{S.off=o;render()})}
+    else if(a==='att'){if(S.att.includes(f)){if(S.att.length<2)return;S.att=S.att.filter(x=>x!==f);S.off[f]=0;if(S.back)S.back[f]=0}else S.att=[...S.att,f].sort();
+      if(!S.att.includes(S.ref)){S.ref=S.att[0];S.off[S.ref]=0;if(S.back)S.back[S.ref]=0}
+      S.p1=S.p2=S.h=null;if(!movers().length){S.on=false}else if(!movers().includes(S.cur))S.cur=movers()[0];
+      if(S.on&&method==='auto'){const c=S.att.includes(f)&&f!==S.ref&&cands(S.ref,f,S.ch)[0];if(c)setOff(f,c[1]/FS)}if(S.on&&method==='level')level();render()}});
+  root.addEventListener('change',e=>{const t=e.target,i=t.dataset.i;
+    if(t.dataset.off){const v=parseFloat(t.value.replace('−','-'));if(isFinite(v)&&Math.abs(v)<=20)setOff(t.dataset.off,v);S.cur=t.dataset.off;render()}
+    else if(t.dataset.c){t.checked?S.chk.add(t.dataset.c):S.chk.delete(t.dataset.c);S.p1=S.h=null;render()}
+    else if(i==='cur'){S.cur=t.value;render()}
+    else if(i==='lv'){const v=parseFloat(t.value.replace('−','-'));if(isFinite(v))S.lv[S.ch]=v;level();render()}
+    else if(i==='ch'){S.ch=t.value;for(const f of S.att)S.chk.add(f+S.ch);if(method==='level')level();if(method==='auto')movers().forEach(f=>{const c=cands(S.ref,f,S.ch)[0];if(c)setOff(f,c[1]/FS)});render()}});
+  function key(e){if(!S.on||/INPUT|SELECT/.test(e.target.tagName)&&e.key!=='Escape')return;
+    if(e.key==='Escape'){e.preventDefault();if(S.p1){S.p1=S.h=null;render()}else finish(false)}
+    if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();nudge(S.cur,(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?10:1))}}
+  me.state=S;begin();return me}
+
+/* ---------- 页面切换 ---------- */
+const P={m:'point',p:'bar',v:'one'};let apps=[];
+const VIEWS={one:'一个大窗口',m:'四种操作并排',p:'四个位置并排'};
+function press(id,obj,k){const b=$(id);b.querySelectorAll('[data-k]').forEach(x=>x.remove());const t=b.querySelector('.r');for(const [key,v] of Object.entries(obj)){const x=document.createElement('button');x.dataset.k=key;x.textContent=Array.isArray(v)?v[0]:v;x.setAttribute('aria-pressed',P[k]===key);x.disabled=k!=='v'&&P.v===k;x.onclick=()=>{P[k]=key;show()};b.insertBefore(x,t)}}
+function show(){press('#pm',METHODS,'m');press('#pp',PLACES,'p');press('#pv',VIEWS,'v');
+  const m=METHODS[P.m],p=PLACES[P.p],n=(t,x)=>`<p><b>${t}：${x[1]}。</b>${x[2]}<br><span class="c">代价：${x[3]}</span></p>`;
+  $('#note').innerHTML=(P.v!=='m'?n(m[0],m):'')+(P.v!=='p'?n(p[0],p):'');
+  const list=P.v==='one'?[[P.m,P.p,'']]:P.v==='m'?Object.keys(METHODS).map(k=>[k,P.p,METHODS[k]]):Object.keys(PLACES).map(k=>[P.m,k,PLACES[k]]);
+  const wall=$('#wall');wall.className='wall'+(P.v==='one'?'':' two');wall.innerHTML='';apps=[];
+  for(const [mm,pp,t] of list){const c=document.createElement('section');c.className='cell';c.innerHTML=(t?`<h2>${t[0]}<small>${t[1]}</small></h2>`:'')+'<div class="fit"></div>';wall.append(c);apps.push(App($('.fit',c),mm,pp))}
+  live=apps[0];size()}
+function size(){for(const a of apps){const f=a.root.parentNode,k=f.clientWidth/1280;f.style.height=760*k+'px';a.root.style.transform=`scale(${k})`;a.resize(k)}}
+$('#pv').insertAdjacentHTML('beforeend','<div class="r"><button id="th">深色</button><button id="rs">重来</button></div>');
+$('#th').onclick=e=>{const d=document.documentElement,k=d.dataset.theme!=='dark';d.dataset.theme=k?'dark':'light';e.target.textContent=k?'浅色':'深色';apps.forEach(a=>a.draw())};
+$('#rs').onclick=show;
+addEventListener('resize',size);addEventListener('keydown',e=>live?.key(e));
+show();window.__apps=()=>apps;
+}
+</script>
+</body>
+</html>

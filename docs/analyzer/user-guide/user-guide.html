@@ -950,8 +950,8 @@
       点上方任一栏看详细说明。
     </div>
     <figure class="real-ui-figure">
-      <img src="../../../mf4_analyzer/help/assets/time-panel.webp" alt="TraceLab v8.2.1 时域主窗口真机截图">
-      <figcaption>v8.2.1 真机界面；左、中、右三栏布局及图表提示均来自运行中的应用。</figcaption>
+      <img src="../../../mf4_analyzer/help/assets/time-panel.webp" alt="TraceLab 时域主窗口真机截图">
+      <figcaption>时域主窗口真机截图。右侧时间卡片包含时间范围与两点对齐，下方可单独打开滤波。</figcaption>
     </figure>
     <figure class="real-ui-figure">
       <img src="../../../mf4_analyzer/help/assets/imports-panel.webp" alt="TraceLab v8.2.1 载入 WWT、ZFD、MAT 的真机截图">
@@ -1034,9 +1034,11 @@
       <div class="inspector-mock">
         <div class="insp-header">Inspector · 时域模式</div>
         <div class="insp-group">
-          <div class="insp-group-title">时间范围与滤波</div>
           <div class="insp-row">时间范围 <span class="v">全时段 | 指定范围</span></div>
-          <div class="insp-row">起止时间 <span class="v">物理时间（秒）</span></div>
+          <div class="insp-row">起止时间 <span class="v">图上时间（秒）</span></div>
+          <div class="insp-row">对齐 <span class="v">两点对齐</span></div>
+        </div>
+        <div class="insp-group">
           <div class="insp-row">滤波 <span class="v">开 / 关</span></div>
         </div>
         <div class="insp-group">
@@ -1046,6 +1048,12 @@
         <div class="insp-group">
           <span class="insp-action">绘图</span>
         </div>
+      </div>
+      <div class="info-box" style="grid-column:1/-1">
+        <h4>两点对齐</h4>
+        <p>在同一 View 里分别勾选两份文件的时间曲线。点右侧「两点对齐」，在两条曲线上各点一次同一特征，例如方向盘扭矩开始上升的位置。首次对齐时，图上有时间曲线的第一份文件作为基准。先点哪条都行，移动的始终是另一份文件，整份文件的通道和备注一起移。</p>
+        <p>用 ← / → 微调一个采样点，按住 Shift 移十个。也可直接输入秒数，正值右移，负值左移。只点了第一点时按 Esc 可重选，否则按 Esc 取消。点「完成」后可撤销，点左侧文件卡上的平移量可重新对齐，点右侧 × 只恢复这一份。</p>
+        <p>平移量随当前 View 保存，切换 View 或页面会保留当前结果。指定范围和统计按图上时间。切到通道横坐标后仍选取同一段数据，此时对齐只读。按选定范围导出 Excel 或 WWT 时，时间列保留文件原始时间。分析页和批处理使用原始时间。</p>
       </div>
     </div>
 
@@ -1583,7 +1591,7 @@ const tbDescs = {
   export:  {t:'导出',     d:'打开"导出 Excel"抽屉。把当前图表的数据 / 参数 / 图片导出为一个 Excel 文件。原始采样可以按同轴分组或长表写出，点数、时间和有效性与源记录一致。统一时间横表必须单独选择，补出的点不是原始测量。Excel 不能精确保存的大整数写成文本，超出行数会分片，不截掉末尾。PNG 和 PDF 仍按原来的图面导出。',                                 meta:'需要先加载文件 + 出过图'},
   batch:   {t:'批处理',   d:'打开批处理抽屉，对多个文件跑同一套 Pipeline。详情见下方第 7 节。',                                              meta:'始终可点 · 不需要先打开文件'},
   inspector:{t:'Inspector', d:'右侧 Inspector 面板的显隐开关。蓝色 = 显示，灰色 = 隐藏。隐藏时图表区会自动撑满。',                          meta:'状态按钮 · 可切换'},
-  'mode-time':    {t:'时域模式',      d:'看波形随时间的变化。Inspector 显示时间范围、滤波和横坐标。',                                          meta:'5 选 1 · 默认选中'},
+  'mode-time':    {t:'时域模式',      d:'看波形随时间的变化。Inspector 显示时间范围、对齐、滤波和横坐标。',                                          meta:'5 选 1 · 默认选中'},
   'mode-fft':     {t:'频谱模式',      d:'对当前通道做整段 FFT。Inspector 出现窗函数 / 分段长度 / 重叠 / 平均方式等参数。',                  meta:'5 选 1'},
   'mode-fft-time':{t:'时频模式',      d:'时频分析（瀑布图 / 谱图）。结果在后台线程算，可中断。Inspector 出现时频参数和坐标轴设置。',     meta:'5 选 1 · 重型计算 · 可取消'},
   'mode-frf':     {t:'频响（FRF）',   d:'为同一来源的输入/输出计算传递比、相位和 coherence；时间范围必须是真实秒轴。',                       meta:'5 选 1 · 系统辨识'},

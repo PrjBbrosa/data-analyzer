@@ -6,6 +6,7 @@ import json
 from PyQt5.QtWidgets import QMessageBox
 
 from ...ui_kit.message_box_buttons import fit_message_box_buttons_to_text
+from ..time_alignment import drop_sources, expanded_alignment, rebase_coordinates
 from ..time_xaxis import CustomXAxisSpec, EXACT_SOURCE
 from .file_scope_follow import (
     ATTACH_ON_LOAD_KEY,
@@ -82,6 +83,7 @@ class ChannelScopeMixin:
         if not added:
             return ()
         state.attached_file_ids.extend(added)
+        state.time_alignment = expanded_alignment(state, self.files)
         self._project_view_controls(idx)
         return tuple(added)
 
@@ -209,11 +211,13 @@ class ChannelScopeMixin:
         if checked_count and not self._confirm_detach_files(label, checked_count):
             return False
 
-        self._filter_time_view_state_for_removed_fids(state, removed)
+        self._time_align.before_remove(removed)
+        before = state.time_alignment
+        self._filter_time_view_state_for_removed_fids(state, removed, self.files)
         self._project_view_controls(idx)
-        if checked_count and self.chart_stack.current_mode() == "time":
+        if (checked_count or before != state.time_alignment) and self.chart_stack.current_mode() == "time":
             canvas = self._canvas_for_view_index(idx) or self.canvas_time
-            self._replot_canvas_for_view(idx, canvas)
+            self._replot_canvas_for_view(idx, canvas, preserve_xlim=before == state.time_alignment)
         shown_label = label or f"{len(removing)} 个文件"
         self.toast(f"已从当前 View 移除 {shown_label}", "info")
         return True
@@ -361,6 +365,7 @@ class ChannelScopeMixin:
         return tuple(found)
 
     def _remove_file_from_all_time_views(self, fid):
+        self._time_shift_cache.discard(fid)
         removed = {str(fid)}
         affected_view_ids = set(self._time_view_ids_using_fids(removed))
         reset_indexes = []
@@ -369,7 +374,7 @@ class ChannelScopeMixin:
             for flag in ("_restoring_project", "_opening_project", "_applying_view")
         )
         for idx, state in enumerate(list(self.view_manager.views)):
-            self._filter_time_view_state_for_removed_fids(state, removed)
+            self._filter_time_view_state_for_removed_fids(state, removed, self.files)
             if not reset_empty:
                 continue
             view_id = str(getattr(state, "view_id", "") or "")
@@ -453,8 +458,14 @@ class ChannelScopeMixin:
             refresh_range()
 
     @staticmethod
-    def _filter_time_view_state_for_removed_fids(state, removed):
+    def _filter_time_view_state_for_removed_fids(state, removed, files=None):
         removed = {str(fid) for fid in removed}
+        if state.time_alignment and removed.intersection(state.attached_file_ids):
+            state.time_alignment, delta = drop_sources(state, removed, files)
+            kept = [r for r in state.remarks if r["source"][0] not in removed]
+            state.axis_opts, state.xlim, state.remarks = rebase_coordinates(
+                state.axis_opts, state.xlim, kept, delta,
+            )
         state.attached_file_ids = [
             fid for fid in state.attached_file_ids if str(fid) not in removed
         ]

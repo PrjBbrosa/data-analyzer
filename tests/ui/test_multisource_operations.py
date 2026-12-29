@@ -107,8 +107,11 @@ def _views(w):
                 } for p in view.panes],
             }
     for view in w.view_manager.views:
+        alignment = view.time_alignment
         out["time", view.view_id] = {
             "checked": list(view.checked), "xlim": view.xlim, "remarks": view.remarks,
+            "reference": alignment.get("reference"),
+            "shifts": {_name(w, fid): delta for fid, delta in alignment.get("shifts", {}).items()},
         }
     return _named(w, copy.deepcopy(out))
 
@@ -291,9 +294,60 @@ def _check_controls(w, section, focus, used):
 def _check_saved(w, path):
     """The file holds exactly the Views that were just verified."""
     data = json.loads(path.read_text(encoding="utf-8"))
+    for view, row in zip(w.view_manager.views, data["views"], strict=True):
+        assert row.get("time_alignment", {}) == view.time_alignment
+        assert ("time_alignment" in row) == bool(view.time_alignment)
     for section, manager in w.analysis_managers.items():
         saved = data["analysis_views"][section]["views"]
         assert saved == json.loads(json.dumps([v.to_dict() for v in manager.views]))
+
+
+def _exercise_alignment(w, seed, used, app, qtbot, path):
+    """Try both panes across seeds, then return to the single-file close scenario."""
+    import numpy as np
+
+    focus = seed % 2
+    _focus(w, "time", focus)
+    pair = [fid for fid in w.files if _name(w, fid) in used]
+    reference, moving = pair
+    w.navigator.set_checked_channels([(fid, "speed") for fid in pair])
+    w.navigator.channels_changed.emit()
+    _settle(app, qtbot, w, "time")
+    owner = w.view_manager.get(focus)
+    key = ("time", owner.view_id)
+    views = _views(w)
+    both = _canvases(w, "time")
+    other = _picture(both[1 - focus])
+    samples = {fid: (w.files[fid].time_array.copy(), w.files[fid].data["speed"].to_numpy().copy())
+               for fid in pair}
+    shift = (-1 if seed % 4 < 2 else 1) * (seed + 1) / 1000
+    for op, value in (("align", shift), ("clear_alignment", 0)):
+        print("time", seed, op, "focus", focus, flush=True)
+        if op == "align":
+            w._time_align.start()
+            w._time_align.set_shift(moving, value)
+            w._time_align.finish()
+        else:
+            w._time_align.reset_file(moving)
+        _settle(app, qtbot, w, "time")
+        views[key]["reference"] = _name(w, reference) if value else None
+        views[key]["shifts"] = {_name(w, moving): value} if value else {}
+        assert _views(w) == views
+        assert _picture(both[1 - focus]) == other
+        _check_controls(w, "time", focus, used)
+        for fid, (clock, y) in samples.items():
+            np.testing.assert_array_equal(w.files[fid].time_array, clock)
+            np.testing.assert_array_equal(w.files[fid].data["speed"], y)
+            x, signal, *_ = both[focus].channel_data[w.files[fid].get_prefixed_channel("speed")]
+            np.testing.assert_array_equal(x, clock + (value if fid == moving else 0))
+            np.testing.assert_array_equal(signal, y)
+        assert w.save_project(path)
+        _check_saved(w, path)
+    original = next(fid for fid in pair if _name(w, fid) == used[focus])
+    w.navigator.set_checked_channels([(original, "speed")])
+    w.navigator.channels_changed.emit()
+    _focus(w, "time", 0)
+    _settle(app, qtbot, w, "time")
 
 
 def _settled(views, section, used):
@@ -327,6 +381,8 @@ def _exercise(section, seed, app, qtbot, tmp_path, patch):
     _settle(app, qtbot, w, section)
 
     used = [left, right]  # File name per pane, None once its file is closed.
+    if section == "time":
+        _exercise_alignment(w, seed, used, app, qtbot, path)
     focus = 0
     views, pictures = _views(w), _pictures(w, section)
     assert None not in pictures and pictures[0] != pictures[1]

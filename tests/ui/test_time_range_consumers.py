@@ -239,3 +239,46 @@ def test_batch_selected_range_forwards_span(qtbot, monkeypatch):
     preset = win._build_current_batch_preset()
 
     assert preset.params["time_range"] == (12.0, 18.0)
+
+
+def test_aligned_range_reads_same_original_records_everywhere(qtbot, tmp_path, monkeypatch):
+    import numpy as np
+    from mf4_analyzer.io import wwt_export
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    w = MainWindow()
+    qtbot.addWidget(w)
+    for name in ("a", "b"):
+        frame = pd.DataFrame(dict(Time=np.arange(128) / 100, rpm=np.arange(128)))
+        w._register_file_data(str(tmp_path / f"{name}.csv"), frame, list(frame), {})
+    a, b = w.files
+    w._on_source_load_finished([a, b])
+    state = w.view_manager.get(0)
+    state.checked = [(a, "rpm"), (b, "rpm")]
+    state.time_alignment = {"reference": a, "shifts": {b: -.1}}
+    state.axis_opts["range_filter"] = {"enabled": True, "start": -.05, "end": .2}
+    w._apply_active_view(0)
+    top = w.inspector.top
+    assert top.range_values() == pytest.approx((-.05, .2))
+    x, y, *_ = list(w.canvas_time.channel_data.composite_items())[1][2]
+    np.testing.assert_array_equal(y, np.arange(5, 31))
+    np.testing.assert_array_equal(x, np.arange(5, 31) / 100 - .1)
+    checked = [(b, "rpm", "#123456")]
+    stats = next(iter(w._build_time_statistics(checked, True, -.05, .2).values()))
+    assert (stats["min"], stats["max"], stats["mean"]) == (5, 30, 17.5)
+    assert w._estimate_current_time_overlay_risk("overlay", checked).sample_total == len(y)
+    out = {}
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_: (str(tmp_path / "out"), ""))
+    monkeypatch.setattr(pd.DataFrame, "to_excel", lambda df, *a, **kw: out.update(excel=df))
+
+    def export(_path, time, channels, **kwargs):
+        out.update(wwt=time, values=channels["rpm"])
+        return SimpleNamespace(summary="spy")
+
+    monkeypatch.setattr(wwt_export, "export_wwt", export)
+    w._do_export_excel(b, ["rpm"], include_time=True, use_range=True)
+    w._do_export_wwt(b, ["rpm"], use_range=True)
+    for t in (out["wwt"], out["excel"]["Time"]):
+        np.testing.assert_array_equal(t, np.arange(5, 31) / 100)
+    for values in (out["values"], out["excel"]["rpm"]):
+        np.testing.assert_array_equal(values, y)

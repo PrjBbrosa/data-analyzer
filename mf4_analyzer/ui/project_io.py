@@ -17,7 +17,8 @@ Stable top-level keys (exactly :data:`PROJECT_PAYLOAD_KEYS`):
   written only when a file row carries channel-edit recipes. 6 is written
   when a row carries a native sampling policy, physical key, alignment
   intent, or suspended channel. 7 is used for cross-clock derive recipes.
-  8 is used for time-shift recipes.
+  8 is used for time-shift recipes, 9 for multi-output FRF, 10 for a
+  user-specified table layout and 11 for aligned time Views.
 * ``active_file`` — navigator active fid.
 * ``current_mode`` — persisted chart mode (``time`` / analysis sections;
   UltraView is not a source workspace and falls back to ``time`` on load).
@@ -33,7 +34,7 @@ Stable top-level keys (exactly :data:`PROJECT_PAYLOAD_KEYS`):
   view_id, attached_file_ids, checked, hidden_channels, colors, plot_mode,
   cursor_mode, xlim, ylims, overlay_primary, axis_opts, remarks,
   cursor_placement, curve_bindings, hidden_curve_binding_ids, time_filter,
-  chart_appearance, optional pinned_cursors). Retired WWT display keys
+  chart_appearance, optional pinned_cursors, optional time_alignment). Retired WWT display keys
   ``x_viewport_intent`` / ``native_ticks`` are stripped. ``time_filter`` is
   the authority for time-domain filter intent. ``chart_appearance`` holds
   View-local chart-options title / Y label / log / grid and filter-companion
@@ -66,10 +67,12 @@ from __future__ import annotations
 
 import hashlib
 import json
+import logging
 import os
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 from collections.abc import Mapping, Sequence
 
 from ..io.can_binding import normalize_excluded_keys, valid_dbc_sha256
@@ -77,6 +80,9 @@ from .pinned_cursor_state import (
     collection_from_dict,
     collection_to_dict,
     remap_collection_fids,
+)
+from .time_alignment import (
+    drop_sources, normalize_alignment, rebase_coordinates, remap_alignment, shifts_for,
 )
 from .time_xaxis import CustomXAxisSpec, EXACT_SOURCE, PER_SOURCE_NAME
 from .view_overlay_state import remap_remarks
@@ -99,7 +105,8 @@ FRF_MULTI_OUTPUT_SCHEMA_VERSION = 9
 # A table file read by rows the user stated. An older reader would ignore the
 # layout and could read other rows as samples, so it must refuse the file.
 TABLE_LAYOUT_SCHEMA_VERSION = 10
-SUPPORTED_SCHEMA_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10}
+TIME_ALIGNMENT_SCHEMA_VERSION = 11
+SUPPORTED_SCHEMA_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
 _PERSISTED_RUNTIME_KEYS = frozenset({
     "samples",
     "sample_cache",
@@ -304,6 +311,8 @@ def _has_native_policy(doc: ProjectDocument) -> bool:
 def _payload_schema(doc: ProjectDocument) -> int:
     from .analysis_view_state import analysis_payload_has_multi_output
 
+    if any(normalize_alignment(view.get("time_alignment")) for view in doc.views):
+        return TIME_ALIGNMENT_SCHEMA_VERSION
     if any(row.table_layout for row in doc.files):
         return TABLE_LAYOUT_SCHEMA_VERSION
     if analysis_payload_has_multi_output(doc.analysis_views):
@@ -733,13 +742,53 @@ def _remap_pinned_cursors(raw, fid_map: dict):
     )
 
 
-def remap_view_fids(views: list, fid_map: dict) -> list:
+def _restore_alignment(view, fid_map, file_refs, notices):
+    """Rebase before renaming so a missing reference can still be identified."""
+    raw = view.pop("time_alignment")
+    alignment = normalize_alignment(raw)
+    attached = view.get("attached_file_ids", list(fid_map))
+    if raw == {}:
+        return
+    # A split reference may have lost just one source. Use saved paths and
+    # source groups, including the missing rows, to identify its siblings.
+    files = {
+        ref.fid: SimpleNamespace(filepath=ref.path_abs, label_suffix=ref.source_group)
+        for ref in file_refs
+    } or None
+    state = SimpleNamespace(attached_file_ids=attached, time_alignment=alignment)
+    expanded = shifts_for(state, files)
+    if (not alignment or alignment["reference"] not in attached
+            or alignment["reference"] in expanded
+            or not alignment["shifts"].items() <= expanded.items()):
+        notice = f"时域 View「{view.get('name', '')}」的对齐信息损坏，已按原始时间恢复"
+        logging.getLogger(__name__).warning(notice)
+        if notices is not None:
+            notices.append(notice)
+        return
+    surviving, delta = drop_sources(state, set(attached).difference(fid_map), files)
+    mapped = remap_alignment(surviving, fid_map)
+    if mapped:
+        view["time_alignment"] = mapped
+    if delta:
+        axis, xlim, remarks = rebase_coordinates(
+            view.get("axis_opts", {}), view.get("xlim"),
+            view["remarks"], delta,
+        )
+        view["axis_opts"] = axis
+        view["xlim"] = list(xlim) if xlim is not None else None
+        view["remarks"] = remarks
+
+
+def remap_view_fids(views: list, fid_map: dict, *, file_refs=(), notices=None) -> list:
     """Rewrite the fid of every channel reference in a list of
     ``ViewState.to_dict()`` payloads, dropping references whose fid is absent
     from ``fid_map`` (the file went missing on load)."""
     out = []
     for view in views:
         v = _retire_view_display_fields(view)
+        v["remarks"] = remap_remarks(view.get("remarks"), fid_map)
+        if "time_alignment" in v:
+            _restore_alignment(v, fid_map, file_refs, notices)
 
         if "attached_file_ids" in view:
             v["attached_file_ids"] = [
@@ -835,7 +884,6 @@ def remap_view_fids(views: list, fid_map: dict) -> list:
         if axis or "axis_opts" in view:
             v["axis_opts"] = axis
 
-        v["remarks"] = remap_remarks(view.get("remarks"), fid_map)
         # cursor_placement has no fid; keep the payload as copied above.
         v["pinned_cursors"] = _remap_pinned_cursors(
             view.get("pinned_cursors"), fid_map,

@@ -1251,6 +1251,14 @@ _HINTS = (
         priority=29,
     ),
     Hint(
+        id="time.two_point_align",
+        text="两点对齐时用 ← → 微调，按住 Shift 移十点",
+        surface="context",
+        tier="A",
+        modes=frozenset({"time"}),
+        priority=28,
+    ),
+    Hint(
         id="chart_options.empty_title",
         text="清空图表标题会收回占位行",
         surface="discovery",

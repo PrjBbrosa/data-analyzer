@@ -1991,6 +1991,8 @@ class FrfMixin:
     def _time_view_has_frf_signature(
         self, view, input_source, output_source, effective_range
     ):
+        if view.time_alignment:
+            return False
         raw = (view.axis_opts or {}).get("frf_source_signature")
         if not isinstance(raw, dict):
             return False

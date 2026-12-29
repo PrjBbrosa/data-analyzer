@@ -656,3 +656,39 @@ def test_replacing_from_the_popup_goes_on_with_the_next_missing_channel(host, mo
     assert len(popups) == 2
     assert {row.name: row.also for row in c.store.get("b").channels} == {"T": ("torque",), "S": ("speed",)}
     assert {name for _, name in state.checked} == {"torque", "speed"}
+
+
+def test_alignment_survives_template_commands_and_blocks_stale_undo(
+    host, loaded_csv, tmp_path, monkeypatch, qapp,
+):
+    import shutil
+
+    from mf4_analyzer.ui.view_template_store import template_dict
+    from tests._helpers.import_tasks import wait_for_imports
+    from tests.ui.test_view_channel_scope import _use_save_dialog
+
+    w, c, state = host
+    second = tmp_path / "other.csv"
+    shutil.copyfile(loaded_csv, second)
+    w.load_file(str(second))
+    wait_for_imports(w)
+    a, b = w.files
+    w.navigator.set_checked_channels([(a, "torque"), (b, "torque")])
+    w.navigator.channels_changed.emit()
+    state.time_alignment = {"reference": a, "shifts": {b: -0.05}}
+    w.plot_time()
+    qapp.processEvents()
+    expected = {"reference": a, "shifts": {b: -0.05}}
+    assert c.apply("a")
+    assert state.time_alignment == expected
+    assert c.undo()
+    assert state.time_alignment == expected
+    _use_save_dialog(monkeypatch, ("另存", True))
+    assert c.save()
+    saved, = (template for template in c.store.list() if template.name == "另存")
+    assert "time_alignment" not in template_dict(saved)
+    assert state.time_alignment == expected
+    assert c.apply(saved.id)
+    state.time_alignment = {"reference": a, "shifts": {b: 0.01}}
+    assert not c.undo()
+    assert state.time_alignment["shifts"][b] == 0.01

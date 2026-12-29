@@ -30,11 +30,12 @@
                 <div class="shot reveal d2">
                     <img src="assets/time-panel.webp" alt="时域面板">
                     <div class="pin" style="left:41%;top:3%">1</div>
-                    <div class="pin" style="left:8%;top:47%">2</div>
+                    <div class="pin" style="left:4%;top:53.3%">2</div>
                     <div class="pin" style="left:66%;top:7%">3</div>
                     <div class="pin" style="left:76.5%;top:7%">4</div>
                     <div class="pin" style="left:46%;top:28%">5</div>
-                    <div class="pin" style="left:19%;top:93.5%">6</div>
+                    <div class="pin" style="left:26%;top:94.6%">6</div>
+                    <div class="pin" style="left:91%;top:22.8%">7</div>
                 </div>
                 <div class="legend">
                     <div class="li reveal d2"><span class="b">1</span><p>顶部 · 切到「时域」</p></div>
@@ -43,6 +44,7 @@
                     <div class="li reveal d4"><span class="b">4</span><p>工具栏 · 游标 <span>（读数值）</span></p></div>
                     <div class="li reveal d4"><span class="b">5</span><p>中间 · 曲线</p></div>
                     <div class="li reveal d5"><span class="b">6</span><p>图下 · View 标签 <span>（最多 24 个，右键并排对比）</span></p></div>
+                    <div class="li reveal d5"><span class="b">7</span><p>右侧 · 两点对齐 <span>（对比两份录制）</span></p></div>
                 </div>
             </div>
         </div>
@@ -139,7 +141,7 @@
             <div class="step-head reveal d2"><span class="big">05</span><h2>滤掉杂讯，原始对滤波</h2></div>
             <div class="step-grid">
                 <div class="instr">
-                    <div class="blk reveal d3"><span class="k">①</span><p>当前时域 View 的右侧 <span class="ui">时间范围与滤波</span> 卡片里打开<span class="ui">滤波</span>开关。</p></div>
+                    <div class="blk reveal d3"><span class="k">①</span><p>在当前时域 View 右侧的 <span class="ui">滤波</span> 卡片上打开开关。</p></div>
                     <div class="blk reveal d4"><span class="k">②</span><p>选 <span class="ui">低通 / 高通 / 带通 / 带阻</span>，填截止频率，选陡峭程度，点 <span class="ui">绘图</span>。</p></div>
                     <div class="blk reveal d5"><span class="k">▸</span><p>勾 <span class="ui">显示原始 / 显示滤波后</span> 做<b>前后对比</b>：滤波结果是<b>虚线</b>，叠在原曲线上。</p></div>
                     <div class="blk reveal d5"><span class="k">▸</span><p>滤波<b>不让波形错位</b>、不改 FFT / 阶次结果；超出范围会自动提示。开关和参数跟<b>当前 View</b>，切换后互不影响。</p></div>
@@ -183,6 +185,28 @@
                     </div>
                     <p class="note reveal d4" style="margin-top:14px">框住的范围＝放大后看到的范围，<b>每条通道各按自己的比例缩</b>。</p>
                     <p class="note reveal d5" style="margin-top:10px">图卡顿时，可在右侧面板右下角打开 <span class="ui">GPU 加速（时域图）</span>（默认关）。</p>
+                </div>
+            </div>
+        </div>
+    </section>
+
+    <section class="slide">
+        <div class="frame">
+            <div class="topbar reveal d1"><span class="eyebrow">07 · <b>两点对齐</b></span><span class="turbo-rule"></span></div>
+            <div class="step-head reveal d2"><span class="big">07</span><h2>让两次录制的同一动作对齐</h2></div>
+            <div class="step-grid">
+                <div class="instr">
+                    <div class="blk reveal d3"><span class="k">①</span><p>在同一时域 View 里，分别勾选两份文件的方向盘扭矩。横坐标选 <span class="ui">自动(时间)</span>，点右侧 <span class="ui">两点对齐</span>。</p></div>
+                    <div class="blk reveal d4"><span class="k">②</span><p>在两条曲线上各点一次相同的特征，例如扭矩刚开始上升的位置。先点哪条都行。<b>基准不动</b>，另一份文件的所有曲线和备注立即一起移。</p></div>
+                    <div class="blk reveal d4"><span class="k">③</span><p>按 <span class="ui">← / →</span> 微调一个采样点，按住 Shift 移十个。也可直接输入秒数，正值右移，负值左移。</p></div>
+                    <div class="blk reveal d5"><span class="k">④</span><p>点 <span class="ui">完成</span> 保留结果，或点 <span class="ui">取消</span> 恢复原状。只点了第一点时，按 Esc 重新选点。</p></div>
+                </div>
+                <div class="mock reveal d3">
+                    <div class="cap"><span>对齐</span><em>举例</em></div>
+                    <div class="row"><span>录制 A · 2.000 s</span><span class="pos">基准，不动</span></div>
+                    <div class="row"><span>录制 B · 3.160 s</span><span class="ui">左移 1.160 s</span></div>
+                    <p class="note">点文件卡上的平移量可重新对齐。点右侧平移量旁的 ×，只恢复这一份文件。</p>
+                    <p class="note">对齐随当前 View 保存。按图上的指定范围导出时，时间列保留文件原始时间。四个分析页和批处理也用原始时间。</p>
                 </div>
             </div>
         </div>

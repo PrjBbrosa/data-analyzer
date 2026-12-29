@@ -47,6 +47,7 @@ def test_context_hints_filter_by_mode_and_tier_priority():
         "channel.export_native_table",
         "time.filter_quality",
         "time.view_template",
+        "time.two_point_align",
     ]
 
     subplot = HintState(mode="time", plot_mode="subplot")
@@ -62,6 +63,7 @@ def test_context_hints_filter_by_mode_and_tier_priority():
         "channel.export_native_table",
         "time.filter_quality",
         "time.view_template",
+        "time.two_point_align",
     ]
 
     dual = HintState(mode="time", plot_mode="overlay", cursor_mode="dual")
@@ -111,6 +113,7 @@ def test_context_hints_suppress_recently_used_ids():
         "channel.export_native_table",
         "time.filter_quality",
         "time.view_template",
+        "time.two_point_align",
     ]
 
 

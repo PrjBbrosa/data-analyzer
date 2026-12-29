@@ -38,6 +38,7 @@ from .inspector_sections import (
     PersistentTop,
     TimeContextual,
 )
+from .inspector_sections.time_align import TimeAlignPanel
 from .inspector_sections.time_filter import FilterPanel
 
 
@@ -288,19 +289,17 @@ class Inspector(QWidget):
         time_card_lay.setSpacing(0)
         self.top = PersistentTop(self._time_domain_card)
         time_card_lay.addWidget(self.top)
-        # The persistent top holds two cards: 时间范围与滤波, then 横坐标. Expose them on the Inspector for structural assertions and
-        # downstream use. The FilterPanel is mounted in the first card, below
-        # the time-range group; the pinned 「绘图」 button submits both.
         # `filter_changed` is intentionally NOT wired to a replot — the filter
         # is read on the next 「绘图」 submit (avoids recompute on every
         # keystroke). Filtering is opt-in via the panel's 「滤波」 checkbox
         # (default OFF), placed as the filter section title row.
         self._xaxis_card = self.top.xaxis_card()
-        self._range_filter_card = self.top.range_card()
-        self.filter_panel = FilterPanel(self._range_filter_card)
-        self.top.range_card_layout().addWidget(self.filter_panel)
+        self.align_panel = TimeAlignPanel(self.top.range_card())
+        self.top.range_card_layout().addWidget(self.align_panel)
+        self.filter_panel = FilterPanel(self.top.filter_card())
+        self.top.filter_card_layout().addWidget(self.filter_panel)
         # Nothing is left to show in it once its action card is pinned.
-        self.time_ctx = TimeContextual(self._range_filter_card)
+        self.time_ctx = TimeContextual(self._time_domain_card)
         self.time_ctx.hide()
         set_page_accent(self.time_ctx.btn_plot, "time", "primary")
         set_page_accent(self.top.btn_apply_xaxis, "time", "secondary")
@@ -381,6 +380,7 @@ class Inspector(QWidget):
             ctx.alerts_refreshed = partial(self._settle_new_alerts, ctx)
             ctx._facts_card.installEventFilter(self)
         self.fft_ctx.field_rejected.connect(self._show_field)
+        self.align_panel.layout_changed.connect(self._align_layout_changed)
         self.filter_panel.settings_shown_changed.connect(self._settle_page)
         self.filter_panel.enable_clicked.connect(self._show_opened_filter)
         self.top.xaxis_apply_requested.connect(self.xaxis_apply_requested)
@@ -591,8 +591,7 @@ class Inspector(QWidget):
             target_layout = self.top.range_group_layout()
             self.top.set_range_group_embedded(False)
             self.top.setVisible(True)
-            # addWidget would append the group below the filter panel.
-            target_layout.insertWidget(target_layout.indexOf(self.filter_panel), group)
+            target_layout.insertWidget(0, group)
             group.setVisible(True)
             self._range_group_owner_layout = target_layout
             self._fit_range_group(mode)
@@ -605,6 +604,11 @@ class Inspector(QWidget):
         group.setVisible(True)
         self._fit_range_group(mode)
 
+    def _align_layout_changed(self):
+        if self._current_mode == "time":
+            self._fit_range_group("time")
+            self._settle_page()
+
     def _fit_range_group(self, mode):
         """Line the shared rows up with the card they were just moved into.
 
@@ -615,8 +619,9 @@ class Inspector(QWidget):
         top.set_range_field_inset(mode != 'frf')
         own, column = top.range_labels(), 0
         if mode == 'time':
-            card = self._time_domain_card
-            stops += self.filter_panel.tab_stops()
+            # Share the label column and Tab chain across all time cards.
+            card = top
+            stops += self.align_panel.tab_stops() + self.filter_panel.tab_stops()
             before = self._help_link
         else:
             card = top.range_group().parentWidget()

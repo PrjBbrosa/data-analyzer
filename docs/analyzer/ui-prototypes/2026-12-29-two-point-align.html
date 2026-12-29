@@ -1,0 +1,295 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="icon" href="data:,">
+<title>TraceLab · 两点对齐</title>
+<style>
+:root{
+  --bg:#f3f5f8;--panel:#fff;--ink:#111827;--sub:#5b6878;--faint:#8b98a9;--edge:#d7dfe9;--line:#e6ebf2;
+  --field:#f1f4f8;--plot:#fff;--grid:#e9edf2;--axis:#66758a;--warn:#a14a08;
+  --acc:#3f6b5e;--accink:#fff;
+  --A1:#2f63d9;--B1:#0f9b84;--C1:#c8741c;--A2:#8aa6e6;--B2:#78c7b9;--C2:#e0b283;
+  font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums}
+:root[data-theme=dark]{
+  --bg:#26272a;--panel:#2d2e32;--ink:#edebe7;--sub:#b1b0ac;--faint:#8b8b88;--edge:#45474c;--line:#3a3c40;
+  --field:#36383c;--plot:#202124;--grid:#35373b;--axis:#a5a4a0;--warn:#d6ab66;
+  --acc:#94b7a7;--accink:#1d2421;
+  --A1:#8fb3e9;--B1:#74cdb5;--C1:#e0a45e;--A2:#5d759b;--B2:#4d8577;--C2:#8f6d45;color-scheme:dark}
+:root{--wash:color-mix(in srgb,var(--acc) 12%,var(--panel));--aline:color-mix(in srgb,var(--acc) 50%,var(--panel))}
+*{box-sizing:border-box}
+body{margin:0}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0;padding:0;white-space:nowrap}
+button:disabled{cursor:default;opacity:.45}
+:focus{outline:none}:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+[hidden]{display:none!important}
+
+.head{padding:14px 18px 10px;display:flex;flex-wrap:wrap;gap:8px 6px;align-items:center;max-width:1680px;margin:auto}
+.head h1{font-size:18px;margin:0 12px 0 0;font-weight:650}
+.head button{height:32px;padding:0 12px;border:1px solid var(--edge);border-radius:8px;background:var(--panel)}
+.head button:hover{border-color:var(--aline)}
+.head button[aria-pressed=true]{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:600}
+.head .r{margin-left:auto;display:flex;gap:6px}
+.wall{padding:4px 18px 10px;max-width:1680px;margin:auto}
+.fit{position:relative;overflow:hidden;border:1px solid var(--edge);border-radius:10px;box-shadow:0 2px 10px rgba(20,35,60,.07)}
+.foot{max-width:1680px;margin:auto;padding:0 18px 22px;color:var(--sub)}
+
+/* 仿 TraceLab 窗口，固定 1280×800 后整体缩放 */
+.app{width:1280px;height:800px;position:absolute;left:0;top:0;transform-origin:0 0;background:var(--bg);display:grid;
+  grid-template:46px minmax(0,1fr) 28px/250px minmax(0,1fr) 268px;gap:5px;padding:5px;user-select:none}
+.box{background:var(--panel);border:1px solid var(--edge);border-radius:9px}
+.top{grid-column:1/-1;display:flex;align-items:center;gap:8px;padding:0 12px}
+.btn{height:28px;padding:0 11px;border:1px solid var(--edge);border-radius:7px;background:var(--panel);display:inline-flex;align-items:center;justify-content:center;gap:6px;flex:none}
+button.btn:hover:not(:disabled){border-color:var(--aline);background:var(--wash)}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:var(--accink);font-weight:600}
+button.btn.pri:hover:not(:disabled){background:var(--acc);filter:brightness(1.08)}
+.modes{margin:auto;display:flex;gap:26px;color:var(--sub);align-items:center}
+.modes b{color:var(--acc);border:1px solid var(--aline);background:var(--wash);border-radius:7px;padding:4px 16px;font-weight:600}
+.left{display:grid;grid-template-rows:auto minmax(0,1fr);gap:5px;min-height:0}
+.sec{display:flex;align-items:center;font-weight:600;padding:9px 12px 7px}.sec small{margin-left:auto;font-weight:400;color:var(--sub);font-size:12px}
+.fs{padding:0 7px 8px;display:grid;gap:5px}
+.fc{border:1px solid var(--edge);border-radius:8px;padding:7px 9px;display:grid;gap:4px}
+.fc.off{opacity:.62}
+.fc .n{display:flex;align-items:center;gap:7px;font-weight:600}.fc .n button{margin-left:auto;width:22px;height:20px;border-radius:5px;color:var(--sub);font-weight:400}
+.fc .n button:hover{background:var(--field)}
+.fc .m{color:var(--sub);font-size:12px;display:flex;align-items:center;justify-content:space-between;min-height:20px}
+.dot{width:9px;height:9px;border-radius:3px;background:var(--k);flex:none}
+.chip{font-size:12px;border:1px solid var(--aline);background:var(--wash);color:var(--acc);border-radius:5px;height:20px;padding:0 6px}
+.tree{padding:3px 10px;overflow:auto}
+.tree h4{font-size:12.5px;margin:7px 0 2px;font-weight:600}
+label.ck{display:flex;align-items:center;gap:7px}
+.tree label{padding:3px 4px 3px 12px;border-radius:5px}.tree label:hover{background:var(--field)}
+.tree label .dot{margin-left:auto}
+input[type=checkbox]{accent-color:var(--acc);margin:0}
+.mid{display:grid;grid-template-rows:42px minmax(0,1fr) 36px;overflow:hidden;position:relative}
+.bar{display:flex;align-items:center;gap:5px;padding:0 8px;min-width:0}
+.ic{width:28px;height:28px;border:1px solid var(--edge);border-radius:7px;display:grid;place-items:center;color:var(--sub);flex:none}
+.sp{flex:1;min-width:0}
+.seg{display:inline-flex;background:var(--field);border:1px solid var(--edge);border-radius:7px;padding:2px;flex:none}
+.seg button{height:22px;padding:0 10px;border-radius:5px;color:var(--sub);flex:1}
+.seg button[aria-pressed=true]{background:var(--panel);color:var(--acc);font-weight:600;box-shadow:0 0 0 1px var(--aline)}
+.stage{position:relative;overflow:hidden;background:var(--plot);touch-action:none}
+.stage canvas{position:absolute;inset:0;width:100%;height:100%}
+.say{position:absolute;top:14px;left:50%;transform:translateX(-50%);height:28px;padding:0 13px 0 5px;border-radius:14px;background:var(--acc);color:var(--accink);display:flex;align-items:center;gap:8px;pointer-events:none;white-space:nowrap}
+.say em{font-style:normal;width:19px;height:19px;border-radius:50%;background:var(--accink);color:var(--acc);display:grid;place-items:center;font-size:12px;font-weight:600}
+.tabs{display:flex;align-items:center;gap:8px;padding:0 10px;border-top:1px solid var(--line);color:var(--sub)}
+.tabs b{border:1px solid var(--aline);border-radius:6px;padding:3px 16px;color:var(--ink);font-weight:600;background:var(--wash)}
+.st{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;padding:0 12px;color:var(--sub);font-size:12px}
+.toast{position:absolute;left:50%;bottom:52px;transform:translateX(-50%);background:var(--panel);border:1px solid var(--edge);border-radius:9px;box-shadow:0 10px 28px rgba(20,35,60,.17);padding:7px 8px 7px 13px;display:flex;gap:12px;align-items:center;z-index:5;white-space:nowrap}
+
+/* 右侧参数栏 */
+.right{display:flex;flex-direction:column;gap:5px;min-height:0}
+.scroll{display:flex;flex-direction:column;gap:5px;min-height:0;flex:1;overflow:auto}
+.card{padding:4px 11px;flex:none}
+.part{padding:7px 0;display:grid;gap:7px}
+.part+.part{border-top:1px solid var(--line)}
+.ph{display:flex;align-items:center;justify-content:space-between;min-height:28px;gap:8px}
+.ph b{font-weight:600;flex:none}.ph span.d{color:var(--sub)}
+.ph .seg{width:172px}
+.frm{display:grid;grid-template-columns:36px minmax(0,1fr);gap:8px;align-items:center;color:var(--sub)}
+.frm>:last-child{color:var(--ink)}
+.in{height:28px;border:1px solid var(--edge);border-radius:7px;background:var(--panel);padding:0 8px;width:100%;min-width:0}
+.in:focus{border-color:var(--acc)}.in:disabled{color:var(--faint);background:var(--field);opacity:1}
+.pair{display:grid;grid-template-columns:minmax(0,1fr) auto minmax(0,1fr);gap:6px;align-items:center}
+.ovh{display:flex;justify-content:space-between;color:var(--sub);font-size:12px}
+.ov{display:block;width:100%;height:38px;border:1px solid var(--edge);border-radius:5px;touch-action:none}
+.ov.sel{border-color:var(--aline);cursor:ew-resize}
+.num{display:inline-flex;align-items:center;border:1px solid var(--edge);border-radius:7px;background:var(--panel);height:28px;flex:none;overflow:hidden}
+.num button{width:22px;height:100%;color:var(--sub)}.num button:hover{background:var(--field);color:var(--ink)}
+.num input{width:58px;border:0;background:none;text-align:right;padding:0}.num span{color:var(--sub);padding:0 4px 0 3px}
+.num:focus-within{border-color:var(--acc)}
+.row{display:flex;align-items:center;justify-content:space-between;gap:7px;min-height:28px}
+.row .nm{display:flex;align-items:center;gap:7px}.row i{font-style:normal;color:var(--sub)}
+.row .x{width:22px;height:22px;border-radius:5px;color:var(--sub);margin-left:4px}.row .x:hover{background:var(--field);color:var(--ink)}
+.steps{display:grid;gap:5px;background:var(--field);border-radius:7px;padding:8px 9px}
+.steps div{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:7px;color:var(--sub);align-items:center}
+.steps em{font-style:normal;width:19px;height:19px;border-radius:50%;border:1px solid var(--faint);display:grid;place-items:center;font-size:11.5px}
+.steps .now{color:var(--ink);font-weight:600}.steps .now em{background:var(--acc);border-color:var(--acc);color:var(--accink)}
+.steps .ok{color:var(--ink)}.steps .ok em{border-color:var(--acc);color:var(--acc)}
+.hint{color:var(--sub);font-size:12px}
+.ends{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.sw{width:36px;height:20px;border-radius:10px;background:var(--faint);position:relative;flex:none;transition:background .12s}
+.sw::after{content:"";position:absolute;width:16px;height:16px;border-radius:50%;background:var(--panel);left:2px;top:2px;transition:left .12s}
+.sw[aria-checked=true]{background:var(--acc)}.sw[aria-checked=true]::after{left:18px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="head"><h1>两点对齐</h1><span id="sc" style="display:contents"></span><div class="r"><button id="th">深色</button></div></header>
+<main class="wall"><div class="fit" id="fit"></div></main>
+<div class="foot">示例数据是合成的，滤波用的是简化算法。参数改动立即生效；正式软件仍按现在的规则点「绘图」。</div>
+
+<script>
+{
+const $=(s,r=document)=>r.querySelector(s),FS=250,N=5000,css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const CH={T:['Wheel Torque','Nm'],G:['Wheel Angle','deg']},YR={T:[-3,3],G:[-90,90]};
+
+/* ---------- 合成数据 ---------- */
+function make(seed,delay,fr,rip){let r=seed;const rnd=()=>(r=(r*16807)%2147483647)/2147483647-.5,T=6.4,a=new Float32Array(N),q=new Float32Array(N);let s=0;
+  for(let i=0;i<N;i++){const t=i/FS-delay,w=2*Math.PI/T,on=t>0&&t<2.5*T,ph=w*Math.min(Math.max(t,0),2.5*T),v=on?Math.cos(ph):0;
+    a[i]=72*Math.sin(ph);s+=((v>.01?1:v<-.01?-1:0)-s)*.035;q[i]=fr*s+.009*a[i]+rip*Math.sin(a[i]*Math.PI/18)+rnd()*.2}
+  return {T:q,G:a}}
+const DATA={A:{name:'sample_A_run1',...make(11,1.2,1.25,.1)},B:{name:'sample_B_run1',...make(27,2.36,1.55,.13)},C:{name:'sample_C_run1',...make(53,.55,1.4,.2)}};
+const short=f=>DATA[f].name.slice(0,8),dot=f=>`<span class="dot" style="--k:var(--${f}1)"></span>`;
+const sg=v=>(v<-.0005?'−':v>.0005?'+':'')+Math.abs(v).toFixed(3),words=v=>Math.abs(v)<.0005?'没有移动':(v<0?'左移 ':'右移 ')+Math.abs(v).toFixed(3)+' s';
+const memo={};
+function low(y,fc,ord){const o=Float32Array.from(y),al=1-Math.exp(-2*Math.PI*fc/FS);for(let p=0;p<ord/2;p++){let s=o[0];for(let i=0;i<N;i++)o[i]=s+=al*(o[i]-s);s=o[N-1];for(let i=N-1;i>=0;i--)o[i]=s+=al*(o[i]-s)}return o}
+function filt(f,c,F){const k=[f,c,F.k,F.fc,F.lo,F.hi,F.n].join();return memo[k]??=(()=>{const y=DATA[f][c];if(F.k==='低通')return low(y,F.fc,F.n);if(F.k==='高通'){const l=low(y,F.fc,F.n);return y.map((v,i)=>v-l[i])}
+  const h=low(y,F.hi,F.n),l=low(y,F.lo,F.n);return y.map((v,i)=>F.k==='带通'?h[i]-l[i]:v-h[i]+l[i])})()}
+
+/* ---------- 窗口 ---------- */
+const root=document.createElement('div');root.className='app';$('#fit').append(root);
+root.innerHTML=`<div class="top box"><span class="btn">打开</span><span class="btn">保存</span><span class="btn">批处理</span><div class="modes"><b>时域</b><span>频谱</span><span>时频</span><span>阶次</span><span>频响</span></div><span style="color:var(--sub)">TraceLab</span></div>
+ <div class="left"><div class="box" data-r="files"></div><div class="box tree" data-r="tree"></div></div>
+ <div class="mid box"><div class="bar" data-r="bar"></div><div class="stage"><canvas id="cv"></canvas><div data-r="say"></div></div><div class="tabs"><span>时域</span><b>View 1</b><span class="btn" style="width:28px;padding:0">+</span></div><div data-r="toast"></div></div>
+ <div class="right"><div class="scroll">
+  <section class="box card" aria-label="时间">
+   <div class="part"><div class="ph"><b>时间范围</b><span class="seg" data-r="rseg"></span></div>
+    <div class="ovh"><span data-r="ovn"></span><span data-r="ovt"></span></div><canvas class="ov" id="ov"></canvas>
+    <div class="frm"><span>起止</span><div class="pair"><input class="in" id="r0" aria-label="起点，秒"><span>–</span><input class="in" id="r1" aria-label="终点，秒"></div></div></div>
+   <div class="part" data-r="align"></div></section>
+  <section class="box card" aria-label="滤波"><div class="part" data-r="filter"></div></section>
+  <section class="box card" aria-label="横坐标"><div class="part" data-r="xaxis"></div></section></div>
+  <button class="btn" style="height:34px;background:var(--panel)">绘图</button></div>
+ <div class="st box"><span data-r="status"></span><span>v8.7.3</span></div>`;
+const R=n=>$(`[data-r=${n}]`,root),cv=$('#cv'),stage=$('.stage'),ov=$('#ov');
+let S,geo=null,act=null,toast=0,scale=1;
+const init=()=>({on:false,att:['A','B'],ref:'A',off:{A:0,B:0,C:0},cur:'B',chk:new Set(['AT','BT','CT']),mode:'overlay',xr:[0,20],rg:null,x:'time',p1:null,p2:null,q1:null,h:null,back:null,F:{on:false,k:'低通',fc:10,lo:1,hi:20,n:4,raw:true,flt:true}});
+const movers=()=>S.att.filter(f=>f!==S.ref),col=(f,c)=>`--${f}${c==='T'?1:2}`,moved=f=>Math.abs(S.off[f])>.0005;
+const setOff=(f,v)=>S.off[f]=Math.round(v*FS)/FS;
+const why=()=>S.att.length<2?'当前 View 里只有一份文件':S.x!=='time'?'横坐标不是时间，不用对齐':S.att.filter(f=>S.chk.has(f+'T')||S.chk.has(f+'G')).length<2?'至少要有两份文件的曲线在图上':'';
+/* 图上看得到的那条线才能点 */
+const shown=(f,c)=>S.F.on&&S.F.flt?filt(f,c,S.F):DATA[f][c];
+
+function begin(){if(why())return;S.on=true;S.back={...S.off};S.p1=S.p2=S.h=null;render()}
+function finish(ok){const old=S.back;S.on=false;S.p1=S.p2=S.h=null;if(!ok){S.off={...old};return render()}
+  const ch=movers().filter(f=>Math.abs(S.off[f]-old[f])>.0005);render();if(ch.length)say(ch.map(f=>`${short(f)} ${words(S.off[f])}`).join('，'),()=>{S.off={...old};render()})}
+function say(t,undo){clearTimeout(toast);R('toast').innerHTML=`<div class="toast">${t}<button class="btn">撤销</button></div>`;$('button',R('toast')).onclick=()=>{R('toast').innerHTML='';undo()};toast=setTimeout(()=>R('toast').innerHTML='',9000)}
+const second=()=>S.p1?.f===S.ref?movers().length>1?'再点要移动的那份里的同一处':`再点 ${short(movers()[0])} 里的同一处`:`再点 ${short(S.ref)} 里的同一处`;
+
+function alignPart(){
+  const w=why(),any=movers().some(moved);
+  if(!S.on)return `<div class="ph"><b>对齐</b><button class="btn" data-a="go" data-id="go" ${w?'disabled':''}><svg width="15" height="14" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M7.5 0v14M0 4h4M11 10h4M2 2l2 2-2 2M13 8l-2 2 2 2"/></svg>${any?'重新对齐':'两点对齐'}</button></div>`
+    +(any?movers().filter(moved).map(f=>`<div class="row"><span class="nm">${dot(f)}${short(f)}</span><span><i>${words(S.off[f])}</i><button class="x" data-a="clr" data-f="${f}" title="恢复原来的时间" aria-label="${short(f)} 恢复原来的时间">✕</button></span></div>`).join(''):'')+(w?`<div class="hint">${w}</div>`:'');
+  const dn=S.p2&&!S.p1,a=S.p1||(dn?S.q1:null);
+  return `<div class="ph"><b>对齐</b><span class="d">平移整份文件</span></div>
+   <div class="steps"><div class="${a?'ok':'now'}"><em>${a?'✓':1}</em><span>${a?`${short(a.f)}`:'在曲线上点一个特征'}</span>${a?`<span>${a.t.toFixed(3)} s</span>`:''}</div>
+   <div class="${S.p1?'now':dn?'ok':''}"><em>${dn?'✓':2}</em><span>${dn?short(S.p2.f):S.p1?second():'再点另一份里的同一处'}</span>${dn?`<span>${S.p2.t0.toFixed(3)} s</span>`:''}</div></div>
+   <div>${S.att.map(f=>f===S.ref?`<div class="row"><span class="nm">${dot(f)}${short(f)}</span><i>基准，不动</i></div>`:`<div class="row"><span class="nm">${dot(f)}${short(f)}</span><span class="num"><button data-a="nud" data-id="l${f}" data-f="${f}" data-d="-1" title="左移一个采样点，按住 Shift 移十个">◂</button><input data-off="${f}" data-id="o${f}" value="${sg(S.off[f])}" aria-label="${short(f)} 平移量，秒"><span>s</span><button data-a="nud" data-id="r${f}" data-f="${f}" data-d="1" title="右移一个采样点，按住 Shift 移十个">▸</button></span></div>`).join('')}</div>
+   <div class="ends"><button class="btn" data-a="no">取消</button><button class="btn pri" data-a="ok" ${movers().some(f=>Math.abs(S.off[f]-S.back[f])>.0005)?'':'disabled'}>完成</button></div>`}
+function filterPart(){const F=S.F,band=F.k[0]==='带',opt=(l,v)=>l.map(k=>`<option ${k==v?'selected':''}>${k}</option>`).join('');
+  return `<div class="ph"><b>滤波</b><button class="sw" role="switch" aria-checked="${F.on}" aria-label="滤波" data-a="fon" data-id="fon"></button></div>${F.on?`
+   <div class="frm"><span>类型</span><select class="in" data-i="k">${opt(['低通','高通','带通','带阻'],F.k)}</select></div>
+   <div class="frm"><span>${band?'频带':'截止'}</span>${band?`<div class="pair"><input class="in" data-i="lo" value="${F.lo} Hz" aria-label="下限"><span>–</span><input class="in" data-i="hi" value="${F.hi} Hz" aria-label="上限"></div>`:`<input class="in" data-i="fc" value="${F.fc} Hz" aria-label="截止频率">`}</div>
+   <div class="frm"><span>阶数</span><select class="in" data-i="n">${opt([2,4,6,8],F.n)}</select></div>
+   <div style="display:flex;gap:16px"><label class="ck"><input type="checkbox" data-i="raw" ${F.raw?'checked':''}>显示原始</label><label class="ck"><input type="checkbox" data-i="flt" ${F.flt?'checked':''}>显示滤波后</label></div>`:''}`}
+
+function render(){
+  if(S.on&&why()){S.off={...S.back};S.on=false;S.p1=S.p2=S.h=null}
+  if(!movers().includes(S.cur))S.cur=movers()[0]||S.ref;
+  const id=document.activeElement?.dataset?.id;
+  R('bar').innerHTML=['M2 8l6-5 6 5M4 7v6h8V7','M9 4L5 8l4 4','M7 4l4 4-4 4','M8 2v12M2 8h12','M7 7m-4 0a4 4 0 1 0 8 0a4 4 0 1 0-8 0M10 10l4 4','M3 13l3-1 7-7-2-2-7 7z'].map((d,i)=>`<${i?'span':'button data-a="home" title="复位视图"'} class="ic"><svg width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="${d}"/></svg></${i?'span':'button'}>`).join('')+`<span class="sp"></span><span class="seg"><button data-a="split" aria-pressed="${S.mode==='split'}">分屏</button><button data-a="over" aria-pressed="${S.mode==='overlay'}">叠加</button></span><span class="seg"><button aria-pressed="true">游标关</button><button>单游标</button><button>双游标</button></span>`;
+  R('files').innerHTML=`<div class="sec">文件<small>3</small></div><div class="fs">${Object.keys(DATA).map(f=>{const on=S.att.includes(f);return `<div class="fc ${on?'':'off'}"><div class="n">${dot(f)}${DATA[f].name}<button data-a="att" data-f="${f}" title="${on?'从当前 View 移除':'加入当前 View'}">${on?'✓':'＋'}</button></div><div class="m"><span>5000 行 · 20.00 s</span>${on&&moved(f)?`<button class="chip" data-a="go" title="这份在当前 View 里移动过，点这里调整">${words(S.off[f])}</button>`:''}</div></div>`}).join('')}</div>`;
+  R('tree').innerHTML=`<div class="sec" style="padding-left:2px">通道</div>`+S.att.map(f=>`<h4>${DATA[f].name}</h4>${Object.entries(CH).map(([c,v])=>`<label class="ck"><input type="checkbox" data-c="${f+c}" ${S.chk.has(f+c)?'checked':''}>${v[0]}<span class="dot" style="--k:var(${col(f,c)})"></span></label>`).join('')}`).join('');
+  R('rseg').innerHTML=`<button data-a="full" data-id="full" aria-pressed="${!S.rg}">全时段</button><button data-a="part" data-id="part" aria-pressed="${!!S.rg}">指定范围</button>`;
+  rangeText();
+  R('align').innerHTML=alignPart();R('filter').innerHTML=filterPart();
+  R('xaxis').innerHTML=`<div class="ph"><b>横坐标</b><span class="seg"><button data-a="xt" data-id="xt" aria-pressed="${S.x==='time'}">自动(时间)</button><button data-a="xc" data-id="xc" aria-pressed="${S.x!=='time'}">指定通道</button></span></div>${S.x==='time'?'':`<div class="frm"><span>通道</span><select class="in"><option>Wheel Angle</option></select></div>`}<div class="frm"><span>标签</span><input class="in" placeholder="${S.x==='time'?'Time (s)':'Wheel Angle (deg)'}"></div>`;
+  const dn=S.p2&&!S.p1;R('say').innerHTML=S.on&&!dn?`<div class="say"><em>${S.p1?2:1}</em>${S.p1?second():'点一个好认的特征，例如换向的边沿'}</div>`:'';
+  R('status').textContent=S.on?(S.p1?'Esc 重选第 1 点':'滚轮放大，拖动平移，← → 移动一个采样点，Esc 取消'):movers().some(moved)?'当前 View 里有文件移动过时间，原始数据没有改':'';
+  if(id)$(`[data-id="${id}"]`,root)?.focus();
+  draw()}
+function rangeText(){const a=S.rg||[0,20];$('#r0').value=+a[0].toFixed(3)+' s';$('#r1').value=+a[1].toFixed(3)+' s';$('#r0').disabled=$('#r1').disabled=!S.rg;R('ovn').textContent=`${short(S.ref)} · Wheel Torque`;R('ovt').textContent=`${+(a[1]-a[0]).toFixed(1)} / 20 s`;ov.classList.toggle('sel',!!S.rg)}
+
+/* ---------- 画图 ---------- */
+function prep(c){const W=c.clientWidth,H=c.clientHeight,q=(devicePixelRatio||1)*scale;c.width=W*q;c.height=H*q;const g=c.getContext('2d');g.scale(q,q);g.font='11px -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif';return [g,W,H]}
+function drawOv(){const [g,W,H]=prep(ov),y=DATA[S.ref].T,X=t=>t/20*W;g.fillStyle=css('--field');g.fillRect(0,0,W,H);const r=S.rg||[0,20];g.fillStyle=css('--wash');g.fillRect(X(r[0]),0,X(r[1])-X(r[0]),H);
+  g.strokeStyle=css(col(S.ref,'T'));g.beginPath();for(let i=0;i<N;i+=6)g.lineTo(X(i/FS),H/2-y[i]/2.6*H/2);g.stroke();if(S.rg){g.fillStyle=css('--acc');for(const t of r)g.fillRect(Math.min(W-3,Math.max(0,X(t)-1.5)),0,3,H)}}
+function draw(){
+  const [g,W,H]=prep(cv);if(!W)return;drawOv();
+  const C={grid:css('--grid'),axis:css('--axis'),edge:css('--edge'),acc:css('--acc'),ink:css('--ink'),panel:css('--panel')},time=S.x==='time';
+  const items=S.att.flatMap(f=>(time?['T','G']:['T']).filter(c=>S.chk.has(f+c)).map(c=>({f,c}))),two=S.mode==='overlay'&&new Set(items.map(i=>i.c)).size>1;
+  const L=44,Rr=W-(two?42:12),T=8,B=H-34,rs=S.mode==='split'?items.map(i=>[i]):items.length?[items]:[],n=rs.length||1,gap=6,h=(B-T-gap*(n-1))/n,xr=time?S.xr:[-90,90],rg=S.rg||[-99,99];
+  const X=t=>L+(t-xr[0])/(xr[1]-xr[0])*(Rr-L);
+  geo={L,R:Rr,T,B,X,inv:x=>xr[0]+(x-L)/(Rr-L)*(xr[1]-xr[0]),rows:(rs.length?rs:[[]]).map((it,i)=>{const a=T+i*(h+gap),b=a+h;return {it,a,b,Y:(c,v)=>b-(v-YR[c][0])/(YR[c][1]-YR[c][0])*h}})};
+  const span=xr[1]-xr[0],step=[.05,.1,.2,.5,1,2,5,10,30].find(s=>span/s<=12);
+  for(const r of geo.rows){g.strokeStyle=C.grid;g.lineWidth=1;g.beginPath();for(let t=Math.ceil(xr[0]/step)*step;t<=xr[1];t+=step){g.moveTo(X(t),r.a);g.lineTo(X(t),r.b)}
+    const c0=r.it[0]?.c||'T',tk=c0==='T'?[-2,-1,0,1,2]:[-60,-30,0,30,60];for(const v of tk){g.moveTo(L,r.Y(c0,v));g.lineTo(Rr,r.Y(c0,v))}g.stroke();
+    g.fillStyle=C.axis;g.textAlign='right';for(const v of tk)g.fillText(v,L-6,r.Y(c0,v)+4);if(two){g.textAlign='left';for(const v of [-60,-30,0,30,60])g.fillText(v,Rr+6,r.Y('G',v)+4)}
+    g.save();g.beginPath();g.rect(L,r.a,Rr-L,h);g.clip();
+    const line=(f,c,y,o,al,w)=>{const lo=time?Math.max(xr[0],rg[0]):rg[0],hi=time?Math.min(xr[1],rg[1]):rg[1],i0=Math.max(0,Math.ceil((lo-o)*FS)),i1=Math.min(N-1,Math.floor((hi-o)*FS)),a=DATA[f].G;g.globalAlpha=al;g.strokeStyle=css(col(f,c));g.lineWidth=w;g.beginPath();for(let i=i0;i<=i1;i++)g.lineTo(X(time?i/FS+o:a[i]),r.Y(c,y[i]));g.stroke();g.globalAlpha=1};
+    if(S.on)for(const {f,c} of r.it)if(Math.abs(S.off[f]-S.back[f])>.002)line(f,c,shown(f,c),S.back[f],.2,1);
+    for(const {f,c} of r.it){const F=S.F;if(!F.on)line(f,c,DATA[f][c],S.off[f],1,1.2);else{if(F.raw)line(f,c,DATA[f][c],S.off[f],F.flt?.28:1,1);if(F.flt)line(f,c,filt(f,c,F),S.off[f],1,1.6)}}
+    g.restore();g.strokeStyle=C.edge;g.strokeRect(L+.5,r.a+.5,Rr-L-1,h-1);
+    let y=r.a+16;for(const {f,c} of r.it){const s=`${short(f)}  ${CH[c][0]}${moved(f)&&time?'  '+sg(S.off[f])+' s':''}`;g.textAlign='left';const w=g.measureText(s).width;g.globalAlpha=.85;g.fillStyle=C.panel;g.fillRect(L+6,y-11,w+22,15);g.globalAlpha=1;g.fillStyle=css(col(f,c));g.fillRect(L+10,y-7,8,8);g.fillText(s,L+23,y+1);y+=16}
+    if(!r.it.length){g.fillStyle=C.axis;g.textAlign='center';g.fillText('在左侧勾选通道',(L+Rr)/2,(r.a+r.b)/2)}}
+  g.fillStyle=C.axis;g.textAlign='center';for(let t=Math.ceil(xr[0]/step-1e-6)*step;t<=xr[1]+1e-6;t+=step)g.fillText(+t.toFixed(2),X(t),B+15);
+  g.fillText(time?'Time (s)'+(movers().some(moved)?`，以 ${short(S.ref)} 为准`:''):'Wheel Angle (deg)',(L+Rr)/2,B+29);
+  if(!S.on)return;
+  const tag=(x,y,s)=>{const w=g.measureText(s).width+12;x=Math.min(Math.max(x,L+4),Rr-w-4);y=Math.max(T+38,Math.min(y,B-22));g.fillStyle=C.panel;g.strokeStyle=C.acc;g.lineWidth=1;g.beginPath();g.roundRect(x,y,w,19,5);g.fill();g.stroke();g.fillStyle=C.ink;g.textAlign='left';g.fillText(s,x+6,y+13)};
+  const vline=(x,d)=>{g.strokeStyle=C.acc;g.lineWidth=1;g.setLineDash(d?[4,4]:[]);g.beginPath();g.moveTo(x,T);g.lineTo(x,B);g.stroke();g.setLineDash([])};
+  const ring=(x,y,p)=>{g.fillStyle=C.panel;g.strokeStyle=css(col(p.f,p.c));g.lineWidth=2.4;g.beginPath();g.arc(x,y,5,0,7);g.fill();g.stroke()};
+  const pos=p=>[X(p.t),geo.rows[p.r]?.Y(p.c,p.y)];g.save();g.beginPath();g.rect(L,T,Rr-L,B-T);g.clip();
+  if(S.p1){const [x,y]=pos(S.p1);vline(x);if(S.h){const [u,v]=pos(S.h),ref=S.h.f===S.ref,mv=ref?S.p1.f:S.h.f,d=ref?S.h.t-S.p1.t:S.p1.t-S.h.t;g.strokeStyle=C.acc;g.setLineDash([3,3]);g.beginPath();g.moveTo(x,y);g.lineTo(u,y);g.lineTo(u,v);g.stroke();g.setLineDash([]);tag(u+10,v-28,`${short(mv)} ${words(S.off[mv]+d)}`)}ring(x,y,S.p1)}
+  else if(S.p2)vline(X(S.p2.at),1);
+  if(S.h){const [x,y]=pos(S.h);ring(x,y,S.h);if(!S.p1)tag(x+10,y-28,`${short(S.h.f)}  ${S.h.t.toFixed(3)} s`)}
+  g.restore()}
+
+/* ---------- 图上操作 ---------- */
+const at=(e,c)=>{const r=c.getBoundingClientRect(),z=r.width/c.clientWidth;return [(e.clientX-r.left)/z,(e.clientY-r.top)/z]};
+const canPick=f=>!S.p1||(S.p1.f===S.ref?f!==S.ref:f===S.ref);
+function snap(mx,my){const ri=geo.rows.findIndex(r=>my>=r.a&&my<=r.b);if(ri<0||mx<geo.L||mx>geo.R)return null;const r=geo.rows[ri],rg=S.rg||[-99,99];let d0=34,h=null;
+  for(const {f,c} of r.it){if(!canPick(f))continue;const o=S.off[f],y=S.F.on&&!S.F.flt&&!S.F.raw?null:shown(f,c);if(!y)continue;const a=Math.max(0,Math.ceil((Math.max(rg[0],geo.inv(mx-12))-o)*FS)),b=Math.min(N-1,Math.floor((Math.min(rg[1],geo.inv(mx+12))-o)*FS));for(let i=a;i<=b;i++){const d=Math.hypot(geo.X(i/FS+o)-mx,r.Y(c,y[i])-my);if(d<d0){d0=d;h={f,c,t:i/FS+o,y:y[i],r:ri}}}}return h}
+cv.addEventListener('pointerdown',e=>{if(e.button)return;const [x,y]=at(e,cv);cv.setPointerCapture(e.pointerId);act={x,y,xr:[...S.xr]}});
+cv.addEventListener('pointermove',e=>{const [x,y]=at(e,cv);if(act){if(Math.hypot(x-act.x,y-act.y)>4)act.moved=true;if(act.moved&&S.x==='time'){S.h=null;const d=(x-act.x)/(geo.R-geo.L)*(act.xr[1]-act.xr[0]);S.xr=act.xr.map(v=>v-d);draw()}return}
+  if(S.on){S.h=snap(x,y);draw()}cv.style.cursor=S.on&&S.h?'crosshair':'grab'});
+cv.addEventListener('pointerup',()=>{const a=act;act=null;if(!a||a.moved||!S.on)return;const h=snap(a.x,a.y);if(h)pick(h)});
+cv.addEventListener('pointercancel',()=>act=null);
+cv.addEventListener('pointerleave',()=>{if(S.h&&!act){S.h=null;draw()}});
+function pick(h){if(!S.p1){S.p1=h;S.p2=S.h=null;if(h.f!==S.ref)S.cur=h.f;return render()}
+  const ref=h.f===S.ref,m=ref?S.p1:h,r=ref?h:S.p1;setOff(m.f,S.off[m.f]+r.t-m.t);S.cur=m.f;S.q1=S.p1;S.p2={...h,t0:h.t,at:r.t};S.p1=S.h=null;render()}
+cv.addEventListener('wheel',e=>{e.preventDefault();if(S.x!=='time')return;const [x]=at(e,cv),c=geo.inv(x),w=S.xr[1]-S.xr[0],z=Math.min(40,Math.max(.3,w*Math.exp(e.deltaY*.0015)))/w;S.xr=S.xr.map(v=>c+(v-c)*z);S.h=null;draw()},{passive:false});
+/* 缩略图上拖出范围 */
+ov.addEventListener('pointerdown',e=>{if(!S.rg)return;ov.setPointerCapture(e.pointerId);const X=v=>Math.max(0,Math.min(20,at(v,ov)[0]/ov.clientWidth*20)),t=X(e),[a,b]=S.rg,k=Math.abs(t-a)<.6?0:Math.abs(t-b)<.6?1:2;
+  const mv=v=>{const u=X(v);if(k<2)S.rg[k]=k?Math.max(a+.2,u):Math.min(b-.2,u);else if(Math.abs(u-t)>.2)S.rg=[Math.min(t,u),Math.max(t,u)];rangeText();draw()};
+  ov.addEventListener('pointermove',mv);ov.addEventListener('pointerup',()=>{ov.removeEventListener('pointermove',mv);S.xr=[...S.rg];draw()},{once:true})});
+
+/* ---------- 面板操作 ---------- */
+const nudge=(f,d)=>{setOff(f,S.off[f]+d/FS);S.cur=f;S.p1=null;render()},val=t=>parseFloat(t.value.replace('−','-'));
+root.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const {a,f,d}=b.dataset;
+  if(a==='go'){if(!S.on)begin();return}if(a==='ok')return finish(true);if(a==='no')return finish(false);
+  if(a==='nud')return nudge(f,+d*(e.shiftKey?10:1));
+  if(a==='clr'){const o={...S.off};S.off[f]=0;render();return say(`${short(f)} 已恢复原来的时间`,()=>{S.off=o;render()})}
+  if(a==='split'||a==='over'){S.mode=a==='split'?'split':'overlay';S.p1=S.h=null}
+  if(a==='home')S.xr=S.rg?[...S.rg]:[0,20];
+  if(a==='full'){S.rg=null;S.xr=[0,20]}if(a==='part'&&!S.rg)S.rg=[Math.max(0,S.xr[0]),Math.min(20,S.xr[1])];
+  if(a==='fon'){S.F.on=!S.F.on;S.h=null}if(a==='xt')S.x='time';if(a==='xc')S.x='G';
+  if(a==='att'){if(S.att.includes(f)){if(S.att.length<2)return;S.att=S.att.filter(x=>x!==f);S.off[f]=0;if(S.back)S.back[f]=0}else S.att=[...S.att,f].sort();
+    if(!S.att.includes(S.ref)){S.ref=S.att[0];const o=S.off[S.ref];for(const x of S.att)setOff(x,S.off[x]-o);if(S.back){const q=S.back[S.ref];for(const x of S.att)S.back[x]-=q}}S.p1=S.p2=S.h=null}
+  render()});
+root.addEventListener('change',e=>{const t=e.target,i=t.dataset.i,v=val(t);
+  if(t.dataset.off){if(isFinite(v)&&Math.abs(v)<=20)setOff(t.dataset.off,v);S.cur=t.dataset.off;S.p1=null}
+  else if(t.dataset.c){t.checked?S.chk.add(t.dataset.c):S.chk.delete(t.dataset.c);S.p1=S.h=null}
+  else if(t.id==='r0'||t.id==='r1'){const k=+t.id[1],r=[...S.rg];r[k]=v;if(isFinite(v)&&r[0]>=0&&r[1]<=20&&r[1]-r[0]>=.05){S.rg=r;S.xr=[...r]}}
+  else if(i==='raw'||i==='flt')S.F[i]=t.checked;else if(i==='k')S.F.k=t.value;else if(i==='n')S.F.n=+t.value;
+  else if(i&&v>0&&v<FS/2&&!(i==='lo'&&v>=S.F.hi)&&!(i==='hi'&&v<=S.F.lo))S.F[i]=v;render()});
+addEventListener('keydown',e=>{if(!S.on)return;if(e.key==='Escape'){e.preventDefault();if(S.p1){S.p1=S.h=null;render()}else finish(false)}
+  else if(/Arrow(Left|Right)/.test(e.key)&&!/INPUT|SELECT/.test(e.target.tagName)){e.preventDefault();nudge(S.cur,(e.key==='ArrowLeft'?-1:1)*(e.shiftKey?10:1))}});
+
+/* ---------- 示例状态 ---------- */
+const pt=(f,t)=>({f,c:'T',t:t+S.off[f],y:DATA[f].T[Math.round(t*FS)],r:S.mode==='split'?S.att.indexOf(f):0}),two=()=>{begin();pick(pt('A',2.9));pick(pt('B',4.068))};
+const SC={idle:['还没对齐',()=>{}],p1:['点了第 1 点',()=>{begin();pick(pt('A',2.9))}],p2:['点了第 2 点',two],done:['已完成',()=>{two();finish(true)}],
+  three:['三份文件',()=>{S.att=['A','B','C'];S.mode='split';two()}],filter:['打开滤波',()=>{two();S.F.on=true;finish(true)}],one:['只有一份文件',()=>{S.att=['A']}],xch:['横坐标是通道',()=>{S.x='G'}]};
+function scene(k){clearTimeout(toast);R('toast').innerHTML='';S=init();SC[k][1]();render();document.querySelectorAll('#sc button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k===k))}
+$('#sc').innerHTML=Object.entries(SC).map(([k,v])=>`<button data-k="${k}">${v[0]}</button>`).join('');
+$('#sc').onclick=e=>{const b=e.target.closest('button');if(b){scene(b.dataset.k);b.blur()}};
+$('#th').onclick=e=>{const d=document.documentElement,k=d.dataset.theme!=='dark';d.dataset.theme=k?'dark':'light';e.target.textContent=k?'浅色':'深色';draw()};
+function size(){const f=$('#fit');scale=f.clientWidth/1280;f.style.height=800*scale+'px';root.style.transform=`scale(${scale})`;if(S)draw()}
+addEventListener('resize',size);size();scene('idle');size();window.__s=()=>S;
+}
+</script>
+</body>
+</html>

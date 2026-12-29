@@ -133,3 +133,22 @@ def test_frf_first_return_retains_computed_source_labels(frf_win, qtbot):
     win.files["hammer"].short_name = "renamed"
     win._render_bound_frf_pane(state, 0, canvas)
     assert canvas._context["output_label"] == f"renamed · {H_2F[1]}"
+
+
+def test_reveal_leaves_aligned_time_view_intact(frf_win):
+    from tests._helpers import multichannel_fixtures as fx
+
+    win, state = frf_win
+    _select(win, state, (H_HALF,))
+    first = win._view_frf_pair_in_time_domain()
+    assert first >= 0
+    view = win.view_manager.get(first)
+    fx.register_series_file(win, "other", [fx.frf_broadband_case().input])
+    win._attach_files_to_focused_view(["other"])
+    view.time_alignment = {"reference": "other", "shifts": {"hammer": -0.2}}
+    second = win._view_frf_pair_in_time_domain()
+    assert second >= 0 and second != first
+    assert not win.view_manager.get(second).time_alignment
+    assert view.time_alignment == {"reference": "other", "shifts": {"hammer": -0.2}}
+    assert "other" in view.attached_file_ids
+    assert win._view_frf_pair_in_time_domain() == second

@@ -13,7 +13,7 @@ from ..io.signal_access import (
     SignalAccessError,
     channel_in_source,
     has_independent_time,
-    read_signal,
+    read_signal, source_range,
 )
 
 
@@ -57,6 +57,7 @@ def estimate_time_overlay_risk(
     filter_enabled: bool,
     show_original: bool,
     show_filtered: bool,
+    time_shifts: Mapping[str, float] | None = None,
 ) -> PlotRisk:
     if mode != "overlay":
         return PlotRisk(
@@ -70,9 +71,11 @@ def estimate_time_overlay_risk(
         )
 
     clocks = _channel_clocks(checked, files)
-    sample_cache: dict[int, int] = {}
+    shifts = time_shifts or {}
+    sample_cache = {}
     per_channel_samples = [
-        _count_time_samples(clock, time_range, sample_cache) for clock in clocks
+        _count_time_samples(clock, source_range(time_range, shifts.get(fid, 0.0)), sample_cache)
+        for fid, clock in clocks
     ]
     channel_count = len(clocks)
     sample_total = int(sum(per_channel_samples))
@@ -140,7 +143,7 @@ def estimate_time_overlay_risk(
 
 def _channel_clocks(
     checked: Sequence[tuple], files: Mapping[object, object]
-) -> list[object]:
+) -> list[tuple[object, object]]:
     """Time axis of every drawable checked channel.
 
     A multi-rate source has no shared table, so each channel brings its own.
@@ -155,12 +158,12 @@ def _channel_clocks(
             continue
         if has_independent_time(fd, ch):
             try:
-                clocks.append(read_signal(fd, ch).time)
+                clocks.append((fid, read_signal(fd, ch).time))
             except (SignalAccessError, SourceClosedError):
                 pass  # The plot shows its own placeholder for this channel.
             continue
         if channel_in_source(fd, ch):
-            clocks.append(getattr(fd, "time_array", None))
+            clocks.append((fid, getattr(fd, "time_array", None)))
     return clocks
 
 
@@ -176,11 +179,11 @@ def _series_per_channel(
 def _count_time_samples(
     time_axis: object,
     time_range: tuple[float, float] | None,
-    sample_cache: dict[int, int],
+    sample_cache: dict[tuple, int],
 ) -> int:
     if time_axis is None:
         return 0
-    cache_key = id(time_axis)
+    cache_key = id(time_axis), time_range
     cached = sample_cache.get(cache_key)
     if cached is not None:
         return cached

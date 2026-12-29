@@ -129,6 +129,7 @@ from mf4_analyzer.ui.pg_canvas.appearance import AppearanceManager
 from mf4_analyzer.ui.pg_canvas.cursor import CursorController
 from mf4_analyzer.ui.pg_canvas.pinned_cursor_overlay import PinnedCursorOverlay
 from mf4_analyzer.ui.pg_canvas.sample_points import SamplePointLayer
+from .align_pick import AlignPick
 from .curve_hover import CurveHover
 from mf4_analyzer.ui.pg_canvas.subplot_viewport import (
     POINTER_EVENTS,
@@ -713,6 +714,7 @@ class TimeDomainCanvasPG(QWidget):
         # whereas plain QWidget ``QEvent.MouseButtonDblClick`` delivery
         # does. The filter maps the viewport pixel to a scene position so
         # the subplot hit-test stays accurate.
+        self.align_pick = AlignPick(self)
         self._curve_hover = CurveHover(self, fft=False)
         self._glw.scene().sigMouseClicked.connect(self._curve_hover.scene_click)
         self._install_viewport_event_filter()
@@ -1538,7 +1540,7 @@ class TimeDomainCanvasPG(QWidget):
 
     def _register_measured_rows(self, key, meta):
         kind = meta.get("sample_kind")
-        self._cursor.register_sample_kind(key, kind)
+        self._cursor.register_sample_kind(key, kind, meta.get("time_shift", 0.0))
         self._sample_origins.pop(key, None)
         self._measured_rows.pop(key, None)
         if kind == "computed":
@@ -3857,6 +3859,7 @@ class TimeDomainCanvasPG(QWidget):
 
     def clear(self):
         """Tear down the chart. Mirrors TimeDomainCanvas.clear."""
+        self.align_pick.before_replot()
         self._curve_hover.cancel()
         self._subplot_viewport.clear()
         # Any outstanding natural-paint proof belongs to the outgoing chart
@@ -4095,6 +4098,7 @@ class TimeDomainCanvasPG(QWidget):
         from ._shared import notify_history_reset
 
         notify_history_reset(self)
+        self.align_pick.end()
         # clear() keeps the remark records for a redraw. Here the source is
         # gone, and the next View capture would save them again.
         self.clear_remarks()
@@ -4481,6 +4485,8 @@ class TimeDomainCanvasPG(QWidget):
         (double-click in the axis-label gutter) falls back to the
         active/primary axis so the gesture is never a dead click.
         """
+        if self.align_pick.active and self.align_pick.handle_event(event):
+            return True
         hover = self._curve_hover
         if hover.grabbed and hover.handle_event(event):
             return True
@@ -5760,6 +5766,7 @@ class TimeDomainCanvasPG(QWidget):
         overlay = getattr(self, "_pinned_overlay", None)  # Not built yet.
         if overlay is not None:
             overlay.sync_geometry()
+            self.align_pick.sync_geometry()
 
     def _place_captions_on_new_x(self):
         """Move the pinned captions once every row has the new X range.
@@ -5936,6 +5943,7 @@ class TimeDomainCanvasPG(QWidget):
 
     def iter_transient_overlay_items(self, *, section: str = "unknown"):
         yield self._curve_hover
+        yield self.align_pick
         yield from self._cursor.line_items or ()
         yield from iter_axes_rubberband_items(self)
 

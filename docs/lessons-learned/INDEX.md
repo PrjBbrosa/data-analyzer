@@ -446,6 +446,7 @@ lesson by default.
 | [列表重建后把键盘焦点还给原操作对象](view-template-rebuild-keyboard-focus.md) | 点击或按键会重建列表，且同一窗口内多个控件都处理 Delete。 | See lesson |
 | [表格 `::item` 的内边距会缩小单元格控件](qss-item-padding-shrinks-cell-widgets.md) | 表格样式写了 `::item { padding }`，又用 `setCellWidget` 放按钮。 | See lesson |
 | [Windows 开窗闪白要检查最外层窗口的首次绘制](windows-dialog-client-first-paint.md) | Windows 打开面板先闪白，或增加带原生边框的对话框和工具窗口。 | See lesson |
+| [平移曲线时分别保留指定范围和相机范围](time-alignment-redraw-preserves-range-and-camera.md) | 时域图因对齐、微调或撤销而重建坐标轴。 | See lesson |
 
 ## Selection Rules
 

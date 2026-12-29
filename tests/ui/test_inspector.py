@@ -3456,10 +3456,7 @@ def test_fft_contextual_fields_fill_column_under_qss(qapp, qtbot):
 
 
 def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbot):
-    """2026-06-22 卡片重组: 横坐标 and 时间范围 now live in two independent white
-    cards (timeXaxisCard / timeRangeFilterCard). Each group should use the
-    same 10px content inset inside its own card."""
-    from pathlib import Path
+    """Each group should have a 10px content inset inside its card."""
     from PyQt5.QtWidgets import QFrame, QWidget
     from mf4_analyzer.ui.inspector import Inspector
 
@@ -3477,7 +3474,7 @@ def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbo
 
         root = insp._scroll_body
         xaxis_card = insp.findChild(QFrame, "timeXaxisCard")
-        range_card = insp.findChild(QFrame, "timeRangeFilterCard")
+        range_card = insp.findChild(QFrame, "timeRangeCard")
         assert xaxis_card is not None and range_card is not None
         assert xaxis_card is not range_card
 
@@ -3491,6 +3488,7 @@ def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbo
         for card, group in (
             (xaxis_card, xaxis_group),
             (range_card, range_group),
+            (insp.top.filter_card(), insp.filter_panel),
         ):
             card_inner_left = card.mapTo(
                 root, card.contentsRect().topLeft()
@@ -3503,10 +3501,8 @@ def test_persistent_top_sections_match_contextual_card_breathing_room(qapp, qtbo
         qapp.setStyleSheet(old_sheet)
 
 
-def test_time_domain_settings_render_inside_two_rounded_cards(qapp, qtbot):
-    """2026-06-22 卡片重组: 横坐标 is its own card; 时间范围+滤波 share a
-    second card and 绘图 sits in the pinned action card. timeDomainSettingsCard is now a transparent outer host."""
-    from pathlib import Path
+def test_time_domain_settings_render_inside_three_rounded_cards(qapp, qtbot):
+    """The shared range group returns above time-only controls on every switch."""
     from PyQt5.QtWidgets import QFrame
     from mf4_analyzer.ui.inspector import Inspector
 
@@ -3524,15 +3520,32 @@ def test_time_domain_settings_render_inside_two_rounded_cards(qapp, qtbot):
 
         outer = insp.findChild(QFrame, "timeDomainSettingsCard")
         xaxis_card = insp.findChild(QFrame, "timeXaxisCard")
-        range_card = insp.findChild(QFrame, "timeRangeFilterCard")
+        range_card = insp.findChild(QFrame, "timeRangeCard")
         assert outer is not None and outer.isVisible()
         assert xaxis_card is not None and xaxis_card.isVisible()
         assert range_card is not None and range_card.isVisible()
         assert insp._xaxis_card is xaxis_card
-        assert insp._range_filter_card is range_card
-
-        # The filter panel ends the range card; 绘图 is pinned.
-        assert range_card.layout().indexOf(insp.filter_panel) == range_card.layout().count() - 1
+        filter_card = insp.findChild(QFrame, "timeFilterCard")
+        assert insp.top.range_card() is range_card
+        assert filter_card is not None and filter_card.isVisible()
+        assert filter_card.layout().indexOf(insp.filter_panel) == 0
+        assert not range_card.isAncestorOf(insp.filter_panel)
+        insp.filter_panel.set_enabled(True)
+        group = insp.top.range_group()
+        label, endpoint = insp.top.range_labels()
+        for mode in ("fft", "fft_time", "order", "frf"):
+            insp.set_mode(mode)
+            qapp.processEvents()
+            assert group.isVisible() and not filter_card.isVisible()
+            assert label.text() == "分析时间:"
+            assert label.font().weight() == endpoint.font().weight()
+            insp.set_mode("time")
+            qapp.processEvents()
+            assert range_card.layout().indexOf(group) == 0
+            assert label.text() == "时间范围"
+            assert label.font().weight() > endpoint.font().weight()
+            assert insp.filter_panel.is_enabled() and insp.filter_panel.isVisible()
+            assert insp._scroll.horizontalScrollBar().maximum() == 0
         assert not range_card.isAncestorOf(insp.time_ctx.btn_plot)
         assert insp.time_ctx.btn_plot.isVisible()
 
@@ -3547,9 +3560,7 @@ def test_time_domain_settings_render_inside_two_rounded_cards(qapp, qtbot):
 
 
 def test_time_domain_settings_card_qss_matches_contextual_cards():
-    """2026-06-22 卡片重组: the white-card treatment moved from the single
-    timeDomainSettingsCard to the two inner cards; the outer host is now
-    transparent."""
+    """The three inner cards sit inside a transparent host."""
     import re
 
     qss = load_rendered_light_qss()
@@ -3563,11 +3574,12 @@ def test_time_domain_settings_card_qss_matches_contextual_cards():
 
     inner = re.search(
         r"Inspector\s+QFrame#timeXaxisCard,\s*\n"
-        r"Inspector\s+QFrame#timeRangeFilterCard\s*\{([^}]*)\}",
+        r"Inspector\s+QFrame#timeRangeCard,\s*\n"
+        r"Inspector\s+QFrame#timeFilterCard\s*\{([^}]*)\}",
         qss,
         flags=re.DOTALL,
     )
-    assert inner, "timeXaxisCard / timeRangeFilterCard QSS block missing"
+    assert inner, "time-domain cards QSS block missing"
     text = inner.group(1)
     assert "background-color: #ffffff" in text
     assert "border: 1px solid #dbe2eb" in text
@@ -3612,7 +3624,7 @@ def test_analysis_modes_embed_time_range_in_input_card(qapp, qtbot):
     inspector.set_mode("time")
     qapp.processEvents()
     assert inspector.top.isHidden() is False
-    assert label.text() == "时间范围:"
+    assert label.text() == "时间范围"
 
 
 def test_signal_card_qframes_have_no_white_bleed(qapp):
@@ -4973,7 +4985,7 @@ def test_time_range_toggle_row_background_tracks_parent_panel(qapp, qtbot):
         qapp.setStyle("Fusion")
         qapp.setStyleSheet("""
             QWidget { background-color: #d1d5db; }
-            QFrame#timeRangeFilterCard {
+            QFrame#timeRangeCard {
                 background-color: #e9fbf2;
                 border: 0;
             }

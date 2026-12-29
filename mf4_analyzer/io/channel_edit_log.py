@@ -388,7 +388,7 @@ def _evaluate_cross_clock(fd, entry, staged):
 
 
 def _shift_time(fd, entry, staged, table_staged):
-    from .signal_access import SHIFTED_AXIS_PREFIX
+    from .signal_access import SHIFTED_AXIS_PREFIX, shifted_clock
 
     first = read_derive_input(fd, entry.src, entry.representation or "physical",
                               entry.segment, staged=staged, table_staged=table_staged)
@@ -398,23 +398,9 @@ def _shift_time(fd, entry, staged, table_staged):
         raise RecipeError("non_numeric")
     if first.time.size * np.dtype(float).itemsize > _native_derive_budget(fd, staged):
         raise RecipeError("byte_limit")
-    with np.errstate(over="ignore", invalid="ignore"):
-        time = np.add(first.time, entry.param, dtype=np.float64)
-    # Preserve recorded breaks as well as monotonic runs. Translating a very
-    # large offset must not collapse distinct timestamps or overflow a clock.
-    resolved = entry.param == 0
-    for start in range(0, time.size, 65536):
-        stop = min(start + 65536, time.size)
-        original = first.time[max(0, start - 1):stop]
-        shifted = time[max(0, start - 1):stop]
-        if (not np.array_equal(np.isfinite(original), np.isfinite(shifted)) or
-            np.any((original[1:] > original[:-1]) != (shifted[1:] > shifted[:-1])) or
-            np.any((original[1:] < original[:-1]) != (shifted[1:] < shifted[:-1]))):
-            raise RecipeError("time_shift_precision")
-        resolved = resolved or bool(np.any(np.isfinite(original) & (shifted != original)))
-    if not resolved or not any(not s.has_nonfinite_time for s in first.segments):
+    time = shifted_clock(first.time, entry.param)
+    if time is None or not any(not s.has_nonfinite_time for s in first.segments):
         raise RecipeError("time_shift_precision")
-    time.setflags(write=False)
     values = first.values.view()
     values.setflags(write=False)
     validity = first.validity

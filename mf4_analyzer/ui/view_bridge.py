@@ -294,6 +294,8 @@ def apply_controls_from_state(state: ViewState, window, canvas=None) -> None:
         restore_axis_groups(axis_opts.get("channel_axis_groups"))
     restore_axis_opts = getattr(window, "_restore_view_axis_opts", None)
     if callable(restore_axis_opts):
+        if state.time_alignment and chart_stack.current_mode() == "time":
+            window._update_time_source_range_limits(state)
         restore_axis_opts(state.axis_opts)
     restore_bound_x = getattr(
         window, "_restore_curve_bound_xaxis_projection", None,
