@@ -36,7 +36,10 @@ import uuid
 
 import numpy as np
 
-from ._can_values import compact_event_values
+from ._can_values import (
+    ScaledEventValues, compact_event_values, constant_event_values, is_compact_event_values,
+    _MIN_SAMPLES,
+)
 from .blf_format import LazyZohFrame
 
 __all__ = ["write_import_result", "read_import_result", "ImportTransportError",
@@ -413,6 +416,7 @@ class _Writer:
         self.array_path = None
         self.hashes = _HashQueue()
         self.array_contents = {}
+        self.can_events = set()
 
     def charge(self, *, disk=0, numeric=0):
         self.disk_bytes += disk
@@ -487,6 +491,15 @@ class _Writer:
             self.blob["size"] += len(value)
             return {"kind": "bytes", "file": self.files.index(self.blob),
                     "offset": offset, "size": len(value)}
+        if type(value) is ScaledEventValues:
+            _require(id(value) in self.can_events, "raw CAN samples outside a lazy CAN frame")
+            return {"kind": "can_scaled", "raw": encode(value.raw), "conversion": value.kind,
+                    "scale": value.scale, "offset": value.offset}
+        if id(value) in self.can_events and is_compact_event_values(value):
+            # One stored sample, as in memory; a dense copy could exceed the
+            # probe's estimate, which charges integer signals by their raw type.
+            return {"kind": "can_constant", "sample": encode(np.array(value[:1])),
+                    "size": int(value.size)}
         if type(value) is np.ndarray or isinstance(value, np.generic):
             array = np.asarray(value)
             _, nbytes = _numeric(array.dtype.str, list(array.shape))
@@ -529,6 +542,7 @@ class _Writer:
             # The public get_column/to_pandas APIs intentionally materialize.
             # Snapshot only this concrete owner's sparse state, including any
             # pre-existing derived columns/cache, without calling those APIs.
+            self.can_events.update(id(events) for _time, events in value._series.values())
             return {"kind": "lazy_zoh", "time": encode(value._ref_t),
                     "series": encode(value._series), "columns": encode(value._column_names),
                     "cache": encode(value._cache), "count": value._zoh_materializations,
@@ -1030,6 +1044,18 @@ class _Reader:
                 _require(array.ndim == 0, "invalid NumPy scalar")
                 return array[()]
             return array
+        if kind == "can_scaled":
+            _require(can_event, "raw CAN samples outside a lazy CAN frame")
+            raw = decode(node["raw"])
+            _require(type(raw) is np.ndarray and not raw.flags.writeable, "invalid raw CAN samples")
+            # The constructor checks the type, shape and conversion.
+            return ScaledEventValues(raw, node["conversion"], node["scale"], node["offset"])
+        if kind == "can_constant":
+            _require(can_event, "constant CAN samples outside a lazy CAN frame")
+            sample = decode(node["sample"])
+            _require(type(sample) is np.ndarray and sample.dtype == np.float64
+                     and sample.shape == (1,), "invalid constant CAN sample")
+            return constant_event_values(sample, _integer(node["size"], minimum=_MIN_SAMPLES))
         if kind == "bytes":
             _, spec, path = self.file(node, "bytes")
             size, offset = _integer(node["size"]), _integer(node["offset"])
@@ -1094,7 +1120,8 @@ class _Reader:
                          "invalid CAN event pair")
                 t, v = pair
                 _require(all(type(a) is np.ndarray and a.ndim == 1 and a.dtype == np.float64
-                             for a in pair) and len(t) == len(v), "invalid CAN event arrays")
+                             for a in pair if a is t or type(a) is not ScaledEventValues)
+                         and len(t) == len(v), "invalid CAN event arrays")
             _require(all(type(a) is np.ndarray and a.ndim == 1 and a.dtype == np.float64
                          and len(a) == len(time) for a in cache.values()), "invalid CAN dense cache")
             _require(all(name == "Time" or name in series or name in cache for name in columns),

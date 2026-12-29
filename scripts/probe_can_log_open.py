@@ -505,6 +505,7 @@ def _gui_open_once(app, blf, dbc, *, mode, log):
     window appears); ``warm`` opens after the idle reader is ready (the first
     open after the window has been idle).
     """
+    from mf4_analyzer.blf_dbc_choice import DbcChoice
     from mf4_analyzer.ui.main_window import MainWindow
 
     window = MainWindow()
@@ -514,6 +515,8 @@ def _gui_open_once(app, blf, dbc, *, mode, log):
         window._candidate_blf_dbc_paths = lambda _path: [[str(dbc)]]
         window._ask_blf_dbc_candidate_action = lambda *_a, **_k: "use"
         window._remember_blf_dbc_paths = lambda *_a, **_k: None
+        window._choose_dbc_for_log = lambda *_a, **_k: DbcChoice(
+            "open", (str(dbc),), remember=False)
         window._confirm_heavy_load = lambda *_a, **_k: True
         window.confirm_leave_unsaved_project = lambda *_a, **_k: True
         deadline = time.monotonic() + 60

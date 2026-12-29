@@ -796,6 +796,10 @@ def test_probe_estimates_the_decode_cost_from_the_full_histogram(tmp_path):
     largest_message = 900 * (8 + 60)                           # msg.length + per-row bytes
     assert probe.estimated_decoded_bytes == decoded
     assert probe.estimated_decode_memory_bytes == columns + frame_index + largest_message + decoded
+    # Resident: that ledger, the interpreter, and read buffers up to their bound.
+    ledger = probe.estimated_decode_memory_bytes
+    assert probe.estimated_process_bytes == ledger + (128 << 20) + columns
+    assert blf_format._decode_process_bytes(ledger, 1 << 40) == ledger + (224 << 20)
     # The decode child charges exactly this output for plain messages.
     assert _decoded_charge(frames, [str(dbc)]) == decoded
 
@@ -872,3 +876,111 @@ def test_can_attempt_estimate_excludes_unbounded_object_decode(tmp_path):
 
     assert probe.is_match
     assert probe.memory_estimate is None
+
+
+# ---------------------------------------------------------------------------
+# The estimate follows the stored width and stays an upper bound
+# (memory spec 2026-12-29 D2)
+# ---------------------------------------------------------------------------
+
+_BOUND_DBC = _MUX_DBC + '''
+BO_ 256 Plain: 8 ECU
+ SG_ P8 : 0|8@1+ (1,0) [0|0] "" ECU
+ SG_ P12 : 8|12@1- (0.1,0) [0|0] "" ECU
+ SG_ P32 : 32|32@1+ (1,-5) [0|0] "" ECU
+
+BO_ 257 Wide: 8 ECU
+ SG_ W40 : 0|40@1+ (1,0) [0|0] "" ECU
+ SG_ W4 : 40|4@1+ (1,0) [0|0] "" ECU
+
+BO_ 258 Fallback: 8 ECU
+ SG_ F60 : 0|60@1+ (1,0) [0|0] "" ECU
+ SG_ F4 : 60|4@1+ (1,0) [0|0] "" ECU
+'''
+
+
+def _ledger_and_wire(frames, dbc, tmp_path):
+    """``(decoded charge, all decode charges, transport numeric bytes)``."""
+    from mf4_analyzer.io import import_transport
+    from mf4_analyzer.io.can_columns import CanFrameColumns, column_bytes
+    from mf4_analyzer.io.import_limits import ImportLimits, budget_context
+
+    columns = CanFrameColumns.from_frames(frames)
+    limits = ImportLimits(max_memory_bytes=1 << 40, max_output_bytes=1 << 39)
+    with budget_context(limits) as budget:
+        result = blf_format._decode_blf_columns(columns, [str(dbc)], 0.0)
+    decoded = sum(amount for label, amount, _unit in budget._components
+                  if label == "CAN decoded signals")
+    retained = column_bytes(len(columns), columns.payload.size)
+    directory = tmp_path / "wire"
+    directory.mkdir()
+    writer = import_transport._Writer(directory, 1 << 39)
+    writer.publish(result, "bound")
+    return decoded, retained + budget.used_bytes, writer.numeric_bytes
+
+
+def _bound_frames(case):
+    rng = np.random.default_rng(9)
+
+    def random_bytes():
+        return rng.integers(0, 256, 8, dtype=np.uint8).tobytes()
+
+    if case == "plain":
+        ids = [(0x100, random_bytes()) for _ in range(6000)]
+    elif case == "constant":
+        ids = [(0x100, bytes(range(8)))] * 6000
+    elif case == "just_short":
+        ids = [(0x100, random_bytes()) for _ in range(4095)]
+    elif case == "short_and_wide":
+        ids = [(0x101, random_bytes()) for _ in range(5000)] + [(0x100, random_bytes())] * 100
+    elif case == "fallback":
+        ids = [(0x102, random_bytes()) for _ in range(4500)]
+    elif case == "mux_even":  # both branches stay below 4096 samples
+        ids = [(0x103, bytes([k % 2]) + random_bytes()[1:]) for k in range(8190)]
+    elif case == "mux_long":
+        ids = [(0x103, bytes([k % 3 == 0]) + random_bytes()[1:]) for k in range(20000)]
+    elif case == "mux_dropped":  # an undefined multiplexer value drops the frame
+        ids = [(0x103, bytes([k % 2 * 2]) + random_bytes()[1:]) for k in range(8190)]
+    elif case == "truncated":  # P32 decodes in fewer than 4096 frames
+        ids = [(0x100, random_bytes()[:8 if k % 3 == 0 else 3]) for k in range(9000)]
+    return [(k * .001, aid, data) for k, (aid, data) in enumerate(ids)]
+
+
+@pytest.mark.parametrize("case", [
+    "plain", "constant", "just_short", "short_and_wide", "fallback", "mux_even", "mux_long",
+    "mux_dropped", "truncated",
+])
+def test_decode_estimate_is_never_below_the_actual_ledger(tmp_path, case):
+    dbc = tmp_path / "bound.dbc"
+    dbc.write_text(_BOUND_DBC, encoding="ascii")
+    frames = _bound_frames(case)
+    probe = blf_format._probe_blf_dbc_summary(_summary_of(frames), [str(dbc)])
+    decoded, ledger, wire = _ledger_and_wire(frames, dbc, tmp_path)
+
+    # The transport moves no more than what was charged.
+    assert wire <= decoded
+    guarded = probe.memory_estimate
+    assert (guarded is None) == (case == "fallback")
+    if guarded is not None:
+        assert guarded["output_bytes"] >= wire
+        assert guarded["ledger_bytes"] >= ledger
+        assert guarded["ledger_bytes"] >= probe.estimated_decode_memory_bytes
+    if case == "truncated":
+        return  # split time arrays: only the guarded estimate counts them
+    assert probe.estimated_decoded_bytes >= decoded
+    assert probe.estimated_decode_memory_bytes >= ledger
+
+
+def test_decode_estimate_uses_the_stored_width_of_long_messages(tmp_path):
+    dbc = tmp_path / "bound.dbc"
+    dbc.write_text(_BOUND_DBC, encoding="ascii")
+    summary = _summary_of(_bound_frames("plain"))
+    lookup = blf_format._cached_message_lookup(blf_format._load_dbc_database([str(dbc)]))
+    message = lookup(0x100)
+    probe = blf_format._probe_blf_dbc_summary(summary, [str(dbc)])
+    # At 6000 frames one signal may still fall below 4096 samples and be
+    # stored as float64, so its byte-wide raws are not enough of a bound.
+    p8, p12, p32 = 8 * 4095, 8 * 4095, 8 * 4095
+    assert probe.estimated_decoded_bytes == p8 + p12 + p32 + 8 * 6000
+    assert blf_format._decoded_bytes_bound(message, 1_000_000) == (1 + 2 + 4 + 8) * 1_000_000
+    assert blf_format._decoded_bytes_bound(message, 4095) == (3 + 1) * 8 * 4095

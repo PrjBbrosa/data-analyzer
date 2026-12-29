@@ -19,11 +19,12 @@ undersized or implausibly large objects, unknown container compression) raises
 from __future__ import annotations
 
 import logging
+import mmap
 import os
 import struct
 import zlib
 from collections import deque
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal
@@ -67,7 +68,25 @@ _HEADER_EXTRA = {1: 16, 2: 24}
 
 # Decompressed bytes walked per numpy batch. Bounds the temporaries; the
 # cancellation check runs at least once per batch and once per container.
-_BATCH_BYTES = 16 << 20
+# Batches are decoded on the pool, several at a time (``_DECODE_BYTES``).
+_BATCH_BYTES = 4 << 20
+# Threads that inflate containers and decode batches, next to the calling
+# thread, which reads the file and walks the batches. Measured 2026-12-29 on
+# a 10-core Mac with a 162 MB log (python 3.12, medians): 1.25 s before, then
+# 1.02 / 0.67 / 0.78 / 0.92 s with 1 / 2 / 3 / 4 threads. Past two the short
+# numpy calls contend more than they gain, with one pool or with two.
+_MAX_WORKERS = 2
+# Bytes of the batches (tail plus containers) that are being decoded, or are
+# decoded but not collected yet, including the one being walked. At least one
+# batch is always allowed. A single batch used to be this large, so with
+# ``d`` = decode temporaries and columns per batch byte the working set is
+#   before: 16 MiB x (2 + d)          containers, joined copy, decode
+#   now:    16 MiB x (1 + d) + 4 MiB  joined copies, decode, next containers
+# d was measured at 1.3-2.0 for logs of one frame type and up to 3.7 when
+# 64-byte FD frames are mixed into classic ones; the walk takes 1.1-1.2.
+# An oversized batch (the tail may hold one object of ``4 *
+# _MAX_CONTAINER_BYTES``) is alone in here and costs what it did before.
+_DECODE_BYTES = 16 << 20
 _EXACT_TICKS = 1 << 53
 # Zero bytes appended after each batch so fixed-width windows never run off
 # the end: v2 header 40 + FD64 struct 40 + the largest FD64 length (255).
@@ -90,10 +109,14 @@ _MAX_OBJECT_BYTES = 16 << 20
 _MAX_CONTAINER_BYTES = 16 << 20
 # Read-ahead bound in bytes: compressed bodies plus declared inflated sizes
 # of containers submitted but not yet consumed (at least one is always
-# allowed). Together with the batch (pending, its joined copy and the walk
-# temporaries, measured 1.2-1.4x the batch) the read's transient working set
-# stays near ``_INFLIGHT_BYTES + 4 * _BATCH_BYTES`` whatever the file holds;
-# like the summary chunks below it is bounded rather than charged.
+# allowed). On top of it come the batches (see ``_DECODE_BYTES``): 50-80 MiB
+# in ordinary logs, whatever the file size. Like the summary chunks below,
+# this transient working set is bounded rather than charged; a batch's columns
+# are charged when they are collected, at most ``_DECODE_BYTES`` of batches
+# after they were cut. ``blf_format._guarded_decode_estimate`` allows
+# ``2 * _INFLIGHT_BYTES + 4 * (_BATCH_BYTES + 5 * _MAX_CONTAINER_BYTES)`` for
+# all of it. That is sized for one batch with the largest tail, and covers
+# several ordinary ones because ``_DECODE_BYTES`` is far below that batch.
 _INFLIGHT_BYTES = 32 << 20
 
 
@@ -267,6 +290,14 @@ class _Report:
         self.fd64_padded = 0
         self.tail_bytes = 0
 
+    def merge(self, other):
+        """Add the counts of a later batch."""
+        for kind, count in other.skipped_types.items():
+            self.skipped_types[kind] = self.skipped_types.get(kind, 0) + count
+        self.unknown_header_versions += other.unknown_header_versions
+        self.fd64_padded += other.fd64_padded
+        self.tail_bytes += other.tail_bytes
+
     def warnings(self):
         out = []
         if self.skipped_types:
@@ -378,31 +409,50 @@ def _walk(buf, views, n, max_object=_MAX_OBJECT_BYTES):
     return starts, stop
 
 
-def _decode_objects(views, n, starts, start_ts, report):
-    """Frames from complete objects at ``starts``; returns (columns, stop_at).
+# The most a header plus fixed struct can need from an object's start.
+_MAX_FIXED_BYTES = 40 + max(_STRUCT_SIZE.values())
 
-    ``stop_at`` is ``None`` when every object was parsed; otherwise the start
-    of the first object whose fixed struct runs past the data, where
-    python-can stops (struct.error) and keeps the rest as tail.
+
+def _cut_overrun(views, n, starts):
+    """Drop the objects python-can would not parse yet; returns (starts, stop_at).
+
+    ``stop_at`` is ``None`` when every object can be parsed; otherwise the
+    start of the first object whose fixed struct runs past the data, where
+    python-can stops (struct.error) and keeps the rest as tail. The next
+    batch begins with that tail, so this is settled before the batch is
+    decoded. Every object fits into the data (:func:`_walk`), so only those
+    within ``_MAX_FIXED_BYTES`` of its end can be cut off.
+    """
+    first = int(np.searchsorted(starts, n - _MAX_FIXED_BYTES, side="right"))
+    near = starts[first:]
+    if near.size == 0:
+        return starts, None
+    hver = views.u16[near + 6]
+    otype = views.u32[near + 12]
+    needed = near + np.where(hver == 2, 40, 32)
+    for kind, size in _STRUCT_SIZE.items():
+        needed[otype == kind] += size
+    known_header = (hver == 1) | (hver == 2)
+    overrun = np.flatnonzero(known_header & (needed > n))
+    if overrun.size == 0:
+        return starts, None
+    cut = first + int(overrun[0])
+    return starts[:cut], int(starts[cut])
+
+
+def _decode_objects(views, n, starts, start_ts, report):
+    """Frames from the objects at ``starts`` (after :func:`_cut_overrun`), or ``None``.
+
+    Runs on a pool thread: it touches nothing but its arguments, and
+    ``report`` belongs to this batch alone.
     """
     if starts.size == 0:
-        return None, None
+        return None
     u8, u16, u32, u64 = views.u8, views.u16, views.u32, views.u64
     hver = u16[starts + 6]
     otype = u32[starts + 12]
     known_header = (hver == 1) | (hver == 2)
     payload_at = starts + np.where(hver == 2, 40, 32)
-    struct_size = np.zeros(starts.size, np.int64)
-    for kind, size in _STRUCT_SIZE.items():
-        struct_size[otype == kind] = size
-    needed = np.where(known_header, payload_at + struct_size, starts + 16)
-    stop_at = None
-    overrun = np.flatnonzero(needed > n)
-    if overrun.size:
-        cut = int(overrun[0])
-        stop_at = int(starts[cut])
-        starts, hver, otype = starts[:cut], hver[:cut], otype[:cut]
-        known_header, payload_at = known_header[:cut], payload_at[:cut]
     unknown = int(np.count_nonzero(~known_header))
     report.unknown_header_versions += unknown
     classic = (otype == _CAN_MESSAGE) | (otype == _CAN_MESSAGE2)
@@ -420,7 +470,7 @@ def _decode_objects(views, n, starts, start_ts, report):
             report.skipped_types[kind] = report.skipped_types.get(kind, 0) + count
     if not can.all():
         if not can.any():
-            return None, stop_at
+            return None
         starts, payload_at = starts[can], payload_at[can]
         classic, fd, fd64 = classic[can], fd[can], fd64[can]
     any_classic, any_fd, any_fd64 = bool(classic.any()), bool(fd.any()), bool(fd64.any())
@@ -471,7 +521,7 @@ def _decode_objects(views, n, starts, start_ts, report):
             stored = stored[keep]
     count = int(times.size)
     if count == 0:
-        return None, stop_at
+        return None
     channel = raw_channel - 1
     if channel.max() > 32767 or channel.min() < -32768:
         raise BlfFormatError("BLF 通道号超出范围")
@@ -488,7 +538,7 @@ def _decode_objects(views, n, starts, start_ts, report):
     offsets = np.empty(count + 1, np.int64)
     offsets[0] = 0
     np.cumsum(lengths, out=offsets[1:])
-    columns = CanFrameColumns(
+    return CanFrameColumns(
         times=times,
         channels=channel.astype(np.int16),
         ids=can_id & np.uint32(0x1FFFFFFF),
@@ -497,7 +547,6 @@ def _decode_objects(views, n, starts, start_ts, report):
         payload=payload,
         offsets=offsets,
     )
-    return columns, stop_at
 
 
 def _inflate(method, data, declared):
@@ -558,17 +607,170 @@ def _containers(stream, report):
         yield method, memoryview(body)[_CONTAINER.size:], stream.tell(), declared
 
 
-def _inflate_threads():
-    return max(1, min(4, os.cpu_count() or 1))
+def _worker_threads():
+    return max(1, min(_MAX_WORKERS, os.cpu_count() or 1))
+
+
+def _failed(exc):
+    """``exc`` as a result, so it is raised in its turn and not before.
+
+    Reading runs ahead of decoding: an error found there waits in the queue
+    behind the work for everything that precedes it in the file.
+    """
+    future = Future()
+    future.set_exception(exc)
+    return future
+
+
+def _inflated(source, pool, cancelled):
+    """Inflated containers of ``source`` in file order, as ``(future, position)``.
+
+    Bounded read-ahead: enough containers to keep every thread busy, never
+    the whole file, and never more than ``_INFLIGHT_BYTES`` of compressed
+    plus declared inflated bytes.
+    """
+    max_inflight = 64 * _worker_threads()
+    inflight = deque()
+    inflight_bytes = 0
+    held = None
+    position = 0
+    exhausted = False
+    while True:
+        while not exhausted and len(inflight) < max_inflight:
+            if held is None:
+                try:
+                    held = next(source, None)
+                except (BlfFormatError, OSError) as exc:
+                    inflight.append((_failed(exc), position, 0))
+                    exhausted = True
+                    break
+                if held is None:
+                    exhausted = True
+                    break
+            method, data, position, declared = held
+            cost = len(data) + declared
+            if inflight and inflight_bytes + cost > _INFLIGHT_BYTES:
+                break
+            held = None
+            inflight.append((pool.submit(_inflate, method, data, declared), position, cost))
+            inflight_bytes += cost
+        if not inflight:
+            return
+        cancelled()
+        future, at, cost = inflight.popleft()
+        inflight_bytes -= cost
+        yield future, at
+
+
+def _decode_batch(views, n, starts, start_ts):
+    """Pool task: ``([(field, array), ...], report)`` of one batch.
+
+    The batch's offsets are left out: the final offsets are rebuilt from the
+    lengths, so only the kept columns stay alive.
+    """
+    report = _Report()
+    columns = _decode_objects(views, n, starts, start_ts, report)
+    kept = [] if columns is None else [(name, getattr(columns, name)) for name in _CHUNK_FIELDS]
+    return kept, report
+
+
+# Chunks from this size get pages of their own; below it a map costs more
+# than it gives back.
+_OWN_PAGES_BYTES = 64 << 10
+
+
+def _own_pages(array):
+    """``array`` copied to pages that go back to the system when it is dropped.
+
+    A log's columns pass through hundreds of chunks. Freed to the allocator,
+    those stay in the process: after :func:`_assemble_chunks` a 162 MB log
+    was resident twice (587 instead of 437 MiB after the read, 779 instead of
+    629 MiB at the decode's peak; macOS, 2026-12-29), and the resident size
+    is what an import budget is enforced on. The copy costs about 27 ms.
+    """
+    if array.nbytes < _OWN_PAGES_BYTES:
+        return array
+    own = np.frombuffer(mmap.mmap(-1, array.nbytes), dtype=array.dtype)
+    own[:] = array
+    return own
+
+
+class _BatchDecoder:
+    """Cuts batches on the calling thread, decodes them on ``pool``, collects in file order.
+
+    A batch starts with the tail of the one before, so :meth:`submit` finds
+    the objects and the tail itself and only hands out the field decode.
+    Charging the budget (a ContextVar), merging reports and raising errors
+    all happen in :meth:`_collect`, on the calling thread, oldest batch first.
+    """
+
+    def __init__(self, pool, start_ts, report, budget, cancelled):
+        # Per-batch column chunks, joined only at the end by ``_assemble_chunks``.
+        self.chunks = {name: [] for name in _CHUNK_FIELDS}
+        self.tail = b""
+        self._pool = pool
+        self._start_ts = start_ts
+        self._report = report
+        self._budget = budget
+        self._cancelled = cancelled
+        self._batches = deque()
+        self._bytes = 0
+        # One waiting batch keeps the threads busy while the next is walked.
+        self._max_batches = _worker_threads() + 1
+
+    def submit(self, pending, max_object):
+        """Take the containers in ``pending`` (emptied); ``False`` when they are corrupt."""
+        n = len(self.tail) + sum(map(len, pending))
+        while self._batches and (len(self._batches) >= self._max_batches
+                                 or self._bytes + n > _DECODE_BYTES):
+            self._collect()
+        joined = b"".join([self.tail, *pending, _PAD_BYTES])
+        pending.clear()
+        views = _Views(np.frombuffer(joined, dtype=np.uint8))
+        try:
+            starts, stop = _walk(joined, views, n, max_object)
+        except BlfFormatError as exc:
+            self.fail(exc)
+            return False
+        starts, stop_at = _cut_overrun(views, n, starts)
+        if stop_at is not None:
+            stop = stop_at
+        self.tail = joined[stop:n]
+        self._bytes += n
+        self._batches.append(
+            (self._pool.submit(_decode_batch, views, n, starts, self._start_ts), n))
+        return True
+
+    def fail(self, exc):
+        """Queue an error found in the file behind the batches before it."""
+        self._batches.append((_failed(exc), 0))
+
+    def finish(self):
+        while self._batches:
+            self._collect()
+
+    def _collect(self):
+        self._cancelled()
+        future, n = self._batches.popleft()
+        kept, report = future.result()
+        self._bytes -= n
+        self._report.merge(report)
+        if kept:
+            self._budget.reserve(sum(array.nbytes for _name, array in kept),
+                                 label="CAN retained frames")
+            for name, array in kept:
+                self.chunks[name].append(_own_pages(array))
 
 
 def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
                      batch_bytes=_BATCH_BYTES) -> CanFrameColumns:
     """Read a Vector BLF into :class:`CanFrameColumns` (python-can semantics).
 
-    Containers are inflated on a small thread pool (zlib releases the GIL)
-    while the main thread decodes the previous batch with numpy; results are
-    consumed strictly in file order.
+    One small thread pool inflates the containers (zlib releases the GIL)
+    and decodes the batches cut from them (numpy releases it for most of the
+    work), while the calling thread reads the file and walks each batch.
+    Results are consumed strictly in file order, and so are errors: of
+    several, the one earliest in the file is raised.
     """
     from .import_limits import get_import_budget
 
@@ -576,33 +778,10 @@ def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
     report = _Report()
     path = Path(path)
     total_bytes = max(1, path.stat().st_size)
-    # Per-batch column chunks, joined only at the end by ``_assemble_chunks``.
-    chunks = {name: [] for name in _CHUNK_FIELDS}
 
     def cancelled():
         if callable(cancel_check) and cancel_check():
             raise CanReadCancelled("已取消读取 CAN 日志")
-
-    state = {"tail": b"", "largest_container": 0}
-
-    def flush(pending):
-        joined = b"".join([state["tail"], *pending, _PAD_BYTES])
-        n = len(joined) - _PAD
-        views = _Views(np.frombuffer(joined, dtype=np.uint8))
-        max_object = max(_MAX_OBJECT_BYTES, 4 * state["largest_container"])
-        starts, stop = _walk(joined, views, n, max_object)
-        columns, stop_at = _decode_objects(views, n, starts, start_ts, report)
-        if stop_at is not None:
-            stop = stop_at
-        state["tail"] = joined[stop:n]
-        if columns is not None:
-            # Keep the columns but not the batch's offsets: the final offsets
-            # are rebuilt from the lengths, so only these bytes stay alive.
-            kept = [(name, getattr(columns, name)) for name in _CHUNK_FIELDS]
-            budget.reserve(sum(array.nbytes for _name, array in kept),
-                           label="CAN retained frames")
-            for name, array in kept:
-                chunks[name].append(array)
 
     with path.open("rb") as stream:
         raw_header = stream.read(_FILE_HEADER.size)
@@ -617,57 +796,40 @@ def read_blf_columns(path, *, progress_callback=None, cancel_check=None,
         cancelled()
         last_progress = 0
         pending, pending_bytes = [], 0
-        source = _containers(stream, report)
-        inflight = deque()
-        # Bounded read-ahead: enough containers to keep every thread busy
-        # through one numpy batch, never the whole file, and never more than
-        # ``_INFLIGHT_BYTES`` of compressed plus declared inflated bytes.
-        max_inflight = 64 * _inflate_threads()
-        inflight_bytes = 0
-        held = None
-        pool = ThreadPoolExecutor(max_workers=_inflate_threads(),
-                                  thread_name_prefix="blf-inflate")
+        max_object = _MAX_OBJECT_BYTES
+        pool = ThreadPoolExecutor(max_workers=_worker_threads(),
+                                  thread_name_prefix="blf-read")
         try:
-            exhausted = False
-            while True:
-                while not exhausted and len(inflight) < max_inflight:
-                    if held is None:
-                        held = next(source, None)
-                        if held is None:
-                            exhausted = True
-                            break
-                    method, data, position, declared = held
-                    cost = len(data) + declared
-                    if inflight and inflight_bytes + cost > _INFLIGHT_BYTES:
-                        break
-                    held = None
-                    inflight.append((pool.submit(_inflate, method, data, declared),
-                                     position, cost))
-                    inflight_bytes += cost
-                if not inflight:
+            decoder = _BatchDecoder(pool, start_ts, report, budget, cancelled)
+            for future, position in _inflated(_containers(stream, report), pool, cancelled):
+                try:
+                    data = future.result()
+                except (BlfFormatError, OSError) as exc:
+                    # Corrupt from here on. What was read before it comes first.
+                    if decoder.submit(pending, max_object):
+                        decoder.fail(exc)
                     break
-                cancelled()
-                future, position, cost = inflight.popleft()
-                inflight_bytes -= cost
-                data = future.result()
-                state["largest_container"] = max(state["largest_container"], len(data))
+                max_object = max(max_object, 4 * len(data))
                 pending.append(data)
                 pending_bytes += len(data)
                 if pending_bytes >= batch_bytes:
-                    flush(pending)
-                    pending, pending_bytes = [], 0
+                    pending_bytes = 0
+                    if not decoder.submit(pending, max_object):
+                        break
                 if position - last_progress >= (1 << 20):
                     last_progress = position
                     _emit(progress_callback, min(position, total_bytes - 1), total_bytes)
+            else:
+                cancelled()
+                decoder.submit(pending, max_object)
+            decoder.finish()
         finally:
             pool.shutdown(wait=True, cancel_futures=True)
-        cancelled()
-        flush(pending)
-    tail = state["tail"]
-    if b"LOBJ" in tail[:8]:
-        report.tail_bytes += len(tail)
+    if b"LOBJ" in decoder.tail[:8]:
+        report.tail_bytes += len(decoder.tail)
     scan_complete = not (report.tail_bytes or report.unknown_header_versions)
-    columns = _assemble_chunks(chunks, report.warnings(), budget, scan_complete=scan_complete)
+    columns = _assemble_chunks(decoder.chunks, report.warnings(), budget,
+                               scan_complete=scan_complete)
     _emit(progress_callback, total_bytes, total_bytes)
     return columns
 

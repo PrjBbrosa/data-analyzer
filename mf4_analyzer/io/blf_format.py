@@ -22,7 +22,10 @@ import hashlib
 
 import numpy as np
 
-from ._can_values import is_compact_event_values
+from ._can_values import (
+    ScaledEventValues, event_values, is_compact_event_values, stored_sample_bytes,
+    stored_values_bound, _MIN_SAMPLES,
+)
 from .can_binding import CanDecodeBinding, DbcMember, resolve_can_binding
 from .channel_frame import ChannelFrame, UnsupportedChannelFrameOperation
 from .dbc_set import frame_key
@@ -61,6 +64,8 @@ class BlfDbcProbe:
     They come from the exact id histogram, are only a pre-check for the GUI
     and never enter ``is_match`` / ``strength``; the child's real ledger
     still decides. ``None`` when the probe did not get that far.
+    ``estimated_process_bytes`` is what the decode child occupies while it
+    does so; the budget is enforced on that as well.
 
     ``merged_definitions`` are the import-details lines of
     :meth:`~mf4_analyzer.io.dbc_set.DbcSet.compatible_duplicates` for the
@@ -89,6 +94,7 @@ class BlfDbcProbe:
     # Extra phase bounds for guarded retries. The older GUI estimate and
     # probe identity keep their original meanings.
     memory_estimate: dict[str, int] | None = dataclasses.field(default=None, compare=False)
+    estimated_process_bytes: int | None = dataclasses.field(default=None, compare=False)
 
     @property
     def sample_match_ratio(self) -> float:
@@ -265,10 +271,12 @@ def _zoh_resample(ref_t, t, v):
     (what ``load_mf4`` uses) would invent ramps between frames and corrupt
     status/enum signals, so we hold instead. ``ref_t`` before the first sample
     flat-holds the first value — matching MF4's end-extrapolation rather than
-    emitting NaN. ``t`` must be sorted ascending.
+    emitting NaN. ``t`` must be sorted ascending. Values stored as raw
+    integers are picked first and converted once, without a float64 copy of
+    the whole event series.
     """
     t = np.asarray(t, dtype=np.float64)
-    v = np.asarray(v, dtype=np.float64)
+    v = event_values(v)
     if t.size == 0:
         return np.full(np.shape(ref_t), np.nan, dtype=np.float64)
     if is_compact_event_values(v) and v.shape == t.shape and np.ndim(ref_t) == 1:
@@ -295,9 +303,7 @@ def _intern_series_timestamps(series):
         t_arr = t if isinstance(t, np.ndarray) and t.dtype == np.float64 else np.asarray(
             t, dtype=np.float64,
         )
-        v_arr = v if isinstance(v, np.ndarray) and v.dtype == np.float64 else np.asarray(
-            v, dtype=np.float64,
-        )
+        v_arr = event_values(v)
         fp = _timestamp_fingerprint(t_arr)
         existing = by_fp.get(fp)
         if existing is None:
@@ -323,12 +329,10 @@ def _sorted_time_values(t, v, t0, cache):
             cached = (rel, None)
         cache[id(t)] = cached
     rel_sorted, order = cached
-    v_arr = v if isinstance(v, np.ndarray) and v.dtype == np.float64 else np.asarray(
-        v, dtype=np.float64,
-    )
+    v_arr = event_values(v)
     if order is None or (is_compact_event_values(v_arr) and v_arr.shape == rel_sorted.shape):
         return rel_sorted, v_arr
-    return rel_sorted, v_arr[order]
+    return rel_sorted, v_arr.take(order)
 
 
 def _can_skip_zoh(ref_t, t):
@@ -345,10 +349,12 @@ class LazyZohFrame(ChannelFrame):
 
     ``Time`` is materialized at construction. Other columns stay as
     ``(t, v)`` event series until first read, then ZOH onto ``Time`` and
-    cache. Derived-channel writes (``frame[name] = arr``) store already-
-    aligned arrays. FileData / plot access patterns (``columns``, ``len``,
-    ``[name].to_numpy()``) stay available; unimplemented pandas row
-    operations raise instead of silently succeeding.
+    cache; ``v`` is a float64 array or, for long integer signals,
+    :class:`~mf4_analyzer.io._can_values.ScaledEventValues`. Derived-channel
+    writes (``frame[name] = arr``) store already-aligned arrays. FileData /
+    plot access patterns (``columns``, ``len``, ``[name].to_numpy()``) stay
+    available; unimplemented pandas row operations raise instead of silently
+    succeeding.
 
     Columns are addressed by name, so names must be unique and none may
     shadow the ``Time`` axis. Both are rejected at construction rather than
@@ -531,6 +537,10 @@ class LazyZohFrame(ChannelFrame):
         t, v = pair
         if _can_skip_zoh(self._ref_t, t):
             arr = v
+            if type(v) is ScaledEventValues:
+                arr = np.asarray(v)
+                # The column is the event series itself: keep one copy of it.
+                self._series[name] = (t, arr)
         else:
             arr = _zoh_resample(self._ref_t, t, v)
             self._zoh_materializations += 1
@@ -810,32 +820,59 @@ _PROBE_SAMPLE_PROGRESS_END = 900
 _PROBE_DECODE_PROGRESS_END = 990
 
 
-def _max_signals_per_frame(node):
-    """Most signals one frame can decode through a cantools codec node."""
-    total = len(node["signals"])
+def _heaviest_frame(node, weight):
+    """Largest sum of ``weight(signal)`` one frame can decode through a codec node."""
+    total = sum(weight(signal) for signal in node["signals"])
     for children in node["multiplexers"].values():
-        total += max((_max_signals_per_frame(child) for child in children.values()), default=0)
+        total += max((_heaviest_frame(child, weight) for child in children.values()), default=0)
     return total
 
 
-def _decoded_bytes_per_frame(msg):
-    """Upper-bound output bytes per frame of ``msg``, as ``can_decode`` charges it.
+def _raw_dtypes(msg):
+    """``{signal: raw storage type or None}`` as ``can_decode`` will store ``msg``."""
+    from .can_decode import _Fallback, _message_plan
 
-    A plain message's signals share one time array: ``(s + 1) * 8``. A
-    multiplexed message is charged as if every signal one frame can decode
-    had its own time array: ``16`` per such signal. (Truncated frames of a
-    plain message can also split its time array; they are rare and not
-    counted.)
+    try:
+        _codecs, plans = _message_plan(msg)
+    except _Fallback:
+        return {}  # cantools decodes the message; every value is float64
+    return {name: plan.raw_dtype for name, plan in plans.items()}
+
+
+def _decoded_bytes_bound(msg, count):
+    """Upper-bound output bytes of ``count`` frames of ``msg``, as ``can_decode`` charges it.
+
+    Values follow ``_can_values.stored_sample_bytes``. Which signals turn out
+    constant, and how many frames each one is present in, is unknown before
+    decoding, so neither is discounted. A plain message's signals share one
+    time array. A multiplexed message is charged as if every signal one frame
+    can decode had its own time array. (Truncated frames of a plain message
+    can also split its time array; they are rare and not counted.)
     """
     signals = len(msg.signals)
     if not signals:
         return 0
+    dtypes = _raw_dtypes(msg)
+    signal_dtypes = [dtypes.get(signal.name) for signal in msg.signals]
+    values = sum(stored_values_bound(dtype, count) for dtype in signal_dtypes)
     if not _message_is_multiplexed(msg):
-        return 8 * (signals + 1)
+        return values + 8 * count
+    every_signal = values + 8 * count * signals
     codecs = getattr(msg, "_codecs", None)
-    if isinstance(codecs, dict) and {"signals", "multiplexers"} <= set(codecs):
-        signals = _max_signals_per_frame(codecs)
-    return 16 * signals
+    if not (isinstance(codecs, dict) and {"signals", "multiplexers"} <= set(codecs)):
+        return every_signal
+
+    def long_run_bytes(dtype):
+        return stored_sample_bytes(dtype, _MIN_SAMPLES)
+
+    # Per frame at the long-run rate, plus what each branch signal costs more
+    # if it stays below ``_MIN_SAMPLES`` and is therefore stored as float64.
+    per_frame = _heaviest_frame(
+        codecs, lambda signal: 8 + long_run_bytes(dtypes.get(signal.name)))
+    short_runs = sum(8 - long_run_bytes(dtype) for dtype in signal_dtypes)
+    return min(every_signal,
+               16 * count * _heaviest_frame(codecs, lambda _signal: 1),
+               count * per_frame + min(count, _MIN_SAMPLES - 1) * short_runs)
 
 
 def _decode_cost_estimate(lookup, id_counts, total_frames, payload_bytes):
@@ -856,11 +893,25 @@ def _decode_cost_estimate(lookup, id_counts, total_frames, payload_bytes):
         msg = lookup(aid)
         if msg is None:
             continue
-        decoded += int(count) * _decoded_bytes_per_frame(msg)
+        decoded += _decoded_bytes_bound(msg, int(count))
         largest = max(largest, int(count) * (int(msg.length) + _MESSAGE_ROW_BYTES))
     memory = (column_bytes(total_frames, payload_bytes) + _FRAME_INDEX_BYTES * int(total_frames)
               + largest + decoded)
     return decoded, memory
+
+
+# What a decode child occupies beside its ledger: the interpreter with its
+# libraries, and the read's buffers, which the ledger bounds but does not
+# charge (``can_columns._DECODE_BYTES``, ``_INFLIGHT_BYTES``) and which grow
+# with the log only up to a limit. Resident peaks on macOS, 2026-12-29:
+# 152 / 187 / 629 MiB for ledgers of 9 / 53 / 421 MiB (4, 27, 162 MB logs).
+_DECODE_PROCESS_BYTES = 128 << 20
+_READ_BUFFER_BYTES = 96 << 20
+
+
+def _decode_process_bytes(memory, columns):
+    """Resident size to expect of a decode child charging ``memory`` bytes."""
+    return memory + _DECODE_PROCESS_BYTES + min(columns, _READ_BUFFER_BYTES)
 
 
 def _guarded_decode_estimate(summary, dbc, lookup):
@@ -906,7 +957,8 @@ def _guarded_decode_estimate(summary, dbc, lookup):
         shared_time = (min_payload is not None and min_payload >= message.length
                        and not _message_is_multiplexed(message))
         times = 1 if shared_time else signals
-        event_bytes += count * (signals + times) * 8
+        event_bytes += 8 * count * times + sum(
+            stored_values_bound(plans[signal.name].raw_dtype, count) for signal in message.signals)
         time_rows += count * times
         longest = max(longest, count)
         largest_ledger = max(largest_ledger, count * (message.length + _MESSAGE_ROW_BYTES))
@@ -1077,6 +1129,7 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
     samples a summary carries, so the result is field-for-field the same
     (spec 2026-12-10 A7) without the frames crossing processes.
     """
+    from .can_columns import column_bytes
     total_frames = int(summary.total_frames)
     binding = resolve_can_binding(dbc_paths, excluded_keys, dbc_binding=dbc_binding)
     dbc_paths = () if binding is None else binding.paths
@@ -1138,6 +1191,10 @@ def _probe_blf_dbc_summary(summary, dbc_paths, progress_callback=None, cancel_ch
     probe = _with_merged_definitions(
         probe, dbc, summary.id_values.tolist(), scan_complete=summary.scan_complete,
     )
+    if probe.estimated_decode_memory_bytes is not None:
+        probe = dataclasses.replace(probe, estimated_process_bytes=_decode_process_bytes(
+            probe.estimated_decode_memory_bytes,
+            column_bytes(total_frames, summary.payload_bytes)))
     if probe.is_match and probe.sampling_complete and probe.dbc_binding.configuration_digest:
         probe = dataclasses.replace(probe, memory_estimate=_guarded_decode_estimate(summary, dbc, lookup))
     return probe

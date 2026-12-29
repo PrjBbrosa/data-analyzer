@@ -1132,7 +1132,8 @@ class DataLoader:
                      stats_only=False):
         """First stage of a CAN log open: read once, return a small summary.
 
-        The frames stay in this process; the returned
+        The frames stay in this process (the resident reader keeps them for
+        :meth:`load_can_log`, see ``can_scan_cache``); the returned
         :class:`~mf4_analyzer.io.can_columns.CanLogSummary` carries the id
         histogram, the probe samples, diagnostics and the file fingerprint
         (spec 2026-12-10 D2).
@@ -1147,9 +1148,11 @@ class DataLoader:
         :func:`~mf4_analyzer.io.dbc_set.dbc_probe_failure`'s dict in its
         place instead of failing the scan (multi-DBC plan T2).
         """
+        from . import can_scan_cache
         from .blf_format import _emit_progress
         from .can_columns import file_fingerprint, summarize_columns
         from .dbc_set import DbcInputError, dbc_probe_failure
+        from .import_limits import get_import_budget
 
         sets = DataLoader._can_probe_sets(probe_dbc_sets)
         read_end = 950 if sets is None else 800
@@ -1167,12 +1170,16 @@ class DataLoader:
             if not summary.total_frames:
                 raise ValueError(NO_CAN_FRAMES_MESSAGE)
         else:
+            budget = get_import_budget()
+            charged = budget.used_bytes
             columns = DataLoader.read_can_log_columns(
                 fp, progress_callback=report_read, cancel_check=cancel_check,
             )
+            charged = budget.used_bytes - charged
             if file_fingerprint(fp) != fingerprint:
                 raise ValueError(CAN_LOG_CHANGED_MESSAGE)
             summary = summarize_columns(columns, fingerprint=fingerprint)
+            can_scan_cache.offer(fp, columns, charged)
             del columns  # the probes need only the summary
         if sets is None:
             _emit_progress(progress_callback, 1000, 1000)
@@ -1269,8 +1276,10 @@ class DataLoader:
         """Second stage: read the log again and decode it (same result as :meth:`load_blf`).
 
         ``fingerprint`` is the one :meth:`scan_can_log` recorded; a file that
-        changed since then is refused instead of decoded.
+        changed since then is refused instead of decoded. In the resident
+        reader the frames of the scan replace the second read.
         """
+        from . import can_scan_cache
         from .can_columns import file_fingerprint
 
         if fingerprint is not None and tuple(fingerprint) != file_fingerprint(fp):
@@ -1278,28 +1287,41 @@ class DataLoader:
         return DataLoader._load_can_columns(
             fp, dbc_paths, progress_callback=progress_callback, cancel_check=cancel_check,
             fingerprint=fingerprint, excluded_keys=excluded_keys, dbc_binding=dbc_binding,
+            scanned=can_scan_cache.take(fp),
         )
 
     @staticmethod
     def _load_can_columns(fp, dbc_paths, *, progress_callback, cancel_check, fingerprint=None,
-                          excluded_keys=None, dbc_binding=None):
+                          excluded_keys=None, dbc_binding=None, scanned=None):
+        """``scanned``: ``(columns, charged_bytes)`` of a read this one may skip."""
         from .blf_format import _decode_blf_columns, _emit_progress, _raw_blf_columns
         from .can_binding import resolve_can_binding
         from .can_columns import file_fingerprint
+        from .import_limits import get_import_budget
 
         binding = resolve_can_binding(dbc_paths, excluded_keys, dbc_binding=dbc_binding)
-        columns = DataLoader.read_can_log_columns(
-            fp,
-            progress_callback=lambda current, total: _emit_progress(
-                progress_callback, (400 * current) // max(1, total), 1000,
-            ),
-            cancel_check=cancel_check,
-        )
+        if scanned is not None:
+            columns, charged = scanned
+            scanned = None
+            # What the read itself charged, its assembly transient included:
+            # the same file is admitted or refused as if it were read again.
+            get_import_budget().reserve(charged, label="CAN retained frames")
+            read_end = 0
+        else:
+            read_end = 400
+            columns = DataLoader.read_can_log_columns(
+                fp,
+                progress_callback=lambda current, total: _emit_progress(
+                    progress_callback, (read_end * current) // max(1, total), 1000,
+                ),
+                cancel_check=cancel_check,
+            )
         if fingerprint is not None and tuple(fingerprint) != file_fingerprint(fp):
             raise ValueError(CAN_LOG_CHANGED_MESSAGE)
 
         def map_decode(current, total):
-            _emit_progress(progress_callback, 400 + (600 * current) // max(1, total), 1000)
+            _emit_progress(progress_callback,
+                           read_end + ((1000 - read_end) * current) // max(1, total), 1000)
 
         t0 = float(columns.times.min())
         if binding is not None:

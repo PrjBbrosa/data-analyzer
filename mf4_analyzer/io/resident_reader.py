@@ -3,8 +3,10 @@
 The process outlives a file only while nothing went wrong with it. Any failed,
 cancelled or timed-out request replaces it, and so do memory growth, a fixed
 number of requests, a changed extension runtime and a missing private
-directory. A replaced process always stops being available first and is told to
-exit second, so the next file can never reach a process that is leaving.
+directory. Memory growth is not judged while the process keeps the frames of a
+CAN log for its decode (``can_scan_cache``). A replaced process always stops
+being available first and is told to exit second, so the next file can never
+reach a process that is leaving.
 """
 from __future__ import annotations
 
@@ -19,6 +21,7 @@ import threading
 import time
 
 from . import import_process as _broker
+from .can_scan_cache import KEEP_SECONDS
 from .import_limits import ImportLimits
 from .import_workspace import DIRECTORY_PREFIX, private_directory, remove_abandoned_directories
 
@@ -48,6 +51,8 @@ _READY_TIMEOUT_SECONDS = 30.0
 _IDLE_CHECK_SECONDS = 1.0
 # The reader drops the previous file's data just after it published the result.
 _SETTLE_SECONDS = .25
+# Kept frames are gone by then, so what is still in use is growth.
+_HELD_CHECK_SECONDS = KEEP_SECONDS + 5.0
 _sweep_started = threading.Event()
 
 
@@ -71,6 +76,8 @@ class _ReaderProcess:
         self.lease = None
         self.baseline = None
         self.settling = False
+        # When to check the growth of a process that keeps a scan's frames.
+        self.held_until = None
         self.retired = ""
         self._reap_lock = threading.Lock()
         self._reaped = False
@@ -124,9 +131,12 @@ class ReaderLease:
                 continue
         return b"".join(parts)[-limit:]
 
-    def finish(self, baseline):
-        """The result is received: free the directory, keep the process."""
-        self._reader._finish(self, self._process, baseline)
+    def finish(self, baseline, held_bytes=0):
+        """The result is received: free the directory, keep the process.
+
+        ``held_bytes`` is what the process keeps on purpose for the next request.
+        """
+        self._reader._finish(self, self._process, baseline, held_bytes)
 
     def abandon(self, grace):
         """The request did not complete: retire the process, then end it."""
@@ -285,7 +295,7 @@ class ResidentReader:
                 return
             self._changed.wait(min(.025, remaining))
 
-    def _finish(self, lease, process, baseline):
+    def _finish(self, lease, process, baseline, held_bytes):
         try:
             shutil.rmtree(lease.root)
         except OSError as exc:
@@ -295,12 +305,18 @@ class ResidentReader:
             process.lease = None
             process.baseline = baseline
             process.idle_since = time.monotonic()
+            process.held_until = None
             self._quick_exits = 0
             if not process.retired:
                 if process.proc.poll() is not None:
                     self._note_exit(process)
                 elif process.claimed >= MAX_REQUESTS:
                     self._retire(process, "request_limit")
+                elif held_bytes > 0:
+                    # Claimable at once: the frames are growth by intent, and
+                    # freed read buffers return to the system late, so waiting
+                    # would only retire the process the decode is about to use.
+                    process.held_until = process.idle_since + _HELD_CHECK_SECONDS
                 else:
                     process.settling = True
             self._changed.notify_all()
@@ -484,6 +500,10 @@ class ResidentReader:
                     self._retire(process, "directory_missing")
                 elif low:
                     self._retire(process, "low_memory", replace=False)
+                elif process.held_until is not None and time.monotonic() >= process.held_until:
+                    # No decode came. Check now what the scan left behind.
+                    process.held_until = None
+                    process.settling = True
 
     def _settle(self, process):
         """Keep the process only if it gave the previous file's memory back."""

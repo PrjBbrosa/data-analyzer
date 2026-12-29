@@ -495,3 +495,509 @@ def test_read_ahead_is_bounded_in_declared_bytes(tmp_path, monkeypatch):
     state["max"] = 0
     _assert_matches_python_can(path)
     assert state["max"] == 1
+
+
+# ---------------------------------------------------------------------------
+# Spec 2026-12-29 D4: batches are walked in order on the calling thread and
+# their fields decoded on the pool. Batch size, thread count and timing must
+# not show in the columns, the warnings or the error that is raised.
+# ---------------------------------------------------------------------------
+
+MIB = 1 << 20
+_ALL_COLUMNS = ("times", "channels", "ids", "extended", "lengths", "payload", "offsets")
+
+
+def _snapshot(columns):
+    return ({name: (getattr(columns, name).dtype.str, getattr(columns, name).tobytes())
+             for name in _ALL_COLUMNS},
+            columns.warnings, columns.scan_complete)
+
+
+def _reader_threads():
+    import threading
+
+    return [t.name for t in threading.enumerate() if t.name.startswith("blf-")]
+
+
+def _bad_header(obj, version=3):
+    odd = bytearray(obj)
+    odd[6:8] = struct.pack("<H", version)
+    return bytes(odd)
+
+
+def _eventful_objects(rounds=30):
+    """Every branch of the field decode, repeated so it lands in many batches."""
+    objects = []
+    for k in range(rounds):
+        ts = 1_000 * k
+        objects += _mixed_objects(5, base=ts, header_version=1 + k % 2, ten_micros=k % 3 == 0)
+        objects += [
+            _bad_header(bf.can_message_obj(0x2, b"\x02", timestamp=ts)),
+            bf.can_fd64_obj(0x301, bytes(range(1, 65)), valid_bytes=64,
+                            stored_bytes=20 + k % 9, timestamp=ts + 1),
+            bf.other_obj(bf.BLF_LIN_MESSAGE, b"\0" * 20, timestamp=ts + 2),
+            bf.other_obj(bf.BLF_GLOBAL_MARKER, bytes(40 + k), timestamp=ts + 3),
+            bf.can_error_ext_obj(0x5, timestamp=ts + 4),
+            bf.can_message_obj(0x6, b"", remote=True, timestamp=ts + 5),
+            bf.can_message_obj(0x7, b"LOBJ" + bytes([k]), timestamp=ts + 6),
+            # Ticks past 2**53 take the Decimal path.
+            bf.can_message_obj(0x8, b"\x08", timestamp=(1 << 60) + 12345 * k,
+                               ten_micros=k % 2 == 0),
+        ]
+    return objects
+
+
+@pytest.mark.parametrize("cpus", [1, 2, 8])
+@pytest.mark.parametrize("container_size", [97, 1000, 128 * 1024])
+def test_batch_size_and_thread_count_never_show_in_the_result(
+        tmp_path, monkeypatch, container_size, cpus):
+    from mf4_analyzer.io import can_columns
+
+    monkeypatch.setattr(can_columns.os, "cpu_count", lambda: cpus)
+    path = bf.write_blf_objects(tmp_path / "e.blf", _eventful_objects(),
+                                container_size=container_size)
+    expected = _snapshot(_assert_matches_python_can(path))
+    assert len(expected[1]) == 3  # skipped types, unknown headers, zero padding
+    assert "30 帧 CAN FD" in expected[1][2] and expected[2] is False
+    for batch_bytes in (1, 500, 4 * MIB, 16 * MIB):
+        assert _snapshot(can_columns.read_blf_columns(path, batch_bytes=batch_bytes)) == expected
+    assert _reader_threads() == []
+
+
+def test_batches_larger_than_the_file_match_the_default_and_tiny_ones(tmp_path):
+    """Enough bytes that 4 MiB and 16 MiB batches both split the stream."""
+    from mf4_analyzer.io.can_columns import read_blf_columns
+
+    objects = _eventful_objects(10)
+    size = sum(len(obj) + len(obj) % 4 for obj in objects)
+    path = bf.write_blf_objects(tmp_path / "large.blf", objects * (18 * MIB // size),
+                                container_size=128 * 1024 - 40)
+    expected = _snapshot(read_blf_columns(path, batch_bytes=16 * MIB))
+    assert len(expected[0]["times"][1]) > 8 * 100_000
+    for batch_bytes in (1, 4 * MIB):
+        assert _snapshot(read_blf_columns(path, batch_bytes=batch_bytes)) == expected
+    assert _snapshot(read_blf_columns(path)) == expected
+
+
+def _short_object(obj, size):
+    """``obj`` declaring (and holding) only ``size`` bytes: its struct runs past it."""
+    short = bytearray(obj[:size])
+    short[8:12] = struct.pack("<L", size)
+    return bytes(short)
+
+
+@pytest.mark.parametrize("make", [
+    lambda: bf.can_message_obj(0x11, bytes(8), timestamp=5),
+    lambda: bf.can_fd_obj(0x12, bytes(64), timestamp=5),
+    lambda: bf.can_fd64_obj(0x13, bytes(64), timestamp=5),
+    lambda: bf.can_fd_obj(0x14, bytes(64), timestamp=5, header_version=2),
+])
+@pytest.mark.parametrize("size", [32, 36, 44])
+def test_fixed_struct_cut_off_at_a_batch_edge_waits_for_the_next_batch(tmp_path, make, size):
+    from mf4_analyzer.io.can_columns import read_blf_columns
+
+    lead = [bf.can_message_obj(0x1, bytes(8), timestamp=k) for k in range(3)]
+    rest = [bf.can_message_obj(0x2, bytes(8), timestamp=10 + k) for k in range(9)]
+    objects = [*lead, _short_object(make(), size), *rest]
+    # Containers of the leading objects plus the short one: with one batch per
+    # container the first batch ends exactly where the short object ends.
+    edge = sum(len(obj) for obj in objects[:4])
+    path = bf.write_blf_objects(tmp_path / "edge.blf", objects, container_size=edge)
+    expected = _snapshot(_assert_matches_python_can(path))
+    for batch_bytes in (1, edge + 1, 16 * MIB):
+        assert _snapshot(read_blf_columns(path, batch_bytes=batch_bytes)) == expected
+
+
+def test_stream_cut_at_every_byte_of_its_last_objects(tmp_path):
+    """The end of the data moves through headers, fixed structs and payloads."""
+    from mf4_analyzer.io.can_columns import read_blf_columns
+
+    objects = [bf.can_message_obj(0x1, bytes(8), timestamp=1),
+               bf.can_fd_obj(0x2, bytes(12), timestamp=2, header_version=2),
+               _short_object(bf.can_fd_obj(0x3, bytes(64), timestamp=3), 36),
+               _short_object(bf.can_fd64_obj(0x4, bytes(64), timestamp=4), 32)]
+    stream = b"".join(objects)
+    incomplete = 0
+    for end in range(len(objects[0]), len(stream) + 1):
+        path = bf.write_blf_objects(tmp_path / "cut.blf", [stream[:end]],
+                                    container_size=50, pad_objects=False)
+        expected = _snapshot(_assert_matches_python_can(path))
+        incomplete += expected[2] is False
+        assert _snapshot(read_blf_columns(path, batch_bytes=1)) == expected
+    assert incomplete > 100
+
+
+def test_overrun_cut_matches_a_check_of_every_object(tmp_path):
+    """Only objects near the end are checked; the answer is as if all were."""
+    from mf4_analyzer.io import can_columns
+
+    objects = _eventful_objects(4)
+    objects += [_short_object(bf.can_fd_obj(0x3, bytes(64)), 32) for _ in range(6)]
+    joined = b"".join(objects) + bytes(can_columns._PAD)
+    starts = np.cumsum([0, *(len(obj) for obj in objects[:-1])])
+    ends = starts + [len(obj) for obj in objects]
+    views = can_columns._Views(np.frombuffer(joined, np.uint8))
+    cuts = set()
+    for count in range(len(objects) + 1):
+        here, n = starts[:count], int(ends[count - 1]) if count else 0
+        expected = None
+        for at in here.tolist():
+            version, = struct.unpack_from("<H", joined, at + 6)
+            kind, = struct.unpack_from("<L", joined, at + 12)
+            need = {1: 32, 2: 40}.get(version)
+            need = 16 if need is None else need + can_columns._STRUCT_SIZE.get(kind, 0)
+            if at + need > n:
+                expected = at
+                break
+        kept, stop_at = can_columns._cut_overrun(views, n, here)
+        assert stop_at == expected
+        assert kept.tolist() == [at for at in here.tolist() if expected is None or at < expected]
+        cuts.add(expected is None)
+    assert cuts == {True, False}
+
+
+# --- threads, bounds and errors --------------------------------------------
+
+_FRAME = 48  # one classic v1 object: 32 header + 16 struct
+
+
+def _frames(count, first=0):
+    return [bf.can_message_obj(0x100, bytes(8), timestamp=100 * k)
+            for k in range(first, first + count)]
+
+
+def _batched_blf(path, batches, *, frames=20):
+    """``batches`` lists of objects, one container (= one batch at size 1) each."""
+    streams = [b"".join(objects) for objects in batches]
+    size = frames * _FRAME
+    assert all(len(stream) == size for stream in streams)
+    return bf.write_blf_objects(path, streams, container_size=size, pad_objects=False)
+
+
+def _bad_channel():
+    """A frame only the field decode can refuse."""
+    return bf.can_message_obj(0x100, bytes(8), channel=40_000)
+
+
+def _bad_size():
+    bad = bytearray(bf.can_message_obj(0x100, bytes(8)))
+    bad[8:12] = struct.pack("<L", 0x7FFFFFF0)
+    return bytes(bad)
+
+
+def _spoil(path, index, kind):
+    """Damage container ``index`` of ``path`` at the file level."""
+    raw = bytearray(path.read_bytes())
+    declared = _declared_offset(index, raw)
+    if kind == "inflate":
+        struct.pack_into("<L", raw, declared, 100)
+    elif kind == "signature":
+        at = declared - 8 - bf._OBJ_BASE.size
+        raw[at:at + 4] = b"XXXX"
+    elif kind == "method":
+        struct.pack_into("<H", raw, declared - 8, 9)
+    path.write_bytes(bytes(raw))
+
+
+def test_fields_are_decoded_in_parallel_off_the_calling_thread(tmp_path, monkeypatch):
+    import threading
+    from mf4_analyzer.io import can_columns
+    from mf4_analyzer.io.import_limits import budget_context
+
+    monkeypatch.setattr(can_columns.os, "cpu_count", lambda: 4)
+    path = _batched_blf(tmp_path / "p.blf", [_frames(20, 20 * k) for k in range(8)])
+    expected = _snapshot(_assert_matches_python_can(path))
+    me = threading.get_ident()
+    meet = threading.Barrier(2)
+    decode_threads, reserve_threads = [], []
+    real = can_columns._decode_objects
+
+    def decode(views, n, starts, *args):
+        decode_threads.append(threading.get_ident())
+        if starts.size:  # not the empty batch the read ends on
+            meet.wait(timeout=10)  # breaks unless two batches are decoded at once
+        return real(views, n, starts, *args)
+
+    monkeypatch.setattr(can_columns, "_decode_objects", decode)
+    with budget_context() as budget:
+        real_reserve = budget.reserve
+        budget.reserve = lambda *a, **k: (reserve_threads.append(threading.get_ident()),
+                                          real_reserve(*a, **k))[1]
+        columns = can_columns.read_blf_columns(path, batch_bytes=1)
+    assert _snapshot(columns) == expected
+    assert len(decode_threads) >= 8 and me not in decode_threads
+    # The budget lives in a ContextVar: a pool thread would charge another one.
+    assert reserve_threads and set(reserve_threads) == {me}
+
+
+def test_results_keep_file_order_when_early_batches_finish_last(tmp_path, monkeypatch):
+    import time
+    from mf4_analyzer.io import can_columns
+
+    monkeypatch.setattr(can_columns.os, "cpu_count", lambda: 4)
+    path = _batched_blf(tmp_path / "o.blf", [_frames(20, 20 * k) for k in range(12)])
+    expected = _snapshot(_assert_matches_python_can(path))
+    calls = []
+    real = can_columns._decode_objects
+
+    def decode(*args):
+        calls.append(1)
+        time.sleep(0.02 if len(calls) % 4 == 1 else 0)
+        return real(*args)
+
+    monkeypatch.setattr(can_columns, "_decode_objects", decode)
+    assert _snapshot(can_columns.read_blf_columns(path, batch_bytes=1)) == expected
+
+
+@pytest.mark.parametrize("limit_batches", [1, 2, 100])
+def test_batches_in_flight_are_bounded_in_count_and_bytes(tmp_path, monkeypatch, limit_batches):
+    import time
+    from mf4_analyzer.io import can_columns
+    from mf4_analyzer.io.import_limits import budget_context
+
+    monkeypatch.setattr(can_columns.os, "cpu_count", lambda: 4)
+    path = _batched_blf(tmp_path / "b.blf", [_frames(20, 20 * k) for k in range(30)])
+    size = 20 * _FRAME
+    monkeypatch.setattr(can_columns, "_DECODE_BYTES", limit_batches * size)
+    state = {"walked": 0, "collected": 0, "most": 0}
+    real_walk, real_decode = can_columns._walk, can_columns._decode_objects
+
+    def walk(buf, views, n, *args):
+        state["walked"] += n > 0  # the read ends on an empty batch
+        state["most"] = max(state["most"], state["walked"] - state["collected"])
+        return real_walk(buf, views, n, *args)
+
+    def decode(*args):
+        time.sleep(0.002)  # the walk alone would run far ahead
+        return real_decode(*args)
+
+    monkeypatch.setattr(can_columns, "_walk", walk)
+    monkeypatch.setattr(can_columns, "_decode_objects", decode)
+    with budget_context() as budget:
+        real_reserve = budget.reserve
+
+        def reserve(nbytes, *, label, **kwargs):
+            state["collected"] += label == "CAN retained frames"
+            return real_reserve(nbytes, label=label, **kwargs)
+
+        budget.reserve = reserve
+        columns = can_columns.read_blf_columns(path, batch_bytes=1)
+    assert len(columns) == 600
+    # ``walked`` counts the batch being cut as well: it needs room first.
+    assert state["most"] == min(limit_batches, can_columns._worker_threads() + 1)
+
+
+def test_one_batch_over_the_decode_bound_is_still_read(tmp_path, monkeypatch):
+    from mf4_analyzer.io import can_columns
+
+    path = _batched_blf(tmp_path / "one.blf", [_frames(20, 20 * k) for k in range(6)])
+    expected = _snapshot(_assert_matches_python_can(path))
+    monkeypatch.setattr(can_columns, "_DECODE_BYTES", 1)
+    for batch_bytes in (1, 16 * MIB):
+        assert _snapshot(can_columns.read_blf_columns(path, batch_bytes=batch_bytes)) == expected
+
+
+def test_decode_bound_stays_inside_the_preflight_read_estimate():
+    """``_guarded_decode_estimate`` allows ``4 * (_BATCH_BYTES + 5 * container)``.
+
+    That is four times one batch with the largest tail; the batches out for
+    decoding are bounded by ``max(_DECODE_BYTES, one batch)``, so the same
+    allowance covers them only while ``_DECODE_BYTES`` is the smaller.
+    """
+    from mf4_analyzer.io import can_columns as cc
+
+    assert cc._BATCH_BYTES == 4 * MIB
+    assert cc._DECODE_BYTES <= cc._BATCH_BYTES + 5 * cc._MAX_CONTAINER_BYTES
+    assert cc._MAX_OBJECT_BYTES <= 4 * cc._MAX_CONTAINER_BYTES
+
+
+@pytest.mark.parametrize("cpus", [1, 4])
+@pytest.mark.parametrize("later", ["walk", "decode", "inflate", "signature", "method"])
+def test_the_error_earliest_in_the_file_is_raised(tmp_path, monkeypatch, later, cpus):
+    """A quick error in a later batch must not mask a slow one before it."""
+    import time
+    from mf4_analyzer.io import can_columns
+
+    monkeypatch.setattr(can_columns.os, "cpu_count", lambda: cpus)
+    batches = [_frames(20, 20 * k) for k in range(8)]
+    batches[2][3] = _bad_channel()
+    if later == "walk":
+        batches[3][3] = _bad_size()
+    elif later == "decode":
+        batches[3][3] = bf.can_message_obj(0x100, bytes(8), channel=50_000)
+    path = _batched_blf(tmp_path / "err.blf", batches)
+    if later in ("inflate", "signature", "method"):
+        _spoil(path, 3, later)
+    failed = []
+    real = can_columns._decode_objects
+
+    def decode(views, n, starts, *rest):
+        bad = int(views.u16[starts + 32].max())
+        try:
+            if bad == 40_000:
+                time.sleep(0.05)
+            return real(views, n, starts, *rest)
+        except can_columns.BlfFormatError:
+            failed.append(bad)
+            raise
+
+    monkeypatch.setattr(can_columns, "_decode_objects", decode)
+    # At 16 MiB the damaged container ends the read while batch 2 is still
+    # waiting to be walked; it has to be decoded before the later error counts.
+    for batch_bytes in (1, 16 * MIB) if later not in ("walk", "decode") else (1,):
+        failed.clear()
+        with pytest.raises(can_columns.BlfFormatError, match="通道号"):
+            can_columns.read_blf_columns(path, batch_bytes=batch_bytes)
+        assert 40_000 in failed
+        assert _reader_threads() == []
+
+
+@pytest.mark.parametrize("first,text", [
+    ("walk", "尺寸"), ("inflate", "声明大小"), ("signature", "签名"), ("method", "压缩方式")])
+def test_an_error_before_a_decode_error_wins(tmp_path, first, text):
+    from mf4_analyzer.io.can_columns import BlfFormatError, read_blf_columns
+
+    batches = [_frames(20, 20 * k) for k in range(8)]
+    batches[4][0] = _bad_channel()
+    if first == "walk":
+        batches[2][3] = _bad_size()
+    path = _batched_blf(tmp_path / "first.blf", batches)
+    if first != "walk":
+        _spoil(path, 2, first)
+    with pytest.raises(BlfFormatError, match=text):
+        read_blf_columns(path, batch_bytes=1)
+    assert _reader_threads() == []
+
+
+def test_a_walk_error_before_a_damaged_container_wins(tmp_path):
+    from mf4_analyzer.io.can_columns import BlfFormatError, read_blf_columns
+
+    batches = [_frames(20, 20 * k) for k in range(8)]
+    batches[1][3] = _bad_size()
+    path = _batched_blf(tmp_path / "walk.blf", batches)
+    _spoil(path, 3, "inflate")
+    for batch_bytes in (1, 16 * MIB):
+        with pytest.raises(BlfFormatError, match="尺寸"):
+            read_blf_columns(path, batch_bytes=batch_bytes)
+
+
+def test_an_unexpected_worker_error_surfaces_unchanged(tmp_path, monkeypatch):
+    from mf4_analyzer.io import can_columns
+
+    path = _batched_blf(tmp_path / "bug.blf", [_frames(20, 20 * k) for k in range(10)])
+    boom = IndexError("boom")
+
+    def decode(*_args):
+        raise boom
+
+    monkeypatch.setattr(can_columns, "_decode_objects", decode)
+    with pytest.raises(IndexError) as caught:
+        can_columns.read_blf_columns(path, batch_bytes=1)
+    assert caught.value is boom
+    assert _reader_threads() == []
+
+
+def test_cancel_mid_file_ends_every_thread_and_pending_batch(tmp_path, monkeypatch):
+    import threading
+    import time
+    from mf4_analyzer.io import can_columns
+
+    monkeypatch.setattr(can_columns.os, "cpu_count", lambda: 4)
+    path = _batched_blf(tmp_path / "c.blf", [_frames(20, 20 * k) for k in range(60)])
+    started = threading.Event()
+    futures, decoded = [], []
+    real = can_columns._decode_objects
+
+    class RecordingPool(can_columns.ThreadPoolExecutor):
+        def submit(self, *args, **kwargs):
+            future = super().submit(*args, **kwargs)
+            futures.append(future)
+            return future
+
+    def decode(*args):
+        decoded.append(1)
+        started.set()
+        time.sleep(0.01)
+        return real(*args)
+
+    monkeypatch.setattr(can_columns, "ThreadPoolExecutor", RecordingPool)
+    monkeypatch.setattr(can_columns, "_decode_objects", decode)
+    with pytest.raises(can_columns.CanReadCancelled):
+        can_columns.read_blf_columns(path, batch_bytes=1, cancel_check=started.is_set)
+    assert 1 <= len(decoded) < 20
+    assert futures and all(future.done() for future in futures)
+    assert _reader_threads() == []
+
+
+def test_cancel_wins_while_waiting_on_the_last_batches(tmp_path, monkeypatch):
+    """The end of the file is no longer the end of the work."""
+    from mf4_analyzer.io import can_columns
+
+    path = _batched_blf(tmp_path / "last.blf", [_frames(20)])
+    decoded = []
+    real = can_columns._decode_objects
+    monkeypatch.setattr(can_columns, "_decode_objects",
+                        lambda *args: decoded.append(1) or real(*args))
+    submitted = []
+    real_cut = can_columns._cut_overrun
+    monkeypatch.setattr(can_columns, "_cut_overrun",
+                        lambda *args: submitted.append(1) or real_cut(*args))
+    with pytest.raises(can_columns.CanReadCancelled):
+        can_columns.read_blf_columns(path, cancel_check=lambda: bool(submitted))
+    assert _reader_threads() == []
+
+
+def test_budget_refusal_mid_file_ends_every_thread(tmp_path):
+    from mf4_analyzer.io.can_columns import read_blf_columns
+    from mf4_analyzer.io.import_limits import ImportResourceError, budget_context
+
+    path = _batched_blf(tmp_path / "r.blf", [_frames(20, 20 * k) for k in range(40)])
+    with budget_context() as budget:
+        real_reserve = budget.reserve
+
+        def reserve(nbytes, **kwargs):
+            if budget.reserve_calls == 5:
+                raise ImportResourceError("CAN retained frames", 2, 1,
+                                          resource_kind="memory_estimate", unit="bytes")
+            return real_reserve(nbytes, **kwargs)
+
+        budget.reserve = reserve
+        with pytest.raises(ImportResourceError):
+            read_blf_columns(path, batch_bytes=1)
+    assert _reader_threads() == []
+
+
+def test_joined_chunks_give_their_pages_back_to_the_system():
+    """A chunk freed to the allocator stays resident; the log would count twice."""
+    import gc
+    import mmap
+    import weakref
+
+    from mf4_analyzer.io import can_columns
+
+    samples = np.arange(can_columns._OWN_PAGES_BYTES // 8, dtype=np.float64)
+    own = can_columns._own_pages(samples)
+    assert own.dtype == samples.dtype and np.array_equal(own, samples)
+    owner = own
+    while isinstance(owner, np.ndarray):
+        owner = owner.base
+    pages = owner.obj if isinstance(owner, memoryview) else owner
+    assert isinstance(pages, mmap.mmap)
+    # Nothing but the array keeps the map, so dropping the array unmaps it.
+    alive = weakref.ref(pages)
+    del own, owner, pages
+    gc.collect()
+    assert alive() is None
+    # Small chunks are not worth a map each.
+    assert can_columns._own_pages(samples[:-1]).base is samples
+
+
+def test_read_columns_do_not_depend_on_mapped_chunks(tmp_path, monkeypatch):
+    from mf4_analyzer.io import can_columns
+
+    path = _batched_blf(tmp_path / "log.blf", [_frames(20, 20 * k) for k in range(6)])
+    plain = can_columns.read_blf_columns(path, batch_bytes=1)
+    monkeypatch.setattr(can_columns, "_OWN_PAGES_BYTES", 1)
+    mapped = can_columns.read_blf_columns(path, batch_bytes=1)
+    for name in can_columns._COLUMN_FIELDS:
+        assert getattr(mapped, name).tobytes() == getattr(plain, name).tobytes()

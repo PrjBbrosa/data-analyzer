@@ -2061,14 +2061,15 @@ class ProjectIOMixin:
 
         decoded = getattr(probe, "estimated_decoded_bytes", None)
         memory = getattr(probe, "estimated_decode_memory_bytes", None)
-        needed = can_decode_required_bytes(decoded, memory)
+        process = getattr(probe, "estimated_process_bytes", None)
+        needed = can_decode_required_bytes(decoded, memory, process)
         if needed is None:
             return None
         base = request.limits if request.limits is not None else default_limits()
         override = None
         if request.automatic_limits and path.suffix.lower() == ".blf":
             override = BlfDecodeLimits.current(base, needed_bytes=needed)
-        refusal = can_decode_budget_refusal(decoded, memory, override or base)
+        refusal = can_decode_budget_refusal(decoded, memory, override or base, process)
         if refusal is not None:
             logger.info("CAN decode refused before reading %s: needs %d B of budget, limit %d B",
                         path, refusal.requested, refusal.limit)

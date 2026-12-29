@@ -11,7 +11,9 @@ id with whole-column numpy work:
   and signals not fully inside the real bytes removed (``decode_data``);
 * Intel / Motorola bit extraction, two's complement, IEEE float32/float64;
 * ``raw * scale + offset`` in the same float64 order, integer conversions in
-  exact integer arithmetic before the single rounding to float;
+  exact integer arithmetic before the single rounding to float
+  (``_can_values.convert_raw_values``); long integer signals keep the raw
+  integers and convert when read (memory spec 2026-12-29 D1);
 * the multiplexer codec tree walked as cantools walks it: an undefined
   multiplexer value drops the whole frame (cantools raises, the caller skips).
 
@@ -40,7 +42,10 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from ._can_values import compact_event_values
+from ._can_values import (
+    ScaledEventValues, compact_event_values, convert_raw_values, event_values,
+    raw_storage_dtype, stored_sample_bytes, _MIN_SAMPLES,
+)
 
 _LOG = logging.getLogger(__name__)
 
@@ -53,7 +58,8 @@ _MAX_INT_BITS = 52
 class CanDecodeResult:
     """Decoded signals in the legacy insertion order.
 
-    ``series`` maps display name -> ``(absolute times, values)``; ``order``
+    ``series`` maps display name -> ``(absolute times, values)``, the values
+    a float64 array or :class:`~._can_values.ScaledEventValues`; ``order``
     keys give the first frame each signal decoded in, which is the order the
     per-frame path inserted them.
     """
@@ -92,6 +98,13 @@ class _SignalPlan:
     scale: object
     offset: object
     msb_sequential: int  # cantools' truncation test position
+
+    @property
+    def raw_dtype(self):
+        """Integer type a long run of this signal is stored as; None for float64."""
+        if self.is_float:
+            return None
+        return raw_storage_dtype(self.length, self.signed, self.kind, self.scale, self.offset)
 
     @property
     def byte_span(self):
@@ -245,11 +258,14 @@ class _MessageFrames:
         acc = np.zeros(self.count, np.uint64)
         if plan.little:
             for k, byte in enumerate(range(lo, hi + 1)):
-                acc |= self.matrix[:, byte].astype(np.uint64) << np.uint64(8 * k)
+                part = self.matrix[:, byte].astype(np.uint64)
+                part <<= np.uint64(8 * k)
+                acc |= part
             shift = plan.bit - 8 * lo
         else:
             for byte in range(lo, hi + 1):
-                acc = (acc << np.uint64(8)) | self.matrix[:, byte].astype(np.uint64)
+                acc <<= np.uint64(8)
+                acc |= self.matrix[:, byte].astype(np.uint64)
             shift = 8 * (hi + 1) - (plan.bit + plan.length)
         if shift:
             acc >>= np.uint64(shift)
@@ -263,40 +279,30 @@ class _MessageFrames:
         """Raw value as int64 with two's complement applied."""
         raw = self.raw(plan, cache=cache).astype(np.int64)
         if plan.signed:
+            # In place: flipping the sign bit and subtracting its weight.
             sign = np.int64(1 << (plan.length - 1))
-            raw = np.where(raw & sign, raw - (sign << np.int64(1)), raw)
+            raw ^= sign
+            raw -= sign
         return raw
 
     def scaled(self, plan):
-        """Full-length physical values of ``plan``; computed afresh, not cached."""
-        # Python float arithmetic yields inf / nan here without a warning;
-        # numpy computes the identical bits but would warn.
-        with np.errstate(all="ignore"):
-            return self._scaled_values(plan)
+        """Full-length physical values of ``plan``; computed afresh, not cached.
 
-    def _scaled_values(self, plan):
+        A long integer signal comes back as :class:`ScaledEventValues`,
+        everything else as a float64 array.
+        """
         if plan.is_float:
-            bits = self.raw(plan)
-            if plan.length == 32:
-                base = bits.astype(np.uint32).view(np.float32).astype(np.float64)
-            else:
-                base = bits.view(np.float64).copy()
-            if plan.kind == "identity":
-                value = base
-            else:
-                value = base * float(plan.scale) + float(plan.offset)
-        else:
-            raw = self.integer(plan)
-            if plan.kind == "identity":
-                value = raw.astype(np.float64)
-            elif plan.kind == "linear_int":
-                value = (raw * np.int64(plan.scale) + np.int64(plan.offset)).astype(np.float64)
-            elif plan.kind == "linear_int_object":
-                exact = raw.astype(object) * int(plan.scale) + int(plan.offset)
-                value = np.fromiter((float(x) for x in exact), np.float64, count=self.count)
-            else:
-                value = raw.astype(np.float64) * float(plan.scale) + float(plan.offset)
-        return value
+            raw = self.raw(plan)
+            raw = (raw.astype(np.uint32).view(np.float32) if plan.length == 32
+                   else raw.view(np.float64))
+            # Any scaled float signal is float arithmetic, whatever its factor type.
+            kind = plan.kind if plan.kind == "identity" else "linear"
+            return convert_raw_values(raw, kind, plan.scale, plan.offset)
+        raw = self.integer(plan)
+        dtype = plan.raw_dtype
+        if dtype is not None and self.count >= _MIN_SAMPLES:
+            return ScaledEventValues.from_integers(raw, dtype, plan.kind, plan.scale, plan.offset)
+        return convert_raw_values(raw, plan.kind, plan.scale, plan.offset)
 
     def mux_value(self, plan):
         raw = self.integer(plan, cache=True)
@@ -325,27 +331,26 @@ def _evaluate(node, active, frames, plans, present, failed):
         failed |= mux_rows & ~known
 
 
-# Budget of the decoded output: one float64 per value, plus one float64 per
-# sample of every distinct time array (``decode_can_columns`` gives signals
-# with equal rows one shared time array, so a plain message of ``s`` signals
-# costs ``(s + 1) * 8`` bytes per frame, not ``s * 16``; follow-up plan T5).
-_DECODED_VALUE_BYTES = 8
+# Budget of the decoded output: every value as it is stored
+# (``_can_values.stored_sample_bytes``), plus one float64 per sample of every
+# distinct time array (``decode_can_columns`` gives signals with equal rows
+# one shared time array, so a plain message has one; follow-up plan T5).
 _DECODED_TIME_BYTES = 8
 
 
-def _decoded_output_bytes(row_arrays, *, contents_may_repeat=False):
+def _decoded_output_bytes(signals, *, contents_may_repeat=False):
     """Output bytes of one message: its values plus each distinct time array.
 
-    ``row_arrays`` are the signals' row index arrays, one per signal. Equal
-    arrays become one shared time array in ``decode_can_columns``, so each
-    is charged once, exactly as it is built. The vectorised path already
+    ``signals`` are ``(row index array, raw storage type or None)`` pairs.
+    Equal arrays become one shared time array in ``decode_can_columns``, so
+    each is charged once, exactly as it is built. The vectorised path already
     gives equal rows one object; ``contents_may_repeat`` also compares the
     contents (the cantools fallback builds one array per signal).
     """
-    row_arrays = list(row_arrays)
+    signals = list(signals)
     distinct = []
     seen_ids = set()
-    for rows in row_arrays:
+    for rows, _dtype in signals:
         if id(rows) in seen_ids:
             continue
         seen_ids.add(id(rows))
@@ -353,7 +358,7 @@ def _decoded_output_bytes(row_arrays, *, contents_may_repeat=False):
                 seen.size == rows.size and np.array_equal(seen, rows) for seen in distinct):
             continue
         distinct.append(rows)
-    return (_DECODED_VALUE_BYTES * sum(int(rows.size) for rows in row_arrays)
+    return (sum(stored_sample_bytes(dtype, rows.size) * int(rows.size) for rows, dtype in signals)
             + _DECODED_TIME_BYTES * sum(int(rows.size) for rows in distinct))
 
 
@@ -364,8 +369,10 @@ _FRAME_INDEX_BYTES = 4 + 8 + 4
 # Working memory per frame of the message being decoded, on top of its
 # ``msg.length``-byte payload matrix: frame lengths (int64), the truncation
 # and presence masks (a few bools), one shared row index and its global rows
-# (int64 each), one cached multiplexer raw (uint64) and the three full-length
-# temporaries of the one signal being scaled (uint64 raw, int64, float64).
+# (int64 each), one cached multiplexer raw (uint64) and at most three
+# full-length 8-byte temporaries of the one signal being decoded: its uint64
+# raw with the byte being merged or its int64 copy, then the values built
+# from that copy (float64, or the raw integers before their rows are picked).
 _MESSAGE_ROW_BYTES = 8 + 4 + 8 + 8 + 8 + 3 * 8
 
 
@@ -408,14 +415,15 @@ def _decode_message_vectorised(msg, frames, reserve=None, cancel_check=None):
     del by_mask, distinct
     if reserve is not None:
         # Admit this message's output before materializing its values.
-        reserve(_decoded_output_bytes(selected.values()))
+        reserve(_decoded_output_bytes(
+            (rows, plans[name].raw_dtype) for name, rows in selected.items()))
     out = {}
     for name, rows in selected.items():
         _raise_if_cancelled(cancel_check)
         values = frames.scaled(plans[name])
         # The full-length array is dropped here, before the next signal.
         if rows.size != frames.count:
-            values = values[rows]
+            values = values.take(rows)
         out[name] = (rows, compact_event_values(values))
         del values
     return out
@@ -555,7 +563,8 @@ def decode_can_columns(columns, dbc, *, progress_callback=None, cancel_check=Non
                           msg.name, aid, reason)
                 decoded = _decode_message_cantools(msg, columns, rows, cancel_check)
                 reserve(_decoded_output_bytes(
-                    (rows for rows, _values in decoded.values()), contents_may_repeat=True))
+                    ((sample_rows, None) for sample_rows, _values in decoded.values()),
+                    contents_may_repeat=True))
             if decoded:
                 layout = _signal_display_meta(msg, sig_owners)
                 firsts = {}
@@ -594,7 +603,7 @@ def decode_can_columns(columns, dbc, *, progress_callback=None, cancel_check=Non
                         t = times[sample_rows]
                         shared.append((sample_rows, t))
                     entries.append((int(sample_rows[0]), rank[name], disp, unit, t,
-                                    np.asarray(values, dtype=np.float64)))
+                                    event_values(values)))
         _emit(progress_callback, (progress_total * done_rows) // max(1, n), progress_total)
     entries.sort(key=lambda e: (e[0], e[1]))
     series = {}

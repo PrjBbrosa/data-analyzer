@@ -568,7 +568,8 @@ def test_decode_charges_one_shared_time_array_per_message_not_one_per_signal(tmp
 
     The ledger charged 16 B per decoded value (a value plus a private time),
     so a 16-signal message cost 16 x 16 B per frame while the output holds
-    16 values and one time array: (16 + 1) x 8 B per frame.
+    16 values and one time array. The 4-bit values are stored as one raw
+    byte each (memory spec 2026-12-29 D2): 16 x 1 + 8 B per frame.
     """
     import cantools
 
@@ -580,7 +581,7 @@ def test_decode_charges_one_shared_time_array_per_message_not_one_per_signal(tmp
     result, charged = _decoded_signal_charge(columns, db)
 
     assert len(result.series) == signals
-    assert charged == (signals + 1) * 8 * frames
+    assert charged == (signals * 1 + 8) * frames
 
 
 def test_decode_charges_each_distinct_time_array_of_a_multiplexed_message(tmp_path):
@@ -686,7 +687,9 @@ def test_constant_mux_compacts_after_selection_but_charges_every_event(tmp_path)
     result, charged = _decoded_signal_charge(_columns(frames), _dbc_set(str(_dbc(tmp_path))))
     assert not result.fallback_messages
     assert list(result.series) == ["Mux.Sel", "C", "A", "B", "D"]
-    assert charged == 8 * (8192 * 3 + 4096 * 5)
+    # Sel and C: 8192 one-byte raws; A and B: 4096 two-byte raws, D: 4096
+    # one-byte raws; three distinct time arrays. Constants get no discount.
+    assert charged == 8192 * (1 + 1) + 4096 * (2 + 2 + 1) + 8 * (8192 + 4096 + 4096)
     t, values = result.series["A"]
     np.testing.assert_array_equal(t, np.arange(0., 8192., 2.))
     assert result.series["B"][0] is result.series["D"][0]
@@ -697,3 +700,187 @@ def test_constant_mux_compacts_after_selection_but_charges_every_event(tmp_path)
     for arr in (values, values.base):
         with pytest.raises(ValueError):
             arr.setflags(write=True)
+
+
+# ---------------------------------------------------------------------------
+# Long integer signals keep their raw samples (memory spec 2026-12-29 D1)
+# ---------------------------------------------------------------------------
+
+def _single_signal_dbc(tmp_path, definition, length=8):
+    path = tmp_path / "one.dbc"
+    path.write_text('VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: ECU\n\n'
+                    f'BO_ 256 One: {length} ECU\n SG_ {definition} [0|0] "" ECU\n', encoding="ascii")
+    return path
+
+
+def _stored(result, name):
+    return result[0]._series[name][1]
+
+
+@pytest.mark.parametrize("scaling, kind", [
+    ("(1,0)", "identity"), ("(3,-7)", "linear_int"), ("(-2,5)", "linear_int"),
+    ("(0.1,-12.7)", "linear"), ("(-0.003,1e-3)", "linear"),
+])
+@pytest.mark.parametrize("length, signed, dtype", [
+    (1, "+", np.uint8), (8, "+", np.uint8), (8, "-", np.int8), (9, "-", np.int16),
+    (16, "+", np.uint16), (16, "-", np.int16), (17, "+", np.uint32),
+    (32, "+", np.uint32), (32, "-", np.int32),
+])
+def test_long_integer_signal_is_stored_raw_and_reads_the_same_bits(
+        tmp_path, scaling, kind, length, signed, dtype):
+    from mf4_analyzer.io._can_values import ScaledEventValues
+
+    rng = random.Random(length)
+    # Every raw bit pattern at the ends of the range, then random ones.
+    edges = [0, 1, (1 << length) - 1, 1 << (length - 1), (1 << (length - 1)) - 1]
+    raws = edges + [rng.randrange(1 << length) for _ in range(4096 - len(edges))]
+    for order in ("1", "0"):
+        start = 5 if order == "1" else 3  # both cross byte borders
+        dbc = _single_signal_dbc(tmp_path, f"S : {start}|{length}@{order}{signed} {scaling}")
+        if order == "1":
+            payloads = [(raw << start).to_bytes(8, "little") for raw in raws]
+        else:
+            payloads = [(raw << (64 - 4 - length)).to_bytes(8, "big") for raw in raws]
+        new, old = _both([(k * .001, 0x100, data) for k, data in enumerate(payloads)], dbc)
+        stored = _stored(new, "S")
+        assert type(stored) is ScaledEventValues
+        assert stored.raw.dtype == dtype and stored.kind == kind
+        assert not stored.raw.flags.writeable
+        assert stored.nbytes == 4096 * np.dtype(dtype).itemsize
+        assert np.array_equal(_bits(stored), _bits(_stored(old, "S")))
+        _assert_same_result(new, old)
+
+
+@pytest.mark.parametrize("count, raw", [(4095, False), (4096, True)])
+def test_only_long_signals_are_stored_raw(tmp_path, count, raw):
+    from mf4_analyzer.io._can_values import ScaledEventValues
+
+    dbc = _single_signal_dbc(tmp_path, "S : 0|8@1+ (1,0)")
+    new, old = _both([(k * .001, 0x100, bytes([k % 256] * 8)) for k in range(count)], dbc)
+    stored = _stored(new, "S")
+    assert (type(stored) is ScaledEventValues) is raw
+    assert raw or stored.dtype == np.float64
+    _assert_same_result(new, old)
+
+
+@pytest.mark.parametrize("definition", [
+    "S : 0|33@1+ (1,0)", "S : 0|33@1- (0.5,0)",
+    # A factor whose 32-bit products could leave int64 is not worth a raw type.
+    "S : 0|20@1+ (2000000000,1)",
+])
+def test_wide_integers_stay_float64(tmp_path, definition):
+    rng = random.Random(1)
+    dbc = _single_signal_dbc(tmp_path, definition)
+    new, old = _both([(k * .001, 0x100, rng.randbytes(8)) for k in range(4096)], dbc)
+    assert type(_stored(new, "S")) is np.ndarray
+    _assert_same_result(new, old)
+
+
+def test_floats_and_cantools_fallbacks_stay_float64(tmp_path):
+    frames = [f for f in _frames(count=9000, ids=(0x102, 0x105))]
+    new, old = _both(frames, _dbc(tmp_path))
+    for name in ("F32", "F64", "W60", "Tail"):
+        assert type(_stored(new, name)) is np.ndarray, name
+    _assert_same_result(new, old)
+
+
+@pytest.mark.parametrize("definition", [
+    "S : 0|8@1+ (1,0)", "S : 0|8@1- (0.1,-3)",
+    "S : 0|8@1+ (0,-2.5)",           # the factor makes a varying raw constant
+    "S : 0|8@1+ (0.0000001,1e30)",   # so does an offset that absorbs it
+])
+def test_constant_integer_signals_keep_the_constant_layout(tmp_path, definition):
+    varying = "(0," in definition or "1e30" in definition
+    dbc = _single_signal_dbc(tmp_path, definition)
+    new, old = _both([(k * .001, 0x100, bytes([k % 256 if varying else 200] * 8))
+                      for k in range(4096)], dbc)
+    stored = _stored(new, "S")
+    assert stored.strides == (0,) and stored.base.nbytes == 8
+    assert np.array_equal(_bits(stored), _bits(_stored(old, "S")))
+
+
+def test_unsorted_multiplexed_and_truncated_long_signals_match_cantools(tmp_path):
+    """Row selection and time sorting act on the raw integers."""
+    from mf4_analyzer.io._can_values import ScaledEventValues
+    from mf4_analyzer.io.blf_format import LazyZohFrame
+
+    rng = random.Random(4)
+    frames = []
+    for k in range(30_000):
+        aid = (0x103, 0x108)[k % 2]
+        data = rng.randbytes(8 if aid == 0x103 else 64)
+        if aid == 0x103:
+            data = bytes([rng.choice([0, 0, 0, 1, 1, 2])]) + data[1:]
+        if k % 5 == 3:
+            data = data[:rng.randrange(len(data))]
+        frames.append((100.0 + k * .001 + rng.choice([0., 0., -.0105, .0105]), aid, data))
+    new, old = _both(frames, _dbc(tmp_path))
+    times = [f[0] for f in frames]
+    assert times != sorted(times)
+    raw = set()
+    # The legacy path loses samples of the truncated plain message (its short
+    # time lists), so that message is checked against the payloads below and
+    # every column against the same frame holding float64 arrays.
+    frame = new[0]
+    dense = LazyZohFrame(frame._ref_t, {name: (t, np.array(v)) for name, (t, v) in
+                                        frame._series.items()}, frame.column_names())
+    for name in old[1][1:]:
+        nt, nv = new[0]._series[name]
+        ot, ov = old[0]._series[name]
+        assert nt.size == len(nv)
+        assert np.all(np.diff(nt) >= 0)
+        if type(nv) is ScaledEventValues:
+            raw.add(name)
+        if name not in ("Near", "Mid", "Far", "FarMoto"):
+            assert _same_floats(nt, ot) and np.array_equal(_bits(nv), _bits(ov)), name
+        assert np.array_equal(_bits(frame.get_column(name)), _bits(dense.get_column(name))), name
+    assert {"Mux.Sel", "A", "Near", "Mid", "Far"} <= raw
+    t0 = min(times)
+    for name, start, stop in (("Near", 0, 1), ("Mid", 12, 14), ("Far", 62, 64)):
+        rows = sorted((f for f in frames if f[1] == 0x108 and len(f[2]) >= stop), key=lambda f: f[0])
+        t, v = frame._series[name]
+        assert _same_floats(t, [f[0] - t0 for f in rows]), name
+        assert _same_floats(v, [int.from_bytes(f[2][start:stop], "little") for f in rows]), name
+    assert new[1] == old[1]
+
+
+def test_multiplexer_branch_below_the_limit_is_float64(tmp_path):
+    from mf4_analyzer.io._can_values import ScaledEventValues
+
+    frames = [(k * .001, 0x103, bytes([k % 8 == 0, k % 256, k % 7, 3, 0, k % 200, 0, 0]))
+              for k in range(8192)]
+    new, old = _both(frames, _dbc(tmp_path))
+    assert type(_stored(new, "A")) is ScaledEventValues
+    for name in ("B", "D"):
+        assert type(_stored(new, name)) is np.ndarray and _stored(new, name).size == 1024
+    _assert_same_result(new, old)
+
+
+@pytest.mark.parametrize("definitions", [
+    ["S0 : 0|32@1- (0.5,1)", "S1 : 32|32@1+ (3,1)"],
+    ["S0 : 7|16@0- (0.5,1)", "S1 : 16|1@1+ (1,0)", "S2 : 24|40@1- (0.1,0)"],
+    ["S0 M : 0|1@1+ (1,0)", "S1 m0 : 8|24@1- (0.1,0)", "S2 m1 : 8|8@1+ (1,0)", "S3 : 32|32@1+ (1,0)"],
+])
+def test_decode_peak_stays_within_its_own_charges(tmp_path, definitions):
+    """The ledger covers the temporaries of the signal being decoded."""
+    import tracemalloc
+
+    from mf4_analyzer.io.can_decode import decode_can_columns
+    from mf4_analyzer.io.import_limits import ImportLimits, budget_context
+
+    dbc = tmp_path / "peak.dbc"
+    dbc.write_text('VERSION ""\n\nNS_ :\n\nBS_:\n\nBU_: ECU\n\nBO_ 256 Peak: 8 ECU\n' + "".join(
+        f' SG_ {line} [0|0] "" ECU\n' for line in definitions), encoding="ascii")
+    columns = _wide_columns(200_000, np.random.default_rng(8))
+    db = _dbc_set(str(dbc))
+    decode_can_columns(_wide_columns(10, np.random.default_rng(8)), db)  # warm caches
+    limits = ImportLimits(max_memory_bytes=1 << 40, max_output_bytes=1 << 39)
+    with budget_context(limits) as budget:
+        tracemalloc.start()
+        try:
+            result = decode_can_columns(columns, db)
+            _current, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+    assert len(result.series) == len(definitions)
+    assert peak <= budget.used_bytes + (1 << 20), (peak, budget.used_bytes)

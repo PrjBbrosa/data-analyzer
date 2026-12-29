@@ -821,18 +821,23 @@ class BlfDecodeLimits(ImportLimits):
         return self
 
 
-def can_decode_required_bytes(decoded_bytes, memory_bytes):
+def can_decode_required_bytes(decoded_bytes, memory_bytes, process_bytes=None):
+    """Budget a CAN decode needs, or None without an estimate.
+
+    The budget limits three things: the child's ledger, twice the output
+    (whose limit is half the budget), and the child's resident size. A
+    decode admitted on the first two alone is stopped halfway by the third.
+    """
     if _quantity(decoded_bytes) is None or _quantity(memory_bytes) is None:
         return None
-    return max(memory_bytes, 2 * decoded_bytes)
+    return max(memory_bytes, 2 * decoded_bytes, _quantity(process_bytes) or 0)
 
 
 class CanDecodeBudgetRefusal(ImportResourceError):
     """The probe's estimate cannot fit this import's budget; nothing was decoded.
 
     Raised in the GUI before ``load_can_log`` is sent. ``requested`` is the
-    budget the decode needs (the child's whole ledger, or twice the decoded
-    output, which must fit the output limit of half the budget), ``limit``
+    budget the decode needs (:func:`can_decode_required_bytes`), ``limit``
     the current budget. It is only a pre-check: a decode it lets through is
     still admitted by the child's own ledger.
     """
@@ -841,16 +846,18 @@ class CanDecodeBudgetRefusal(ImportResourceError):
     stage = "can_decode_precheck"
 
 
-def can_decode_budget_refusal(decoded_bytes, memory_bytes, limits):
+def can_decode_budget_refusal(decoded_bytes, memory_bytes, limits, process_bytes=None):
     """``CanDecodeBudgetRefusal`` when the estimate exceeds ``limits``, else None.
 
-    Both the memory budget and the output limit are checked. Without an
+    The memory budget, the output limit and the expected resident size of
+    the child, where known, are checked. Without an
     estimate (an older or incomplete probe) there is nothing to refuse on.
     """
-    needed = can_decode_required_bytes(decoded_bytes, memory_bytes)
+    needed = can_decode_required_bytes(decoded_bytes, memory_bytes, process_bytes)
     if needed is None:
         return None
-    if memory_bytes <= limits.max_memory_bytes and decoded_bytes <= limits.max_output_bytes:
+    if (max(memory_bytes, _quantity(process_bytes) or 0) <= limits.max_memory_bytes
+            and decoded_bytes <= limits.max_output_bytes):
         return None
     return CanDecodeBudgetRefusal(
         CAN_DECODE_ESTIMATE_LABEL,

@@ -966,6 +966,59 @@ def test_blf_offers_only_available_actions(qtbot, tmp_path, monkeypatch, free, e
     assert len(window.files) == int(expected != "close")
 
 
+def test_decode_that_would_outgrow_the_budget_is_offered_the_attempt_up_front(
+    qtbot, tmp_path, monkeypatch,
+):
+    """The child is stopped on its resident size, not only on its ledger.
+
+    The ledger of this log is a few KB, but no decode child fits into the
+    100 MiB budget. Admitting it would read the log only to stop halfway,
+    and that stop offers no one-time attempt; the pre-check does.
+    """
+    import sys
+
+    from mf4_analyzer.io import import_limits, import_process
+    from mf4_analyzer.ui.main_window import MainWindow, import_coordinator
+    from mf4_analyzer.ui_kit.message_dialog import AppMessageDialog
+
+    write_two_message_dbc(tmp_path / "bus.dbc")
+    path = write_sample_blf(tmp_path / "log.blf", n=8)
+    mib = 1 << 20
+    monkeypatch.setitem(
+        import_limits._IMPORT_MEMORY_CALIBRATIONS,
+        (sys.platform, bool(getattr(sys, "frozen", False)), "blf"),
+        import_limits.ImportMemoryCalibration(mib, mib, mib, 2 << 30, staged_start=True))
+    for module in (import_limits, import_process):
+        monkeypatch.setattr(module, "_available_memory_bytes", lambda: 400 * mib)
+    monkeypatch.setattr(import_process, "_attempt_monitor_ready", lambda: True)
+    served = import_coordinator.run_import
+    calls, dialogs = [], []
+
+    def broker(method, path, *, import_attempt=None, expected_snapshot=None,
+               attempt_validate=None, attempt_transform=None, **options):
+        calls.append((method, import_attempt))
+        result = served(method, path, **options)
+        return result if attempt_transform is None else attempt_transform(result)
+
+    def choose(dialog):
+        dialogs.append(dialog)
+        dialog.button("attempt_once").click()
+        return 0
+
+    monkeypatch.setattr(import_coordinator, "run_import", broker)
+    monkeypatch.setattr(AppMessageDialog, "exec_", choose)
+    window = MainWindow()
+    qtbot.addWidget(window)
+    stub_dbc_dialog(monkeypatch, window, "first")
+    window._open_data_paths([str(path)])
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+
+    assert len(dialogs) == 1
+    assert [method for method, _attempt in calls] == ["scan_can_log", "load_can_log"]
+    assert calls[1][1].limits.max_memory_bytes >= 128 * mib
+    assert len(window.files) == 1
+
+
 @pytest.mark.parametrize("decision", ["open", "replace_dbc", "close", "double_click", "shared_dbc"])
 def test_interactive_blf_attempt_requires_consent_and_validates_selected_dbc(
     qtbot, tmp_path, monkeypatch, decision,

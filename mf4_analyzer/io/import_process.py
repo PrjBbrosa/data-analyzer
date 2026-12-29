@@ -1052,7 +1052,9 @@ def _run_import(method, path, kwargs, cancel_check, progress_callback, limits, s
         if lease is not None:
             worker.pop_all()
             baseline = outcome.get("reader_baseline_bytes")
-            lease.finish(baseline if type(baseline) is int else None)
+            held = outcome.get("reader_held_bytes")
+            lease.finish(baseline if type(baseline) is int else None,
+                         held if type(held) is int and held > 0 else 0)
         if progress_callback is not None:
             progress_callback(1.0, "读取完成")
         return value

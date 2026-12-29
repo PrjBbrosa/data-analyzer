@@ -5,10 +5,13 @@ Started with ``request.json`` it parses one file and exits. Started with
 request after another, each in its own numbered directory. While nothing is
 requested it loads the libraries of the other formats. It exits after any
 request that did not complete, when told to stop, and when its parent is gone.
+Between the scan and the decode of a CAN log it keeps the frames
+(``can_scan_cache``); a process started for one request never does.
 """
 from __future__ import annotations
 
 import faulthandler
+from contextlib import nullcontext
 import errno
 import gc
 import importlib
@@ -289,14 +292,18 @@ class _LaterLibraries:
 
 def _serve(root, runtime, methods, baseline, parent_gone):
     """Parse requests in order. Any request that did not complete ends the process."""
+    from .can_scan_cache import CanScanCache
+    from .resident_reader import ENOUGH_MEMORY_BYTES
+
     number = 1
+    scan_cache = CanScanCache(min_available_bytes=ENOUGH_MEMORY_BYTES)
     libraries = _LaterLibraries(root)
     busy_until = time.monotonic() + _BUSY_SECONDS
     while not os.path.exists(root / "cancel") and not parent_gone():
         request_path = root / f"{DIRECTORY_PREFIX}{number}" / "request.json"
         if os.path.exists(request_path):
             code = _parse_request(request_path, warmed=True, runtime=runtime, methods=methods,
-                                  baseline=baseline)
+                                  baseline=baseline, scan_cache=scan_cache)
             if code:
                 # Also without an outcome, for an unreadable or invalid
                 # request: the parent sees the exit instead of waiting.
@@ -307,6 +314,8 @@ def _serve(root, runtime, methods, baseline, parent_gone):
                 gc.collect()
             busy_until = time.monotonic() + _BUSY_SECONDS
             continue
+        if scan_cache.expire():
+            gc.collect()
         grown = libraries.load_one()
         if grown is not None:
             # Libraries belong to the baseline, whatever a file leaves does not.
@@ -350,7 +359,8 @@ def _warm_main(request_path):
     return _warm(root, config["runtime"], config["parent_pid"])
 
 
-def _parse_request(request_path, *, warmed=False, runtime=None, methods=None, baseline=None):
+def _parse_request(request_path, *, warmed=False, runtime=None, methods=None, baseline=None,
+                   scan_cache=None):
     request_path = Path(request_path)
     if request_path.is_symlink() or request_path.parent.is_symlink():
         return 2
@@ -466,7 +476,9 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None, ba
             root / "arguments", request_id=request_id, max_bytes=limits.max_output_bytes))
         if not isinstance(kwargs, dict):
             raise ValueError("invalid importer arguments")
-        with budget_context(limits):
+        serving = (nullcontext() if scan_cache is None
+                   else scan_cache.request(request["method"], path, request["snapshot"]))
+        with budget_context(limits), serving:
             progress(phase="读取数据")
             operation = "parse"
             mark("arguments_and_snapshot")
@@ -539,6 +551,8 @@ def _parse_request(request_path, *, warmed=False, runtime=None, methods=None, ba
     outcome["reader_runtime"] = _reader_runtime()
     if baseline is not None:
         outcome["reader_baseline_bytes"] = baseline
+    if scan_cache is not None:
+        outcome["reader_held_bytes"] = scan_cache.held_bytes
     if diagnostics is not None:
         # Before the outcome: the parent deletes this directory as soon as it
         # has the result, and Windows does not delete a file that is open.

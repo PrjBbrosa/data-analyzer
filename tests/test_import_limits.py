@@ -918,3 +918,22 @@ def test_cumulative_memory_refusal_does_not_claim_rounded_equal_totals(requested
     assert "超过" in text and "完整" in text
     detail = limits.resource_technical_detail(facts)
     assert f"{requested:,} bytes" in detail and f"{limit:,} bytes" in detail
+
+
+def test_can_decode_needs_room_for_the_whole_process_not_only_its_ledger():
+    from mf4_analyzer.io.import_limits import can_decode_budget_refusal, can_decode_required_bytes
+
+    mib = 1 << 20
+    decoded, ledger, process = 97 * mib, 421 * mib, 645 * mib
+    assert can_decode_required_bytes(decoded, ledger, process) == process
+    assert can_decode_required_bytes(decoded, ledger) == ledger
+    assert can_decode_required_bytes(400 * mib, ledger, process) == 800 * mib
+
+    def refuse(memory):
+        return can_decode_budget_refusal(
+            decoded, ledger, ImportLimits(memory, memory // 2), process)
+
+    assert refuse(process) is None
+    assert refuse(process - 2).requested == process
+    # Without the process estimate only the ledger decides, as before.
+    assert can_decode_budget_refusal(decoded, ledger, ImportLimits(ledger, ledger // 2)) is None
