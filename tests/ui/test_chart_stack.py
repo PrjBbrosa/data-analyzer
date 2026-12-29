@@ -996,7 +996,7 @@ def test_cursor_pill_toggle_qss_has_distinct_full_and_mini_rules():
     assert "border-width:" in qss
     assert "border-style:" in qss
     assert "border-color:" in qss
-    assert "#175598" in qss
+    assert "#25313f" in qss
     assert "#2167C7" in qss
 
 
