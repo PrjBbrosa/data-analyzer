@@ -47,20 +47,17 @@ QLabel#paneCount {
 /* File rows — every card carries its own outline so idle / hover / active
  * differ by border tone + background, not by "frame vs no frame". */
 #fileRow {
-    border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 10px;
+    border: 1px solid {{FILE_CARD_EDGE}};
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
 }
 #fileRow:hover {
-    border-color: {{SURFACE_FIELD_HOVER_EDGE}};
+    border-color: {{FILE_CARD_HOVER_EDGE}};
     background-color: {{SURFACE_PANEL_BG}};
 }
 #fileRow[active="true"] {
-    /* Selection is shown by the light-blue tint alone. Keep the card outline a
-     * NEUTRAL gray here (not blue) so the selected card reads as a soft tint
-     * rather than a hard blue frame. */
-    border-color: {{SURFACE_FIELD_HOVER_EDGE}};
-    background-color: {{SURFACE_HOVER_TINT}};
+    border-color: {{FILE_CARD_SELECTED_EDGE}};
+    background-color: {{FILE_CARD_SELECTED_BG}};
 }
 #fileRow:focus,
 #fileRow[active="true"]:focus {

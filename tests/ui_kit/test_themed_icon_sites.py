@@ -94,6 +94,7 @@ def test_theme_colored_icons_rebuild_on_theme_change():
 _PROBE = """
 import sys
 from PyQt5.QtWidgets import QApplication
+from PyQt5.QtGui import QIcon, QColor
 app = QApplication([])
 import qtawesome as qta
 from mf4_analyzer.ui_kit.icons import Icons
@@ -101,8 +102,8 @@ from mf4_analyzer.ui_kit.themed_icon import themed_icon
 from mf4_analyzer.ui_kit.themes import active
 from mf4_analyzer import theme_choice
 
-def ink(icon):
-    image = icon.pixmap(32, 32).toImage()
+def ink(icon, mode=QIcon.Normal):
+    image = icon.pixmap(32, 32, mode).toImage()
     best = None
     for y in range(image.height()):
         for x in range(image.width()):
@@ -113,12 +114,24 @@ def ink(icon):
 
 plain = Icons.search()
 colored = themed_icon(lambda: qta.icon("mdi.eraser", color=active.WORKSPACE_COLORS["WORKSPACE_CHART_TOOL_ICON"]))
-before = ink(plain), ink(colored)
+close = Icons.close_file()
+focused = Icons.close_file(active=True)
+
+def snapshot():
+    normal = ink(close)
+    hover = ink(close, QIcon.Active)
+    assert normal == QColor(active.CONTROL_ICON_COLORS["ICON_CLOSE_QUIET"]).name()
+    assert hover == QColor(active.CONTROL_ICON_COLORS["ICON_CLOSE_ACTIVE"]).name()
+    assert hover == ink(focused) != normal
+    return ink(plain), ink(colored), normal, hover
+
+before = snapshot()
+assert before[2:] == ("#a3aebb", "#c0392b")
 active._load("graphite"); theme_choice.set_current_theme("graphite")
-after = ink(plain), ink(colored)
+after = snapshot()
 active._load("precision_light"); theme_choice.set_current_theme("precision_light")
-again = ink(plain), ink(colored)
-assert before[0] != after[0] and before[1] != after[1], (before, after)
+again = snapshot()
+assert all(a != b for a, b in zip(before, after)), (before, after)
 assert again == before, (before, again)
 """
 

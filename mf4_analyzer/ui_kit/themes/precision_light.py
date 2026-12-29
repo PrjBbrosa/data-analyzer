@@ -56,6 +56,10 @@ CONTROL_COLORS = MappingProxyType({
 """Canonical control palette; QSS and hand-painted controls read this map."""
 
 SURFACE_COLORS = MappingProxyType({
+    "FILE_CARD_EDGE": "#dce3eb",
+    "FILE_CARD_HOVER_EDGE": "#b7c4d3",
+    "FILE_CARD_SELECTED_BG": "#edf1f6",
+    "FILE_CARD_SELECTED_EDGE": "#a9b8c8",
     "POPUP_SCROLL_HANDLE": "#c5d0dc",
     "SURFACE_DISABLED_BG": "#f2f4f7",
     "SURFACE_MUTED_BORDER": "#d7dee8",
@@ -134,6 +138,8 @@ SURFACE_COLORS = MappingProxyType({
 })
 
 CONTROL_ICON_COLORS = MappingProxyType({
+    "ICON_CLOSE_QUIET": "#a3aebb",
+    "ICON_CLOSE_ACTIVE": "#c0392b",
     "CONTROL_ARROW_REST": "#475569",
     "CONTROL_ARROW_PRESSED": "#1349a8",
     "CONTROL_ARROW_DISABLED": "#cbd5e1",

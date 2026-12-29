@@ -34,6 +34,7 @@ from .widgets.elided_label import ElidedLabel as _ElidedLabel
 from ..ui_kit.themes.active import WORKSPACE_COLORS
 
 logger = logging.getLogger(__name__)
+_FILE_AREA_PADDING = 8
 _FILE_ORDER_BEFORE = "before"
 _FILE_ORDER_AFTER = "after"
 # Lock the expanded left rail to the Inspector outer width (272 content + 16
@@ -236,6 +237,7 @@ class _FileRow(QFrame):
         self._btn_close.setProperty("role", "icon")
         self._btn_close.setAutoRaise(True)
         self._btn_close.setFocusPolicy(Qt.StrongFocus)
+        self._btn_close.installEventFilter(self)
         self._btn_close.clicked.connect(
             self._on_close_clicked
         )
@@ -459,6 +461,12 @@ class _FileRow(QFrame):
         self._btn_attach.setProperty("attachmentState", state)
         self._btn_attach.style().unpolish(self._btn_attach)
         self._btn_attach.style().polish(self._btn_attach)
+
+    def eventFilter(self, watched, event):
+        if watched is self._btn_close and event.type() in (QEvent.FocusIn, QEvent.FocusOut):
+            # Qt requests the Active icon for hover, but not for keyboard focus.
+            watched.setIcon(Icons.close_file(active=event.type() == QEvent.FocusIn))
+        return super().eventFilter(watched, event)
 
     def _on_close_clicked(self):
         self.close_requested.emit(self._rows_key)
@@ -720,7 +728,7 @@ class FileNavigator(QWidget):
         # otherwise the inner white surface above the channel splitter is unpainted.
         file_area.setAttribute(Qt.WA_StyledBackground, True)
         file_lay = QVBoxLayout(file_area)
-        file_lay.setContentsMargins(8, 0, 8, 8)
+        file_lay.setContentsMargins(8, 0, 8, _FILE_AREA_PADDING)
         file_lay.setSpacing(4)
 
         # Header with kebab
@@ -808,7 +816,7 @@ class FileNavigator(QWidget):
         self._file_holder.setAttribute(Qt.WA_NoSystemBackground, True)
         self._file_layout = QVBoxLayout(self._file_holder)
         self._file_layout.setContentsMargins(0, 0, 0, 0)
-        self._file_layout.setSpacing(2)
+        self._file_layout.setSpacing(6)
         self._file_layout.addStretch()
         scroll = QScrollArea()
         scroll.setObjectName("fileScroll")
@@ -1025,8 +1033,33 @@ class FileNavigator(QWidget):
                 rows.append(widget)
         return rows
 
+    def _sync_file_list_height(self):
+        # Preserve Qt's row allocation from the original 2 px gaps. Grow
+        # the scroll content only for the part the trailing stretch can't absorb.
+        scroll = self._file_scroll
+        area = scroll.parentWidget()
+        # Measure from the pane, not from a viewport already enlarged by 1 px.
+        height = area.contentsRect().bottom() + 1 - scroll.y() - _FILE_AREA_PADDING
+        extra = (self._file_layout.spacing() - 2) * max(0, self.file_list_count() - 1)
+        minimum = self._file_layout.minimumSize().height()
+        preferred = self._file_layout.sizeHint().height()
+        target = max(minimum, min(preferred, height + extra))
+        # Avoid clipping just the last bottom border when all rows used to fit.
+        borrow = minimum - extra <= height and target == height + 1
+        bottom = _FILE_AREA_PADDING - int(borrow)
+        if area.layout().contentsMargins().bottom() != bottom:
+            area.layout().setContentsMargins(8, 0, 8, bottom)
+        self._file_holder.setMinimumHeight(target)
+        # Keep the original viewport width when only the extra gaps overflow.
+        # Wheel and keyboard scrolling still reach the last card.
+        policy = Qt.ScrollBarAlwaysOff if minimum - extra <= height < target else Qt.ScrollBarAsNeeded
+        scroll.setVerticalScrollBarPolicy(policy)
+
     def eventFilter(self, watched, event):
         hosts = (self._file_holder, self._file_scroll.viewport())
+        if ((watched is self._file_holder and event.type() == QEvent.LayoutRequest)
+                or (watched is hosts[1] and event.type() == QEvent.Resize)):
+            self._sync_file_list_height()
         if watched in hosts:
             etype = event.type()
             if etype == QEvent.DragEnter:

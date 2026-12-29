@@ -662,11 +662,18 @@ class Icons:
         return icon
 
     @classmethod
-    def close_file(cls):
-        def draw(p):
-            p.drawLine(QPointF(6, 6), QPointF(14, 14))
-            p.drawLine(QPointF(14, 6), QPointF(6, 14))
-        return _line_icon(draw, _fault_icon_color())
+    def close_file(cls, *, active=False):
+        # Tree delegates and keyboard focus can request the active glyph
+        # explicitly even when the style paints in QIcon.Normal mode.
+        normal = "ICON_CLOSE_ACTIVE" if active else "ICON_CLOSE_QUIET"
+        icon = QIcon()
+        for mode, key in ((QIcon.Normal, normal), (QIcon.Active, "ICON_CLOSE_ACTIVE")):
+            with _painting() as (pix, p):
+                p.setPen(_pen(QColor(CONTROL_ICON_COLORS[key]), 1.7))
+                p.drawLine(QPointF(6, 6), QPointF(14, 14))
+                p.drawLine(QPointF(14, 6), QPointF(6, 14))
+            icon.addPixmap(pix, mode)
+        return icon
 
     @classmethod
     def close_all(cls):
@@ -842,21 +849,21 @@ class Icons:
 def _follow_theme_unless_colored(method):
     """Build an uncolored ``Icons`` glyph lazily so it follows theme switches.
 
-    Every ``Icons`` method takes no argument or one ``color``. Without a
-    color the glyph reads its default from the running theme, so the result
+    Pass state options through to the factory on each rebuild. Without an
+    explicit color the glyph reads its default from the running theme, so the result
     is a themed icon re-rendered after a switch. A caller-supplied color was
     already read by the caller; those call sites wrap themselves in
     ``themed_icon`` (``tests/ui_kit/test_themed_icon_sites.py``).
     """
-    takes_color = "color" in inspect.signature(method).parameters
+    takes_options = len(inspect.signature(method).parameters) > 1
 
     @wraps(method)
     def build(cls, *args, **kwargs):
         if args or kwargs.get("color") is not None:
             return method(cls, *args, **kwargs)
-        return themed_icon(partial(method, cls))
+        return themed_icon(partial(method, cls, **kwargs))
 
-    return build if takes_color else wraps(method)(lambda cls: themed_icon(partial(method, cls)))
+    return build if takes_options else wraps(method)(lambda cls: themed_icon(partial(method, cls)))
 
 
 for _name, _member in list(vars(Icons).items()):

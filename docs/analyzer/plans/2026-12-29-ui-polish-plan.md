@@ -274,10 +274,10 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **步骤**
 
-1. 新增 `FILE_CARD_EDGE`、`FILE_CARD_SELECTED_BG`、`FILE_CARD_SELECTED_EDGE`、`ICON_CLOSE_QUIET`。悬停和焦点沿用原来的键。
+1. 新增 `FILE_CARD_EDGE`、`FILE_CARD_SELECTED_BG`、`FILE_CARD_SELECTED_EDGE`、`FILE_CARD_HOVER_EDGE`、`ICON_CLOSE_QUIET`、`ICON_CLOSE_ACTIVE`。焦点沿用原来的键。
 2. `#fileRow` 三条规则改颜色和圆角。焦点规则不动，`test_focus_ring_is_visible_for_keyboard_focus` 看守它。
-3. 间距 2 → 6。仅改 spacing 在 Cocoa 1440×900 会把第二张卡从 70 压到 69，第三张只下移 7。保留原布局分配高度，让新增间距先用尾部空白，再由滚动内容吸收，验证滚到底可见。1100×760 实测原内容高 196，需 204。
-4. `Icons.close_file()` 的平时状态用新键，悬停状态（`QIcon.Active`）用现有的错误色。键盘焦点时 Qt 不会自动切换到悬停图标，在 `_FileRow` 里处理焦点进出。
+3. 间距 2 → 6。仅改 spacing 在 Cocoa 1440×900 会把第二张卡从 70 压到 69，第三张只下移 7。保留原布局分配高度，让新增间距先用尾部空白，再由滚动内容吸收，验证滚到底可见。1100×760 实测原内容高 196，需 204。1440×900 原可视高度 221，新增间距后恰差 1 px。按 §11.1 仅在此临界高度借用 1 px 底部留白，保证末卡下边框完整。
+4. `Icons.close_file()` 的平时状态用新键，悬停状态（`QIcon.Active`）用 §11.1 指定的红色。键盘焦点时 Qt 不会自动切换到悬停图标，在 `_FileRow` 里处理焦点进出。
 5. 通道树移出图标只在悬停行显示，跨列时刷新，进入动作格变红，离行清除。验证移出当前 View 和关闭文件仍是不同操作。
 6. 列头改为“通道、点数、显示”。各分析页第三列的文字不动。
 
@@ -289,7 +289,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **跑**：`test_file_navigator.py` · `test_channel_widget.py` · `test_channel_tree_single_point_group.py` · `test_widgets_misc.py` · `test_page_accent_workspace.py` · `tests/ui_kit/test_themed_icon_sites.py` · 样式组
 
-**允许移位**：第二张起的 `_FileRow` 及其内部控件，只许 `y`，另按 §11.1 允许文件滚动内容容器 `h` 精确补足短缺。列头文字宽度不影响列宽，列宽是固定的。
+**允许移位**：第二张起的 `_FileRow` 及其内部控件，只许 `y`，另按 §11.1 允许文件滚动内容容器 `h` 精确补足短缺，临界时 fileScroll 和视口 `h` 各增 1。列头文字宽度不影响列宽，列宽是固定的。
 
 **提交**：`style(files): 文件卡拉开间距，关闭按钮平时用灰色，列头统一中文`
 
