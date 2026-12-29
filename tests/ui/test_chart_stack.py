@@ -2782,11 +2782,42 @@ def test_frequency_controls_spacer_has_toolbar_background_rule():
     assert "background-color: transparent;" in match.group("body")
 
 
-def test_chart_toolbar_disabled_nav_buttons_have_visible_style():
+def test_chart_toolbar_disabled_nav_buttons_keep_glyph_without_frame(qapp, qtbot):
     qss = load_rendered_light_qss()
+    rule = qss.split("QWidget#chartToolbar QToolButton:disabled", 1)[1].split("}", 1)[0]
+    assert "border-color: transparent;" in rule
+    assert "background-color: transparent;" in rule
 
-    assert "QWidget#chartToolbar QToolButton:disabled" in qss
-    assert "border: 1px solid #e5eaf2;" in qss
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    toolbar = cs._time_card.toolbar
+    for key in ("back", "forward"):
+        button = toolbar.widgetForAction(toolbar._actions_by_key[key])
+        assert not button.isEnabled()
+        assert not button.icon().isNull()
+
+
+def test_chart_choices_reserve_bold_width_before_selection(qapp, qtbot):
+    from PyQt5.QtGui import QFont
+
+    load_stylesheet(qapp)
+    cs = ChartStack()
+    qtbot.addWidget(cs)
+    cs.resize(1300, 600)
+    cs.show()
+    for mode in ("time", "fft", "frf"):
+        cs.set_mode(mode)
+        card = getattr(cs, f"_{mode}_card")
+        for _ in range(4):
+            qapp.processEvents()
+        for buttons in card._choice_motion_groups.values():
+            before = [b.geometry() for b in buttons]
+            for button in buttons:
+                button.click()
+                qapp.processEvents()
+                assert [b.geometry() for b in buttons] == before
+                for b in buttons:
+                    assert b.font().weight() == (QFont.Bold if b.isChecked() else QFont.Normal)
 
 
 def test_chart_cards_have_chart_options_toolbar_button(qapp, qtbot):
@@ -2810,7 +2841,7 @@ def test_chart_cards_have_tick_density_popout_button(qapp, qtbot):
         assert card._tick_density_btn.objectName() == "chartTickDensityButton"
         assert card._tick_density_btn.text() == ""
         assert not card._tick_density_btn.icon().isNull()
-        assert card._tick_density_btn.width() == 32
+        assert card._tick_density_btn.width() == 28
         assert card._tick_density_btn.focusPolicy() == Qt.NoFocus
 
         pop = card._tick_density_popover
@@ -2842,8 +2873,8 @@ def test_chart_cards_keep_copy_button_contract(qapp, qtbot):
     for card in (cs._time_card, cs._fft_card, cs._fft_time_card, cs._order_card, cs._frf_card):
         assert card._copy_btn.text() == ""
         assert not card._copy_btn.icon().isNull()
-        assert card._copy_btn.width() == 32
-        assert card._copy_btn.height() == 32
+        assert card._copy_btn.width() == 28
+        assert card._copy_btn.height() == 28
         assert card._copy_btn.toolTip() == "高清复制（含游标线和读数），右键选择清晰度"
         with qtbot.waitSignal(card.copy_image_requested, timeout=200):
             card._copy_btn.click()

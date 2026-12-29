@@ -1,0 +1,19 @@
+[
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]", "max": {"w": 16}, "reason": "仅溢出时工具栏自身随内容收窄，宿主不动"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QFrame#chartNavSeparator[0]", "change": "added", "reason": "主页组与平移组之间新增占位"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QFrame#chartToolbarSep[*]", "max": {"x": 26, "w": 8}, "reason": "各组之间保留 9 px 占位"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QFrame#chartCopySeparator[0]", "max": {"x": 18, "w": 4}, "reason": "复制组之前保留 9 px 占位"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QWidget#chartToolbarLeadingSpacer[0]", "max": {"x": 1, "y": 1, "h": 2}, "reason": "四周留出 2 px 容器外边距"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QWidget#chartTimeControlsSpacer[0]", "max": {"x": 25, "y": 1, "w": 18, "h": 2}, "reason": "弹性空白吸收左右按钮宽度变化"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QWidget#chartFrequencyControlsSpacer[0]", "max": {"x": 25, "y": 1, "w": 18, "h": 2}, "reason": "弹性空白吸收左右按钮宽度变化"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QToolButton#[*]", "max": {"x": 21, "y": 2, "w": 4, "h": 4}, "reason": "左侧图标 32 收至 28，保持垂直居中"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QToolButton#chartAnnotationButton[0]", "max": {"x": 21, "y": 2, "w": 4, "h": 4}, "reason": "左侧图标 32 收至 28，保持垂直居中"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QToolButton#chartAnnotationClearButton[0]", "max": {"x": 21, "y": 2, "w": 4, "h": 4}, "reason": "左侧图标 32 收至 28，保持垂直居中"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QToolButton#chartCopyImageButton[0]", "max": {"x": 21, "y": 2, "w": 4, "h": 4}, "reason": "左侧图标 32 收至 28，保持垂直居中"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QToolButton#chartOptionsButton[0]", "max": {"x": 21, "y": 2, "w": 4, "h": 4}, "reason": "左侧图标 32 收至 28，保持垂直居中"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QToolButton#chartTickDensityButton[0]", "max": {"x": 21, "y": 2, "w": 4, "h": 4}, "reason": "左侧图标 32 收至 28，保持垂直居中"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QToolButton#cursorDisplaySettingsButton[0]", "max": {"x": 18}, "reason": "右侧图标跟随按钮组"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QToolButton#subplotRowsButton[0]", "max": {"x": 18}, "reason": "右侧图标跟随按钮组"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/QPushButton#[*]", "max": {"x": 18, "w": 2}, "reason": "按选中字体预留宽度，底板与按钮同步"},
+  {"scene": "*/main-*", "path": "*/PgNavigationToolbar#chartToolbar[0]/_SelectionPlate#selectionIndicatorPlate[*]", "max": {"x": 18, "w": 2}, "reason": "按选中字体预留宽度，底板与按钮同步"}
+]

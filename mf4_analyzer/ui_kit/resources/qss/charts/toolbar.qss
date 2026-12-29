@@ -31,7 +31,7 @@ QWidget#chartToolbar {
     background-color: transparent;
     border: none;
     spacing: 1px;
-    padding: 1px;
+    padding: 2px;
 }
 QToolBar#chartToolbar[toolbarDensity="normal"] {
     spacing: 4px;
@@ -44,68 +44,51 @@ QLabel#timeAxisProvenanceChip {
     font-size: 9px;
     font-weight: 700;
 }
-QToolBar#chartToolbar QToolButton,
-QWidget#chartToolbar QToolButton {
-    padding: 2px 4px;
-}
+
+QFrame#chartToolbarSep,
+QFrame#chartNavSeparator,
 QFrame#chartCopySeparator {
-    margin: 0 6px;
-    background-color: {{CHART_TOOLBAR_SEP}};
+    background-color: transparent;
     border: none;
 }
-QWidget#chartToolbar QToolButton#chartCopyImageButton {
-    min-height: 30px;
+QWidget#chartToolbar QToolButton {
     padding: 0;
-    border: 1px solid {{CONTROL_ACCENT_LINE_SOFT}};
-    border-radius: 7px;
-    background-color: {{CONTROL_ACCENT_WASH}};
+    border: 1px solid transparent;
+    border-radius: 6px;
+    background-color: transparent;
+    color: {{SURFACE_SECONDARY_TEXT}};
 }
-QWidget#chartToolbar QToolButton#chartCopyImageButton:hover {
-    border-color: {{CONTROL_ACCENT}};
+QWidget#chartToolbar QToolButton:hover {
+    background-color: {{CHART_TOOL_HOVER_BG}};
+}
+QWidget#chartToolbar QToolButton:pressed {
     background-color: {{SURFACE_SELECTED_BG}};
-}
-QWidget#chartToolbar QToolButton#chartCopyImageButton:pressed {
-    background-color: {{CONTROL_ACCENT_LINE_SOFT}};
 }
 QWidget#chartToolbar QToolButton#chartCopyImageButton[copied="true"] {
     border-color: {{WORKSPACE_TOAST_SUCCESS_EDGE}};
     background-color: {{WORKSPACE_TOAST_SUCCESS_BG}};
 }
-QWidget#chartToolbar QToolButton#chartTickDensityButton {
-    color: {{SURFACE_SECONDARY_TEXT}};
-    border: 1px solid {{CHART_TICK_BUTTON_EDGE}};
-    border-radius: 7px;
-    background-color: {{SURFACE_PANEL_BG}};
-    padding: 0;
-}
-QWidget#chartToolbar QToolButton#chartTickDensityButton:hover {
-    color: {{CHART_TICK_BUTTON_HOVER}};
-    border-color: {{CHART_TICK_BUTTON_HOVER}};
-    background-color: {{SURFACE_SELECTED_BG}};
-}
-QWidget#chartToolbar QToolButton#chartTickDensityButton:pressed,
-QWidget#chartToolbar QToolButton#chartTickDensityButton:focus,
-QWidget#chartToolbar QToolButton#chartTickDensityButton:checked {
-    color: {{SURFACE_SECONDARY_TEXT}};
-    border-color: {{CHART_TICK_BUTTON_EDGE}};
-    background-color: {{SURFACE_PANEL_BG}};
-}
-QWidget#chartToolbar QToolButton#cursorDisplaySettingsButton {
-    color: {{SURFACE_SECONDARY_TEXT}};
-    border-width: 1px;
-    border-style: solid;
-    border-color: {{SURFACE_STRONG_HAIRLINE}};
-    border-radius: 7px;
-    background-color: {{SURFACE_PANEL_BG}};
-    padding: 0;
-}
-QWidget#chartToolbar QToolButton#cursorDisplaySettingsButton:hover {
-    color: {{CONTROL_ACCENT}};
-    border-color: {{CONTROL_ACCENT}};
-    background-color: {{SURFACE_SELECTED_BG}};
-}
 QWidget#chartToolbar QToolButton:disabled {
-    border: 1px solid {{CHART_TOOL_DISABLED_EDGE}};
-    border-radius: 6px;
-    background-color: {{CHART_TOOL_DISABLED_BG}};
+    border-color: transparent;
+    background-color: transparent;
+}
+QWidget#chartToolbar[chartMode="time"] QToolButton:focus,
+QWidget#chartToolbar[chartMode="time"] QPushButton[role="chart-choice"]:focus {
+    border-color: {{CHART_FOCUS_TIME}};
+}
+QWidget#chartToolbar[chartMode="fft"] QToolButton:focus,
+QWidget#chartToolbar[chartMode="fft"] QPushButton[role="chart-choice"]:focus {
+    border-color: {{CHART_FOCUS_FFT}};
+}
+QWidget#chartToolbar[chartMode="fft_time"] QToolButton:focus,
+QWidget#chartToolbar[chartMode="fft_time"] QPushButton[role="chart-choice"]:focus {
+    border-color: {{CHART_FOCUS_FFT_TIME}};
+}
+QWidget#chartToolbar[chartMode="order"] QToolButton:focus,
+QWidget#chartToolbar[chartMode="order"] QPushButton[role="chart-choice"]:focus {
+    border-color: {{CHART_FOCUS_ORDER}};
+}
+QWidget#chartToolbar[chartMode="frf"] QToolButton:focus,
+QWidget#chartToolbar[chartMode="frf"] QPushButton[role="chart-choice"]:focus {
+    border-color: {{CHART_FOCUS_FRF}};
 }
