@@ -315,7 +315,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 - 计算进度显示时，两者不重叠；窄窗口下文字省略，全文在悬停提示里。
 - 批处理和通道编辑的提示位置不变。
 
-**跑**：`test_compute_progress_integration.py` · `test_drop_import.py` · `test_import_recovery_followup.py` · `test_channel_editor_export.py` · `test_batch_drop_import.py` · `test_wwt_import_flow.py` · `test_surface_layering.py` · `test_main_window_smoke.py` · 样式组
+**跑**：`test_toast_placement.py` · `test_main_window_toast_placement.py` · `test_compute_progress_integration.py` · `test_drop_import.py` · `test_import_recovery_followup.py` · `test_channel_editor_export.py` · `test_batch_drop_import.py` · `test_wwt_import_flow.py` · `test_surface_layering.py` · `test_main_window_smoke.py` · 样式组
 
 **允许移位**：`#toast` 及其内部控件。
 

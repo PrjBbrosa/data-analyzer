@@ -5,6 +5,11 @@ QFrame#toast {
     border-radius: 10px;
     background-color: {{SURFACE_PANEL_BG}};
 }
+QFrame#toast[placement="status"] {
+    border-color: {{SURFACE_ACTIVE_EDGE}};
+    border-radius: 6px;
+    background-color: {{SURFACE_ACTIVE_TINT_BG}};
+}
 QFrame#toast[level="success"] {
     border-color: {{WORKSPACE_TOAST_SUCCESS_EDGE}};
     background-color: {{WORKSPACE_TOAST_SUCCESS_BG}};

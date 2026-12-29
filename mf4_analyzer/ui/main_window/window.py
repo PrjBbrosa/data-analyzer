@@ -25,7 +25,7 @@ from PyQt5.QtWidgets import (
     QStatusBar,
     QWidget,
 )
-from PyQt5.QtCore import QEvent, QEventLoop, QPoint, QRect, QTimer, Qt
+from PyQt5.QtCore import QEvent, QEventLoop, QPoint, QRect, QTimer, Qt, pyqtSignal
 
 # Nested plot/compute calls receive this instead of the live import token.
 # Finishing or updating it must not clear the status-bar import cancel slot.
@@ -132,6 +132,7 @@ class SurfaceStatusBar(QStatusBar):
     """QStatusBar API, displayed as the bottom rounded surface inside the tray."""
 
     HEIGHT = 32
+    hint_area_changed = pyqtSignal()
 
     def __init__(self, parent=None):
         super().__init__(parent)
@@ -180,7 +181,17 @@ class SurfaceStatusBar(QStatusBar):
             QEvent.PolishRequest,
         ):
             self._center_hosted_widgets()
+            self.hint_area_changed.emit()
+        elif event.type() in (QEvent.Hide, QEvent.Move):
+            self.hint_area_changed.emit()
         return result
+
+    def eventFilter(self, watched, event):
+        # Progress can activate the layout synchronously, before the status
+        # bar receives LayoutRequest. Follow the hint slot in that same frame.
+        if event.type() in (QEvent.Resize, QEvent.Move, QEvent.Show, QEvent.Hide):
+            self.hint_area_changed.emit()
+        return super().eventFilter(watched, event)
 
     def _center_hosted_widgets(self):
         """Keep hosted chrome inside the 1px hairline and vertically centered.
@@ -664,12 +675,15 @@ class MainWindow(
         self._install_compute_progress()
         self._install_update_indicator()
 
-        # Floating toast: parent is the main window so it floats above the
-        # central canvas. Clearance is derived at show time from real bottom
-        # chrome heights (status + View tabs), not a construct-time magic number.
+        # Keep both placements outside the status layout so an acknowledgement
+        # cannot displace the progress indicator or change the canvas size.
         from ..widgets import Toast
-        self._toast = Toast(self, margin_provider=self._toast_bottom_chrome_clearance,
-                            action_margin_provider=self._toast_bar_margin)
+        self._toast = Toast(
+            self, margin_provider=self._toast_bottom_chrome_clearance,
+            action_margin_provider=self._toast_bar_margin,
+            quiet_area_provider=self._toast_hint_area,
+        )
+        self.statusBar.hint_area_changed.connect(self._toast.refresh_placement)
         from ..widgets.import_notice import ImportNoticeCard
         self._import_notice = ImportNoticeCard(
             self, geometry_provider=self._import_notice_geometry)
@@ -1015,10 +1029,12 @@ class MainWindow(
             self._set_status_hint_text_visible(target, self.status_hints_visible())
             return
         if current is not None:
+            current.removeEventFilter(self.statusBar)
             self.statusBar.removeWidget(current)
             current.hide()
             current.setParent(self._inactive_hint_bars)
         self._status_hint_bar = self.chart_stack.take_hint_bar(mode, self.statusBar)
+        self._status_hint_bar.installEventFilter(self.statusBar)
         self.statusBar.insertPermanentWidget(0, self._status_hint_bar, 1)
         status_layout = self.statusBar.layout()
         if status_layout is not None:
@@ -1093,6 +1109,19 @@ class MainWindow(
             return self._toast_bottom_chrome_clearance()
         center = bar.mapTo(self, bar.rect().center()).y()
         return max(0, self.height() - center - self._toast.COMPACT_HEIGHT // 2 - 1)
+
+    def _toast_hint_area(self):
+        """Return only the active hint text slot in main-window coordinates."""
+        bar = self._status_hint_bar
+        if bar is None or not bar.isVisible() or not self.statusBar.isVisible():
+            return QRect()
+        # The status layout already reserves every permanent widget to the
+        # right. Use the live label bounds to leave the QuickRef button free.
+        context = bar.findChild(QLabel, "chartHintContext", Qt.FindDirectChildrenOnly)
+        discovery = bar.findChild(QLabel, "chartHintDiscovery", Qt.FindDirectChildrenOnly)
+        text = context.geometry().united(discovery.geometry())
+        slot = bar.rect().intersected(QRect(text.left(), 0, text.width(), bar.height()))
+        return slot.translated(bar.mapTo(self, QPoint()))
 
     def _toast_bottom_chrome_clearance(self):
         """Sum real bottom-chrome heights so the toast clears View tabs.
@@ -1367,8 +1396,8 @@ class MainWindow(
 
     def resizeEvent(self, e):
         super().resizeEvent(e)
-        if hasattr(self, '_toast') and self._toast.isVisible():
-            self._toast._reposition()
+        if hasattr(self, '_toast'):
+            self._toast.refresh_placement()
         if hasattr(self, '_panel_ctrl_left'):
             self._panel_ctrl_left.reposition()
             self._panel_ctrl_right.reposition()
