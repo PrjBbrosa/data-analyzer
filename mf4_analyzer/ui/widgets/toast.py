@@ -3,7 +3,7 @@ from functools import partial
 import logging
 
 from PyQt5.QtCore import QEvent, QPoint, Qt, QPropertyAnimation, QTimer
-from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton
+from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QWIDGETSIZE_MAX
 
 from ...ui_kit.qt_lifecycle import as_weak_callable
 
@@ -21,15 +21,18 @@ class Toast(QFrame):
 
     _HOLD_MS = {'info': 3500, 'success': 3500, 'warning': 5000, 'error': 7000}
     #: A toast with buttons stays long enough to reach them.
-    _ACTION_HOLD_MS = 8000
+    _ACTION_HOLD_MS = 5000
 
     #: Final fallback clearance when no host-derived margin is available
     #: (construct-time estimate / headless hosts without chrome). Prefer a
     #: ``margin_provider`` or ``set_bottom_margin`` from real neighbor heights
     #: at display time — see MainWindow / BatchSheet / MarkupEditor.
     DEFAULT_BOTTOM_MARGIN = 100
+    #: Fits the main window's 32 px bottom bar.
+    COMPACT_HEIGHT = 30
 
-    def __init__(self, parent=None, *, bottom_margin=None, margin_provider=None):
+    def __init__(self, parent=None, *, bottom_margin=None, margin_provider=None,
+                 action_margin_provider=None):
         super().__init__(parent)
         # Explicit pin (BatchSheet historically passed footer+gap once). ``None``
         # means "resolve via provider, else DEFAULT_BOTTOM_MARGIN".
@@ -39,6 +42,9 @@ class Toast(QFrame):
         # Bound-method providers must not keep the host alive past Qt teardown
         # (BatchSheet→Toast→bound method→BatchSheet cycle → zombie wrapper).
         self._margin_provider = as_weak_callable(margin_provider)
+        # A host with a bottom bar can seat toasts with buttons inside it.
+        self._action_margin_provider = as_weak_callable(action_margin_provider)
+        self._compact = False
         self.setObjectName("toast")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
@@ -58,6 +64,7 @@ class Toast(QFrame):
         self._actions_layout.setSpacing(4)
         lay.addLayout(self._actions_layout)
         self._action_buttons = []
+        self._action_callbacks = ()
         self._full_message = ""
         self._detail_tooltip = ""
         if parent is not None:
@@ -97,7 +104,7 @@ class Toast(QFrame):
     def _resolved_bottom_margin(self):
         if self._bottom_margin_override is not None:
             return max(0, int(self._bottom_margin_override))
-        provider = self._margin_provider
+        provider = self._action_margin_provider if self._compact else self._margin_provider
         if callable(provider):
             try:
                 value = provider()
@@ -122,6 +129,7 @@ class Toast(QFrame):
         callback once and fades the toast out.
         """
         level = level if level in self._HOLD_MS else 'info'
+        self._set_compact(bool(actions) and self._action_margin_provider is not None)
         self._set_actions(actions)
         self.setProperty('level', level)
         self._icon.setProperty('level', level)
@@ -148,12 +156,23 @@ class Toast(QFrame):
         self._hide_timer.start(self._ACTION_HOLD_MS if self._action_buttons
                                else self._HOLD_MS[level])
 
+    def _set_compact(self, compact):
+        if compact == self._compact:
+            return
+        self._compact = compact
+        self.setProperty("compact", compact)
+        self.layout().setContentsMargins(*((8, 4, 8, 4) if compact else (14, 9, 14, 9)))
+        self.layout().setSpacing(8 if compact else 10)
+        self.setMinimumHeight(self.COMPACT_HEIGHT if compact else 0)
+        self.setMaximumHeight(self.COMPACT_HEIGHT if compact else QWIDGETSIZE_MAX)
+
     def _set_actions(self, actions):
         for button in self._action_buttons:
             self._actions_layout.removeWidget(button)
             button.hide()
             button.deleteLater()
         self._action_buttons = []
+        self._action_callbacks = tuple(callback for _label, callback in actions or ())
         for label, callback in actions or ():
             button = QPushButton(str(label), self)
             button.setObjectName("toastAction")
@@ -167,6 +186,17 @@ class Toast(QFrame):
 
     def action_labels(self):
         return [button.text() for button in self._action_buttons]
+
+    def dismiss_action(self, callback):
+        """Fade out early if this toast still offers ``callback``.
+
+        The owner calls it when the offer no longer matches what the user is
+        doing. A toast that has since been replaced belongs to someone else.
+        """
+        if self.isVisible() and callback in self._action_callbacks:
+            self._set_actions(())
+            self._hide_timer.stop()
+            self._fade_out()
 
     def _run_action(self, callback, _checked=False):
         self._hide_timer.stop()

@@ -396,11 +396,15 @@ def main() -> int:
     for mode in modes:
         if mode in PANEL_MODES:
             _drive_mode(win, app, mode)
-        if mode in ("fft_time", "order"):
+        if mode in ("time", "fft_time", "order"):
             # Show the checked leaf and keep the transient completion toast
-            # off the plot. Pins in the two guides target this exact layout.
+            # off the plot. Pins in these guides target this exact layout.
             win.channel_list.tree.expandAll()
             win._toast.hide()
+            if mode == "time":
+                # The overview caption elides once more after its final width.
+                from PyQt5.QtTest import QTest
+                QTest.qWait(300)
             app.processEvents()
         pix = win.grab()
         if GRAB_SCALE != 1:

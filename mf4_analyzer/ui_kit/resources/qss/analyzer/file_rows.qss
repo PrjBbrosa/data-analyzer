@@ -85,12 +85,11 @@ QLabel#fileRowAttachment {
     font-weight: 600;
 }
 QToolButton#fileRowAlignment {
-    min-height: 0;
-    padding: 1px 4px;
-    font-size: 11px;
-    border-radius: 4px;
-    color: {{CONTROL_ACCENT}};
-    background-color: {{CONTROL_ACCENT_WASH}};
+    min-height: 18px;
+    max-height: 18px;
+    padding: 0 6px;
+    font-size: 12px;
+    border-radius: 5px;
 }
 QToolButton#fileRowAttach[attachmentState="attached"] {
     background-color: transparent;

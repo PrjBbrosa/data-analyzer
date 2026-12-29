@@ -99,6 +99,22 @@ def test_xaxis_summary_names_the_applied_axis_not_the_draft(pane):
     assert top.applied_xaxis_text() == "自动(时间)"
 
 
+def test_applied_axis_row_shows_only_while_the_draft_differs(pane, qapp):
+    top = pane[1].top
+    row = top._applied_xaxis_row
+    assert row.isHidden() and top.choice_xaxis.parent() is top._xaxis_header
+    top.set_xaxis_candidates([
+        (name, (PER_SOURCE_NAME, None, name)) for name in ("speed", "torque")])
+    top.choice_xaxis.buttons()[1].click()
+    assert not row.isHidden() and top.applied_xaxis_text() == "自动(时间)"
+    top.set_applied_xaxis("speed")
+    assert row.isHidden()
+    top.set_xaxis_channel_data((PER_SOURCE_NAME, None, "torque"))
+    assert not row.isHidden() and top.applied_xaxis_text() == "speed"
+    top.set_curve_bound_xaxis_summary("文件内绑定 · 2 条曲线")
+    assert row.isHidden()
+
+
 def test_xaxis_summary_follows_apply_drop_views_and_source_loss(qtbot, qapp, loaded_csv):
     from tests.ui.test_split_focus_routing import _enter_split
     from tests.ui.test_view_switch_integration import _fid, _make_loaded_window, _set_checked

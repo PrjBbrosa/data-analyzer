@@ -668,7 +668,8 @@ class MainWindow(
         # central canvas. Clearance is derived at show time from real bottom
         # chrome heights (status + View tabs), not a construct-time magic number.
         from ..widgets import Toast
-        self._toast = Toast(self, margin_provider=self._toast_bottom_chrome_clearance)
+        self._toast = Toast(self, margin_provider=self._toast_bottom_chrome_clearance,
+                            action_margin_provider=self._toast_bar_margin)
         from ..widgets.import_notice import ImportNoticeCard
         self._import_notice = ImportNoticeCard(
             self, geometry_provider=self._import_notice_geometry)
@@ -1084,6 +1085,14 @@ class MainWindow(
         panel = getattr(self, "_quickref_panel", None)
         if panel is not None:
             panel.set_bottom_hints_visible(visible)
+
+    def _toast_bar_margin(self):
+        """Seat an undo toast in the bottom bar, clear of the X-axis title."""
+        bar = self.statusBar
+        if not bar.isVisible() or bar.height() <= 0:
+            return self._toast_bottom_chrome_clearance()
+        center = bar.mapTo(self, bar.rect().center()).y()
+        return max(0, self.height() - center - self._toast.COMPACT_HEIGHT // 2 - 1)
 
     def _toast_bottom_chrome_clearance(self):
         """Sum real bottom-chrome heights so the toast clears View tabs.

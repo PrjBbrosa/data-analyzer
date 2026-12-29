@@ -447,6 +447,7 @@ lesson by default.
 | [表格 `::item` 的内边距会缩小单元格控件](qss-item-padding-shrinks-cell-widgets.md) | 表格样式写了 `::item { padding }`，又用 `setCellWidget` 放按钮。 | See lesson |
 | [Windows 开窗闪白要检查最外层窗口的首次绘制](windows-dialog-client-first-paint.md) | Windows 打开面板先闪白，或增加带原生边框的对话框和工具窗口。 | See lesson |
 | [平移曲线时分别保留指定范围和相机范围](time-alignment-redraw-preserves-range-and-camera.md) | 时域图因对齐、微调或撤销而重建坐标轴。 | See lesson |
+| [撤销提示条要随下一步操作收起](undo-toast-must-end-with-the-next-operation.md) | 用提示条提供撤销，或照 HTML 原型实现界面。 | `.venv/bin/python -m pytest tests/ui/test_time_align_flow.py -q -k "undo_offer or newer_message or bottom_bar"` |
 
 ## Selection Rules
 

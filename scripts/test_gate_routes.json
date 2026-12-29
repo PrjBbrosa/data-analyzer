@@ -1007,6 +1007,7 @@
         "mf4_analyzer/ui/time_alignment.py",
         "mf4_analyzer/ui/pg_canvas/align_pick.py",
         "mf4_analyzer/ui/inspector_sections/time_align.py",
+        "mf4_analyzer/ui/widgets/step_marks.py",
         "mf4_analyzer/ui/main_window/time_align_coordinator.py"
       ],
       "owner_tests": [

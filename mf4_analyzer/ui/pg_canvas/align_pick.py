@@ -12,6 +12,7 @@ from PyQt5.QtWidgets import QWidget
 from ...signal.envelope import build_envelope
 from ...ui_kit.themes.active import PLOT_COLORS, page_accent_colors
 from ..data_color import display_data_color
+from ..widgets.step_marks import BADGE, paint_badge
 from .hover_sampling import _time_curves, pick_sample
 
 
@@ -50,7 +51,7 @@ class AlignPick(QWidget):
         self._intervals = {}
         self._press = None
         self._dragging = False
-        self._first = self._preview = self._allowed = None
+        self._first = self._preview = self._allowed = self._mark = None
         self._prompt = self._text = ""
         self.hide()
         canvas.chart_rebuilt.connect(self.sync_geometry)
@@ -84,14 +85,22 @@ class AlignPick(QWidget):
                 result[curve.source[0]] = self._interval(curve.key[0])
         return result
 
-    def begin(self, prompt, allowed_fids=None, first=None):
+    def colors(self):
+        """Color of each file's first drawn curve, as the panel's dots show it."""
+        result = {}
+        for curve in _time_curves(self.parentWidget(), None, alignment=True):
+            result.setdefault(curve.source[0], curve.color)
+        return result
+
+    def begin(self, prompt, allowed_fids=None, first=None, *, mark=None):
+        """Wait for a point. ``mark`` keeps the instant that was just aligned."""
         canvas = self.parentWidget()
         canvas._curve_hover.cancel()
         canvas._cursor.cancel_pending_hover()
         self.active = True
         self._prompt = prompt
         self._allowed = None if allowed_fids is None else frozenset(allowed_fids)
-        self._first, self._preview = first, None
+        self._first, self._preview, self._mark = first, None, mark
         self.sync_geometry()
         self.show()
         self.raise_()
@@ -106,7 +115,7 @@ class AlignPick(QWidget):
     def end(self):
         self.active = False
         self.before_replot()
-        self._first = self._allowed = None
+        self._first = self._allowed = self._mark = None
         self._prompt = self._text = ""
         self._ghosts.clear()
         self.hide()
@@ -250,12 +259,14 @@ class AlignPick(QWidget):
             painter.drawPath(vb.childGroup.deviceTransform(canvas._glw.viewportTransform()).map(ghost.path))
             painter.restore()
 
-    def _label(self, painter, text, accent, fill, ink, pos=None, *, avoid=()):
+    def _label(self, painter, text, accent, fill, ink, pos=None, *, avoid=(), badge=None):
         if not text:
             return
         fm = painter.fontMetrics()
-        text = fm.elidedText(text, Qt.ElideMiddle, max(0, self.width() - 36))
-        w, h = fm.horizontalAdvance(text) + 20, fm.height() + 8
+        lead = BADGE + 13 if badge else 10
+        pad = 13 if badge else 10
+        text = fm.elidedText(text, Qt.ElideMiddle, max(0, self.width() - 16 - lead - pad))
+        w, h = fm.horizontalAdvance(text) + lead + pad, 28 if badge else fm.height() + 8
         x = (self.width() - w) / 2 if pos is None else pos.x() + 10
         y = 12 if pos is None else max(46, pos.y() - h - 8)
         box = QRectF(max(4, min(x, self.width() - w - 4)), min(y, self.height() - h - 4), w, h)
@@ -268,8 +279,11 @@ class AlignPick(QWidget):
         painter.setBrush(fill)
         painter.setPen(accent)
         painter.drawRoundedRect(box, r, r)
+        if badge:
+            circle = QRectF(box.left() + 5, box.center().y() - BADGE / 2, BADGE, BADGE)
+            paint_badge(painter, circle, badge, edge=ink, ink=accent, fill=ink)
         painter.setPen(ink)
-        painter.drawText(box, Qt.AlignCenter, text)
+        painter.drawText(box.adjusted(lead, 0, -pad, 0), Qt.AlignCenter, text)
 
     def paintEvent(self, event):
         if not self.active:
@@ -290,6 +304,11 @@ class AlignPick(QWidget):
         accent = QColor(page_accent_colors("time").ink)
         paper = QColor(PLOT_COLORS["PLOT_BG"])
         first, second = self._point(self._first), self._point(self._preview)
+        if self._mark is not None and c.axes_list:
+            scene = c.axes_list[0].view_box.mapViewToScene(QPointF(self._mark, 0.))
+            x = c._glw.viewportTransform().map(scene).x()
+            painter.setPen(QPen(accent, 1., Qt.DashLine))
+            painter.drawLine(QPointF(x, 0), QPointF(x, self.height()))
         if first is not None:
             painter.setPen(QPen(accent, 1.))
             painter.drawLine(QPointF(first.x(), 0), QPointF(first.x(), self.height()))
@@ -306,4 +325,5 @@ class AlignPick(QWidget):
         painter.setClipping(False)
         if second is not None:
             self._label(painter, self._text, accent, paper, QColor(PLOT_COLORS["PLOT_READOUT_TEXT"]), second)
-        self._label(painter, self._prompt, accent, accent, paper, avoid=(first, second))
+        self._label(painter, self._prompt, accent, accent, paper, avoid=(first, second),
+                    badge="1" if self._first is None else "2")

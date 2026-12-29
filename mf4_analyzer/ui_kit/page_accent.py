@@ -62,6 +62,14 @@ def _porcelain_face(colors, role):
 
 @lru_cache(maxsize=64)
 def _face(colors: PageAccentColors, role: str):
+    if role == "solid":
+        ink, base = colors.ink, colors.base
+        return _Face(_Surface(ink), ink, base, _Surface(_mix(ink, base, .12)),
+                     _Surface(_mix(ink, colors.text, .16)))
+    if role == "chip":
+        ink, base = colors.ink, colors.base
+        return _Face(_Surface(_mix(base, ink, .10)), _mix(base, ink, .42), ink,
+                     _Surface(_mix(base, ink, .18)), _Surface(_mix(base, ink, .26)))
     fill = colors.graphite_fill
     if fill is None:
         return _porcelain_face(colors, role)
@@ -114,7 +122,7 @@ def _rules(button, role, colors):
         selector += ':checked' if button.isCheckable() else '[navActive="true"]'
     elif role == "active":
         selector += '[active="true"]'
-    elif role not in ("quiet", "secondary", "primary"):
+    elif role not in ("quiet", "secondary", "primary", "solid", "chip"):
         raise ValueError(f"Unknown page accent role: {role}")
 
     extra = ""

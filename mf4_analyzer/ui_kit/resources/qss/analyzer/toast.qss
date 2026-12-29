@@ -49,3 +49,15 @@ QPushButton#toastAction {
     font-weight: 600;
 }
 QPushButton#toastAction:hover { background-color: {{WORKSPACE_TOAST_ACTION_BG_HOVER_TINT}}; }
+QFrame#toast[compact="true"] { border-radius: 8px; }
+QFrame#toast[compact="true"] QPushButton#toastAction {
+    min-height: 18px;
+    max-height: 18px;
+    padding: 0 8px;
+    border-width: 1px;
+    border-style: solid;
+    border-color: {{CONTROL_LINE}};
+    border-radius: 5px;
+    background-color: {{CONTROL_SURFACE_TOP}};
+}
+QFrame#toast[compact="true"] QPushButton#toastAction:hover { background-color: {{WORKSPACE_TOAST_ACTION_BG_HOVER_TINT}}; }

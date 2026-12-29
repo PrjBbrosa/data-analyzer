@@ -114,6 +114,10 @@ Inspector QFrame#inspectorGroupHeader {
     background-color: transparent;
     padding: 2px 0;
 }
+Inspector QFrame#inspectorGroupHeader[plain="true"] {
+    border-bottom-width: 0px;
+    padding: 0;
+}
 Inspector QLabel#timeAlignHeading,
 Inspector QFrame#timeRangeCard QLabel#timeRangeHeading,
 Inspector QFrame#inspectorGroupHeader QLabel#inspectorGroupTitle {
@@ -171,16 +175,66 @@ Inspector QFrame#timeAlignDivider {
     border: none;
     background-color: {{SURFACE_FIELD_EDGE}};
 }
+Inspector QWidget#timeAlignPanel QPushButton {
+    min-height: 26px;
+    max-height: 26px;
+    padding: 0 11px;
+    border-radius: 7px;
+    font-size: 12px;
+}
+Inspector QWidget#timeAlignPanel QPushButton:disabled {
+    background-color: {{CONTROL_DISABLED_BG}};
+    border-color: {{CONTROL_DISABLED_LINE}};
+    color: {{CONTROL_TEXT_MUTED}};
+}
 Inspector QWidget#timeAlignRow QToolButton {
     min-height: 0;
     padding: 0;
-    font-size: 15px;
+    border: none;
     border-radius: 5px;
+    background-color: transparent;
+    color: {{SURFACE_CAPTION_TEXT}};
+    font-size: 15px;
+}
+Inspector QToolButton#timeAlignClear {
+    font-size: 11px;
+}
+Inspector QWidget#timeAlignRow QToolButton:hover {
+    background-color: {{SURFACE_SUBTLE_BG}};
+    color: {{SURFACE_BODY_TEXT}};
+}
+Inspector QWidget#timeAlignRow QToolButton:disabled {
+    color: {{CONTROL_TEXT_MUTED}};
+}
+Inspector QFrame#timeAlignNumber QDoubleSpinBox {
+    min-height: 0;
+    padding: 0 3px;
+    border: none;
+    background-color: transparent;
+    color: {{SURFACE_BODY_TEXT}};
+    font-size: 12px;
+}
+Inspector QLabel#timeAlignName {
+    color: {{SURFACE_BODY_TEXT}};
+    font-size: 12px;
+    background-color: transparent;
 }
 Inspector QFrame#timeAlignSteps {
     border: none;
-    border-radius: 5px;
+    border-radius: 7px;
     background-color: {{SURFACE_SUBTLE_BG}};
+}
+Inspector QWidget#timeAlignStep QLabel {
+    color: {{SURFACE_CAPTION_TEXT}};
+    font-size: 12px;
+    background-color: transparent;
+}
+Inspector QWidget#timeAlignStep[state="now"] QLabel {
+    color: {{SURFACE_BODY_TEXT}};
+    font-weight: 600;
+}
+Inspector QWidget#timeAlignStep[state="ok"] QLabel {
+    color: {{SURFACE_BODY_TEXT}};
 }
 Inspector QLabel#timeAlignCaption {
     color: {{SURFACE_CAPTION_TEXT}};
@@ -189,7 +243,9 @@ Inspector QLabel#timeAlignCaption {
 }
 Inspector QWidget#timeAlignPanel,
 Inspector QWidget#timeAlignRow,
+Inspector QWidget#timeAlignStep,
 Inspector QWidget#timeXaxisGroup,
+Inspector QWidget#timeAppliedXaxis,
 Inspector QWidget#timeRangeGroup,
 Inspector QWidget#timeRangeFields {
     background-color: transparent;

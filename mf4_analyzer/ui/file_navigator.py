@@ -217,6 +217,7 @@ class _FileRow(QFrame):
         self._btn_alignment.clicked.connect(self._on_alignment_clicked)
         self._btn_alignment.hide()
         self._btn_alignment.setMaximumWidth(120)
+        set_page_accent(self._btn_alignment, "time", "chip")
         self._btn_dbc = None
         self._refresh_dbc_chip()
 

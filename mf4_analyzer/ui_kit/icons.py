@@ -462,6 +462,19 @@ class Icons:
         return _line_icon(draw, _accent_icon_color())
 
     @classmethod
+    def align_two_points(cls):
+        """A shared instant with one arrow closing in from either side."""
+        def draw(p):
+            p.drawLine(QPointF(10, 2.5), QPointF(10, 17.5))
+            for tip, tail in ((6.6, 1.8), (13.4, 18.2)):
+                back = -2.6 if tip < 10 else 2.6
+                y = 7. if tip < 10 else 13.
+                p.drawLine(QPointF(tail, y), QPointF(tip, y))
+                p.drawLine(QPointF(tip + back, y - 2.6), QPointF(tip, y))
+                p.drawLine(QPointF(tip + back, y + 2.6), QPointF(tip, y))
+        return _line_icon(draw, _neutral_icon_color())
+
+    @classmethod
     def mode_fft(cls):
         def draw(p):
             p.drawLine(QPointF(4, 17), QPointF(16, 17))

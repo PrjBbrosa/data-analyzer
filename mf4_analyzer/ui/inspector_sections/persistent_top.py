@@ -322,12 +322,16 @@ class PersistentTop(QWidget):
 
         # ------- Xaxis -------
         self._xaxis_card, xaxis_card_lay = _make_card("timeXaxisCard")
-        self._applied_xaxis_label = ElidedLabel()
-        # Same header detail style as the View name on the analysis pages.
-        self._applied_xaxis_label.setObjectName("heatmapTargetView")
-        self._applied_xaxis_label.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
-        xaxis_card_lay.addWidget(
-            _make_group_header("横坐标", detail=self._applied_xaxis_label))
+        self.combo_xaxis = QComboBox()
+        self.combo_xaxis.addItems([
+            self._XAXIS_TIME_LABEL, self._XAXIS_CHANNEL_LABEL,
+        ])
+        self.choice_xaxis = SegmentedChoice()
+        self.choice_xaxis.bind(self.combo_xaxis)
+        self.choice_xaxis.set_motion_policy(POLICY_LIGHT)
+        self._xaxis_header = _make_group_header("横坐标", self.choice_xaxis)
+        self._xaxis_header.setProperty("plain", True)
+        xaxis_card_lay.addWidget(self._xaxis_header)
         g = QWidget()
         g.setObjectName("timeXaxisGroup")
         xaxis_lay = QVBoxLayout(g)
@@ -340,15 +344,20 @@ class PersistentTop(QWidget):
         self._xlabel_auto_from_channel = False
         self._curve_bound_xaxis_summary = ""
         self._applied_xaxis_channel = ""
-        self.combo_xaxis = QComboBox()
-        self.combo_xaxis.addItems([
-            self._XAXIS_TIME_LABEL, self._XAXIS_CHANNEL_LABEL,
-        ])
-        self.choice_xaxis = SegmentedChoice()
-        self.choice_xaxis.bind(self.combo_xaxis)
-        self.choice_xaxis.set_motion_policy(POLICY_LIGHT)
-        self._xaxis_source_label = QLabel("来源:")
-        fl.addRow(self._xaxis_source_label, _fit_field(self.choice_xaxis))
+        # The controls below are a draft until 应用. This row names the axis on
+        # the chart, only while the two differ.
+        self._applied_xaxis_label = ElidedLabel()
+        self._applied_xaxis_label.setObjectName("heatmapTargetView")
+        self._applied_xaxis_row = QWidget(g)
+        self._applied_xaxis_row.setObjectName("timeAppliedXaxis")
+        applied = QHBoxLayout(self._applied_xaxis_row)
+        applied.setContentsMargins(0, 0, 0, 0)
+        applied.setSpacing(6)
+        caption = QLabel("图上仍是")
+        caption.setObjectName("timeAlignCaption")
+        applied.addWidget(caption)
+        applied.addWidget(self._applied_xaxis_label, 1)
+        xaxis_lay.insertWidget(0, self._applied_xaxis_row)
         self._combo_xaxis_ch = SearchableComboBox()
         self._combo_xaxis_ch.setEnabled(False)
         fl.addRow("通道:", _fit_field(self._combo_xaxis_ch))
@@ -490,6 +499,8 @@ class PersistentTop(QWidget):
         # blockSignals during restore/repopulate suppresses this correctly.
         self._combo_xaxis_ch.currentIndexChanged.connect(self._sync_xlabel_from_channel)
         self.combo_xaxis.currentIndexChanged.connect(self._sync_xlabel_for_xaxis_mode)
+        for combo in (self.combo_xaxis, self._combo_xaxis_ch):
+            combo.currentIndexChanged.connect(self._show_applied_xaxis_row)
         self.edit_xlabel.textEdited.connect(
             lambda _text: setattr(self, '_xlabel_auto_from_channel', False)
         )
@@ -549,6 +560,14 @@ class PersistentTop(QWidget):
             self._XAXIS_BOUND_LABEL if self._curve_bound_xaxis_summary
             else self._applied_xaxis_channel or self._XAXIS_TIME_LABEL
         )
+        self._show_applied_xaxis_row()
+
+    def _show_applied_xaxis_row(self, *_):
+        draft = self.xaxis_channel_data()
+        pending = self.xaxis_mode() == "channel" and draft is None
+        differs = (draft[2] if draft else "") != self._applied_xaxis_channel
+        self._applied_xaxis_row.setVisible(
+            not self._curve_bound_xaxis_summary and (pending or differs))
 
     def range_group(self):
         return self._range_group
@@ -784,13 +803,14 @@ class PersistentTop(QWidget):
         self.choice_xaxis.refresh_from_bound_combo()
         self.choice_xaxis.setEnabled(not bound)
         self.choice_xaxis.setToolTip(tip)
-        self._xaxis_source_label.setToolTip(tip)
+        self._xaxis_header.setToolTip(tip)
         self._combo_xaxis_ch.setEnabled(False if bound else self.xaxis_mode() == 'channel')
         self._combo_xaxis_ch.setToolTip(tip)
         self.edit_xlabel.setEnabled(not bound)
         self.btn_apply_xaxis.setEnabled(not bound)
         self.btn_apply_xaxis.setToolTip(tip)
         self._update_xaxis_channel_row_visible(self.combo_xaxis.currentIndex())
+        self._show_applied_xaxis_row()
 
     def curve_bound_xaxis_summary(self):
         return self._curve_bound_xaxis_summary
@@ -848,6 +868,7 @@ class PersistentTop(QWidget):
             self._combo_xaxis_ch.blockSignals(False)
             if _le is not None:
                 _le.blockSignals(_old_le)
+        self._show_applied_xaxis_row()
         # Fresh population (no previous match): auto-fill label if empty.
         if keep_idx < 0 and self._combo_xaxis_ch.count() > 0 and not self.edit_xlabel.text():
             self._sync_xlabel_from_channel(0)

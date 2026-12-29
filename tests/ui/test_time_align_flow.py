@@ -10,6 +10,7 @@ from PyQt5.QtCore import QPointF, Qt
 
 from mf4_analyzer.ui.main_window import MainWindow
 from mf4_analyzer.ui.time_xaxis import CustomXAxisSpec
+from mf4_analyzer.ui_kit import load_stylesheet
 
 
 def recording(delay, n=501, dt=.01):
@@ -266,3 +267,115 @@ def test_undo_clear_after_detach_does_not_restore_retired_source(host, qapp, mon
     qapp.processEvents()
     assert not undo()
     assert not state.time_alignment
+
+
+def _live_undo(host, monkeypatch):
+    """Finish one alignment with the real toast instead of the recorded one."""
+    w, _, c, (_, b, _), _ = host
+    monkeypatch.setattr(w, "toast", MainWindow.toast.__get__(w))
+    assert c.start()
+    c.set_shift(b, -.1)
+    c.finish()
+    assert w._toast.isVisible() and w._toast.action_labels() == ["撤销"]
+    return w._toast
+
+
+@pytest.mark.parametrize("operation", ["realign", "view", "page", "channel", "plot"])
+def test_undo_offer_leaves_with_the_next_operation(host, qtbot, qapp, monkeypatch, operation):
+    w, view, c, _, _ = host
+    toast = _live_undo(host, monkeypatch)
+    qtbot.wait(50)  # Queued refreshes of finishing itself must not take it down.
+    assert toast.action_labels() == ["撤销"]
+    if operation == "realign":
+        w.inspector.align_panel.start_button.click()
+    elif operation == "view":
+        w._on_view_new()
+    elif operation == "page":
+        w.toolbar._set_mode("fft")
+    elif operation == "channel":
+        w.navigator.set_checked_channels(view.checked[:2])
+        w.navigator.channels_changed.emit()
+    else:
+        w.inspector.time_ctx.btn_plot.click()
+    assert not toast.action_labels()
+    qtbot.waitUntil(lambda: not toast.isVisible(), timeout=2000)
+
+
+def test_a_newer_message_survives_the_end_of_the_undo_offer(host, qtbot, monkeypatch):
+    w, _, c, _, _ = host
+    toast = _live_undo(host, monkeypatch)
+    w.toast("别的事", "warning")
+    assert c.start()
+    qtbot.wait(300)
+    assert toast.isVisible() and toast._msg.text() == "别的事"
+
+
+def test_toast_stays_inside_the_bottom_bar(host, qapp, monkeypatch):
+    w = host[0]
+    # The offscreen screen is shorter than the window. Keep its bottom visible:
+    # a toast stays on screen even where the bar is not.
+    load_stylesheet(qapp)
+    area = w.screen().availableGeometry()
+    w.move(area.right() - w.width() - 40, area.bottom() - w.height() - 40)
+    toast = _live_undo(host, monkeypatch)
+    qapp.processEvents()
+    bar = w.statusBar
+    top = bar.mapTo(w, bar.rect().topLeft()).y()
+    assert top <= toast.y() and toast.geometry().bottom() < top + bar.height()
+    # A message without buttons keeps its size and its place above the tabs.
+    w.toast("没有按钮的提示", "warning")
+    qapp.processEvents()
+    assert toast.geometry().bottom() < top and toast.height() > 30
+
+
+def test_steps_name_the_file_and_finish_needs_a_change(host, qtbot, qapp):
+    w, view, c, (a, b, d), _ = host
+    panel, pick = w.inspector.align_panel, w.canvas_time.align_pick
+    panel.start_button.click()
+    qapp.processEvents()
+    one, two = panel.steps
+    assert (one.badge.state, two.badge.state) == ("now", "idle")
+    assert not panel.finish_button.isEnabled()
+    click_sample(qtbot, w.canvas_time, 1, 3.16)
+    assert (one.badge.state, two.badge.state) == ("ok", "now")
+    assert two.text.full_text() == "再点 sample_0 里的同一处" == pick._prompt
+    click_sample(qtbot, w.canvas_time, 0, 2.)
+    qapp.processEvents()
+    assert (one.badge.state, two.badge.state) == ("ok", "ok")
+    assert one.time.text() == "3.160 s" and two.time.text() == "2.000 s"
+    assert panel.finish_button.isEnabled()
+    # The mark sits on the fixed file's instant; no prompt covers the curves.
+    assert pick._mark == pytest.approx(2.) and not pick._prompt
+    c.set_shift(b, 0.)
+    assert not panel.finish_button.isEnabled()
+    c.cancel()
+    assert pick._mark is None
+    # Three files: a point on the fixed one leaves two candidates.
+    assert c.start()
+    click_sample(qtbot, w.canvas_time, 0, 2.)
+    assert two.text.full_text() == "再点要移动的那份里的同一处"
+    c.cancel()
+
+
+def test_panel_dots_use_the_drawn_curve_colors(host, qapp):
+    w, view, c, (a, b, d), _ = host
+    assert c.start()
+    dots = w.inspector.align_panel.dots
+    canvas = w.canvas_time
+    drawn = [canvas.channel_data[key][2] for key, _, _ in canvas._channel_lines.composite_items()]
+    assert len(set(drawn)) == 3
+    assert [dots[f].color for f in (a, b, d)] == drawn
+    c.cancel()
+
+
+def test_file_card_label_says_why_it_cannot_start(host, qtbot, qapp):
+    w, view, c, (a, b, d), messages = host
+    assert c.start()
+    c.set_shift(b, -.05)
+    c.finish()
+    view.checked = [(b, "torque")]
+    w._apply_active_view(0)
+    qapp.processEvents()
+    qtbot.mouseClick(w.navigator.file_row_for(b)._btn_alignment, Qt.LeftButton)
+    assert not c.active
+    assert messages[-1][0] == "至少要有两份文件的曲线在图上"

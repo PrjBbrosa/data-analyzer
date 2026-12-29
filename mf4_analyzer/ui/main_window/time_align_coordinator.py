@@ -8,6 +8,7 @@ from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QObject, QTimer, Qt
 from PyQt5.QtWidgets import QApplication, QAbstractSpinBox, QComboBox, QLineEdit, QWidget
 
+from ..inspector_sections.time_align import NEXT_POINT
 from ..plot_risk import PlotRiskLevel
 from ..time_alignment import alignment_caption, move_remarks, shift_text, shifts_for, with_shift
 from ..time_xaxis import CHANNEL_MODE, CustomXAxisSpec
@@ -40,6 +41,7 @@ class TimeAlignCoordinator(QObject):
         self._first = self._pair = None
         self._steps = {}
         self._approved = self._initial_risk = None
+        self._undo = None
         self._refresh = self._timer(self.refresh)
         self._redraw = self._timer(self.flush)
         panel.start_requested.connect(self.start)
@@ -48,13 +50,20 @@ class TimeAlignCoordinator(QObject):
         panel.clear_requested.connect(self.reset_file)
         panel.nudge_requested.connect(self.nudge)
         panel.shift_requested.connect(self.set_shift)
-        window.navigator.alignment_requested.connect(self.start)
+        window.navigator.alignment_requested.connect(self.start_from_card)
         window.navigator.channels_changed.connect(self.reset_pick)
         window.navigator.visibility_changed.connect(self.reset_pick)
         window.chart_stack.focus_changed.connect(self.schedule)
         window.toolbar.mode_changed.connect(self.schedule)
         window.view_manager.active_changed.connect(self.schedule)
         window.view_manager.views_changed.connect(self.schedule)
+        for moved_on in (
+            window.navigator.channels_changed, window.navigator.visibility_changed,
+            window.chart_stack.focus_changed, window.toolbar.mode_changed,
+            window.view_manager.active_changed, window.view_manager.views_changed,
+            window.inspector.plot_time_requested,
+        ):
+            moved_on.connect(self._drop_undo)
         self.watch(window.canvas_time)
         self.schedule()
 
@@ -66,6 +75,7 @@ class TimeAlignCoordinator(QObject):
 
     def watch(self, canvas):
         canvas.chart_rebuilt.connect(self.schedule)
+        canvas.chart_rebuilt.connect(self._drop_undo)
         canvas.presentation_content_invalidated.connect(self.schedule)
         canvas.align_pick.picked.connect(self._pick)
         canvas.align_pick.hovered.connect(self._hover)
@@ -99,6 +109,11 @@ class TimeAlignCoordinator(QObject):
 
     def _name(self, fid):
         return self.window.files[fid].short_name
+
+    def _full_name(self, fid):
+        """The panel elides to its own width; a pre-shortened name would lose twice."""
+        fd = self.window.files[fid]
+        return f"{fd.filepath.stem} ·{fd.label_suffix}" if fd.label_suffix else fd.filepath.stem
 
     def reason(self):
         state, canvas = self._focus()
@@ -137,22 +152,47 @@ class TimeAlignCoordinator(QObject):
             return
         ref = self._reference or state.time_alignment.get("reference")
         shifts = shifts_for(state, w.files)
+        colors = canvas.align_pick.colors()
         rows = []
         for group in self._groups(state):
             fid = group[0]
-            rows.append(dict(fid=fid, label=self._name(fid), reference=ref in group,
-                             shift=shifts.get(fid, 0.), interval=self._steps.get(fid)))
+            rows.append(dict(fid=fid, label=self._full_name(fid), title=w.files[fid].filename,
+                             reference=ref in group, shift=shifts.get(fid, 0.),
+                             interval=self._steps.get(fid),
+                             color=next((colors[f] for f in group if f in colors), None)))
         first, second = self._pair or (self._first, None)
         def point(sample):
-            return (self._name(sample.source[0]), sample.x) if sample else None
+            return (self._full_name(sample.source[0]), sample.x) if sample else None
 
         self.panel.project(rows, active=self.active, reason=self.reason(), readonly=readonly,
-                           first=point(first), second=point(second))
+                           first=point(first), second=point(second),
+                           prompt=self._next_prompt(self._full_name),
+                           edited=self.active and state.time_alignment != self._initial)
         w.navigator.set_alignment_labels({fid: shift_text(value) for fid, value in shifts.items()})
+
+    def _next_prompt(self, name=None):
+        """Say which file the second point belongs to, by name when only one can."""
+        name = name or self._name
+        if self._first is None:
+            return NEXT_POINT
+        ref = self._group(self._reference)
+        if self._first.source[0] not in ref:
+            return f"再点 {name(self._reference)} 里的同一处"
+        movable = [group for group in self._groups(self.owner) if group != ref]
+        if len(movable) == 1:
+            return f"再点 {name(movable[0][0])} 里的同一处"
+        return "再点要移动的那份里的同一处"
+
+    def start_from_card(self, fid):
+        if self.active or self.start(fid):
+            return
+        if reason := self.reason():
+            self.window.toast(reason, "warning")
 
     def start(self, fid=None):
         if self.active or self.window._time_render_busy() or self.reason():
             return False
+        self._drop_undo()
         self.owner, self.canvas = self._focus()
         state, pick = self.owner, self.canvas.align_pick
         self._initial_risk = self.window._accepted_plot_risk(self.canvas)
@@ -175,7 +215,7 @@ class TimeAlignCoordinator(QObject):
     def reset_pick(self, *_):
         if self._current():
             self._first = self._pair = None
-            self.canvas.align_pick.begin("在曲线上点一个特征")
+            self.canvas.align_pick.begin("点一个好认的特征，例如换向的边沿")
         self.schedule()
 
     def _proposal(self, sample):
@@ -192,7 +232,8 @@ class TimeAlignCoordinator(QObject):
         if not self._current():
             return
         if not self._first:
-            self.canvas.align_pick.set_preview(sample)
+            self.canvas.align_pick.set_preview(
+                sample, f"{self._name(sample.source[0])}  {sample.x:.3f} s" if sample else "")
             return
         proposal = self._proposal(sample) if sample else None
         if not proposal:
@@ -209,11 +250,9 @@ class TimeAlignCoordinator(QObject):
             ref = self._group(self._reference)
             if sample.source[0] in ref:
                 allowed = set(self.owner.attached_file_ids).difference(ref)
-                prompt = "再点要移动的那份里的同一处"
             else:
                 allowed = ref
-                prompt = f"再点 {self._name(self._reference)} 里的同一处"
-            self.canvas.align_pick.begin(prompt, allowed, sample)
+            self.canvas.align_pick.begin(self._next_prompt(), allowed, sample)
             self.refresh()
         elif proposal := self._proposal(sample):
             fid, value, step = proposal
@@ -223,7 +262,8 @@ class TimeAlignCoordinator(QObject):
             if self.set_shift(fid, value):
                 self._pair = first, sample
                 self._first = None
-                self.canvas.align_pick.begin("已对齐，可微调或重新点选")
+                anchor = first if first.source[0] in self._group(self._reference) else sample
+                self.canvas.align_pick.begin("", mark=anchor.x)
                 self.refresh()
 
     def nudge(self, fid, count):
@@ -360,7 +400,14 @@ class TimeAlignCoordinator(QObject):
             return True
 
         message = alignment_caption(state, w.files) or "已清除对齐"
+        self._undo = undo
         w.toast(message, "success", actions=(("撤销", undo),))
+
+    def _drop_undo(self, *_):
+        """The offer belongs to the moment right after the edit it reverts."""
+        if self._undo is not None:
+            undo, self._undo = self._undo, None
+            self.window._toast.dismiss_action(undo)
 
     def before_remove(self, fids):
         if self.active and set(fids).intersection(self.owner.attached_file_ids):
