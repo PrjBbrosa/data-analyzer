@@ -57,7 +57,7 @@ from ...ui_kit.widgets import SearchField
 from .. import hints
 from .._color_utils import DEFAULT_CHANNEL_COLOR, RECORD_CURVE_FALLBACK_COLOR
 from ..axis_group_palette import axis_group_color
-from ..data_color import display_data_color, file_palette_colors
+from ..data_color import FilePaletteColor, display_data_color, file_palette_colors
 from ...ui_kit.themes.active import SURFACE_COLORS
 from ..channel_drag import (
     INTERNAL_CHANNEL_MIME,
@@ -3778,12 +3778,11 @@ class MultiFileChannelWidget(QWidget):
         return defaults
 
     def get_channel_color_overrides(self):
-        """Return explicit colors that differ from the file palette default."""
-        defaults = self._palette_default_colors()
+        """Keep manual colors even when a new palette uses the same RGB."""
         return {
             key: color
             for key, color in self._colors.items()
-            if color != defaults.get(key)
+            if not isinstance(color, FilePaletteColor)
         }
 
     def set_channel_colors(self, colors):

@@ -36,27 +36,48 @@ _NEUTRAL_CHROMA = 0.02
 # File palette colors that need more separation in curves and swatches.
 # This table is used only when the caller knows the color came from a file
 # palette slot. The same hex entered by a user follows the continuous map.
+# Regenerate alongside FILE_PALETTES with scripts/search_file_palettes.py.
 _GRAPHITE_CALIBRATED = {
-    "#334155": "#919694",
-    "#6d28d9": "#aa91ff",
-    "#8b5cf6": "#d0adff",
-    "#9f1239": "#fb5f9d",
-    "#a78bfa": "#ddc7ff",
-    "#b91c1c": "#ff7364",
-    "#be123c": "#f276aa",
-    "#c2410c": "#f39b4e",
-    "#dc2626": "#ff8c79",
-    "#ea580c": "#ffc469",
-    "#ef4444": "#ffaf9d",
-    "#f43f5e": "#ffacda",
-    "#f87171": "#ffceca",
-    "#f97316": "#ffd585",
-    "#fb7185": "#ffc6ef",
-    "#fb923c": "#ffe6aa",
-}
-_LIGHT_CALIBRATED = {
-    "#f43f5e": "#c02672",
-    "#fb7185": "#d93994",
+    "#1064b1": "#67acf9",
+    "#cd771e": "#dc7e17",
+    "#26a681": "#b6fee2",
+    "#4e4202": "#e6ca3f",
+    "#a54170": "#feb0cf",
+    "#147611": "#64ac5f",
+    "#652651": "#bf86aa",
+    "#4c8ab0": "#99d6fd",
+    "#832f73": "#cb7ab9",
+    "#4e5d0a": "#acc650",
+    "#a878c5": "#e8c5ff",
+    "#879514": "#edfbae",
+    "#033c5c": "#289ee4",
+    "#af4e00": "#ff9153",
+    "#12929d": "#40dcea",
+    "#542c04": "#fdc59b",
+    "#60110d": "#eca499",
+    "#37236c": "#9a89e4",
+    "#287f86": "#05c7d4",
+    "#a8940f": "#f9e264",
+    "#735e0c": "#af9539",
+    "#853d8c": "#f69ffe",
+    "#044227": "#74fdb5",
+    "#2d9235": "#6cc76e",
+    "#b64351": "#e3767e",
+    "#055042": "#86ddc6",
+    "#6a6fcf": "#b0b8f9",
+    "#b78d57": "#f7b45b",
+    "#24a1a1": "#0cacac",
+    "#1e3073": "#6e90f5",
+    "#6a7608": "#94a413",
+    "#704471": "#d786d9",
+    "#979358": "#ece695",
+    "#896815": "#caa34c",
+    "#5c034b": "#ec98d3",
+    "#0f536d": "#57cafc",
+    "#127b60": "#3fbb97",
+    "#655cae": "#928fc6",
+    "#0f4d07": "#86d97c",
+    "#873026": "#f97b69",
 }
 
 
@@ -170,8 +191,7 @@ def file_palette_pairs(palette: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
                 for start in range(0, len(CHANNEL_PALETTE_EXTENSION), group_size)
                 for slot in range(group_size)
             )
-            calibrated = tuple((_LIGHT_CALIBRATED.get(light, light), dark) for light, dark in shown)
-            return calibrated + extension
+            return shown + extension
     return shown
 
 

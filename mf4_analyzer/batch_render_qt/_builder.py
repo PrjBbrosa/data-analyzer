@@ -79,6 +79,7 @@ from ..ui_kit.ticks_math import (
     pad_y_extent,
 )
 from ..batch_statistics import display_x
+from ..data_display_color import display_color
 
 from ._models import (
     BatchFrfFigureSpec,
@@ -1579,6 +1580,8 @@ class _SceneBuilder:
             color = self._series_colors[color_key]
         else:
             color = SERIES_COLORS[self._color_index % len(SERIES_COLORS)]
+            if self.theme.name == "dark":
+                color = display_color("graphite", color, file_palette_default=True)
             self._color_index += 1
             if color_key is not None:
                 self._series_colors[color_key] = color

@@ -362,9 +362,9 @@ TMPDIR=/tmp PYTHONPATH=. .venv/bin/python scripts/benchmark_timedomain_interacti
 
 ## M8 默认曲线配色
 
-规则：§11.4。先确认 D2。没有答复时可以做到第 4 步，**不提交**。
+规则：§11.4。D2 已确认，旧项目默认色跟随新配色，手动色保留。
 
-**文件**：`mf4_analyzer/_channel_palette.py`、`mf4_analyzer/ui/widgets/channel_tree.py`、`mf4_analyzer/ui/data_color.py`、`mf4_analyzer/_palette.py`、`mf4_analyzer/data_display_color.py`、`scripts/report_graphite_data_colors.py`、`tests/test_data_display_color.py`。
+**文件**：`scripts/search_file_palettes.py`、`mf4_analyzer/batch_render_qt/_builder.py`、相关回归用例、`mf4_analyzer/_channel_palette.py`、`mf4_analyzer/ui/widgets/channel_tree.py`、`mf4_analyzer/ui/data_color.py`、`mf4_analyzer/_palette.py`、`mf4_analyzer/data_display_color.py`、`scripts/report_graphite_data_colors.py`、`tests/test_data_display_color.py`。
 
 **步骤**
 
@@ -372,11 +372,9 @@ TMPDIR=/tmp PYTHONPATH=. .venv/bin/python scripts/benchmark_timedomain_interacti
 1. 写搜索脚本 `scripts/search_file_palettes.py`，固定随机种子，约束按 §11.4 的表。前两组的前三色固定为已认可的六色。
 2. 输出 5×8 的颜色表和每项的最差值。达不到的条件如实列出，由用户取舍，不自行放宽。
 3. 替换 `FILE_PALETTES`，重做 `_GRAPHITE_CALIBRATED`，删掉失效的 `_LIGHT_CALIBRATED` 条目。重算冲突扩展色，并复核前 50 色 OKLab 距离、对比度和两主题扩展色色相。
-4. 出对比页：1、2、3、5 个文件叠加，时域、频谱、频响，两套主题，批处理导出图。用户看过再继续。
-5. 旧项目按 D2 处理：
-   - 接受变化：加用例证明手动改过的颜色不变，默认色用新值。
-   - 保留旧色：**本模块停下，另写一份小规格。** 它要改项目文件，涉及版本号、另存和旧版兼容，不在这里顺带做。
-6. 更新说明里写明旧项目的曲线颜色会变。
+4. 出对比页：1、2、3、5 个文件叠加，时域、频谱、频响，两套主题，批处理导出图。界面频响按输出对独立取色，作为不变对照。实拍发现深底批处理直接使用新白底色时，最低对比度只有 1.72∶1。按导出背景在第一组中取相应颜色，补测白底、透明、深底及批处理频响。
+5. 用旧色表保存一个同时含默认色和手动色的项目，再用实际新色表重开。验证默认色更新、手动色保留，手动色恰好等于新默认色时也不丢失。
+6. 在 `README.md` 待发布更新中说明旧项目的配色变化。
 
 **要改的现有用例**：先列出和默认配色真正有关的用例，约 40 个测试文件里出现过旧颜色，大多数只是随手用的示例色，不要批量替换。
 
@@ -384,7 +382,7 @@ TMPDIR=/tmp PYTHONPATH=. .venv/bin/python scripts/benchmark_timedomain_interacti
 grep -rlE 'FILE_PALETTES|get_color_palette|_palette_default|get_channel_color_overrides' tests --include='*.py'
 ```
 
-**跑**：`tests/test_data_display_color.py` · `tests/test_batch_render_qt.py` · `tests/test_batch_qt_render_parity.py` · `test_channel_widget.py` · `test_channel_widget_setters.py` · `test_file_navigator.py` · `test_view_state_isolation.py` · `test_recolor_navigator_swatch_sync.py` · `test_pg_multifile_samename_curves.py` · `test_view_template_thumb.py` · `test_chart_color_readback.py` · `test_project_session.py`
+**跑**：`tests/test_data_display_color.py` · `tests/test_batch_render_qt.py` · `tests/test_batch_render_qt_frf.py` · `tests/test_batch_qt_render_parity.py` · `test_channel_widget.py` · `test_channel_widget_setters.py` · `test_file_navigator.py` · `test_view_state_isolation.py` · `test_recolor_navigator_swatch_sync.py` · `test_pg_multifile_samename_curves.py` · `test_view_template_thumb.py` · `test_chart_color_readback.py` · `test_project_session.py`
 
 **允许移位**：无。
 
@@ -410,6 +408,14 @@ grep -rlE 'FILE_PALETTES|get_color_palette|_palette_default|get_channel_color_ov
 | M3 | 已提交 | `243c2c4c` | 859 项及 2 项采集样式检查通过。156 场景无移位 | 未验证 |
 | M4 | 已提交 | `e4da9a87` | 样式 1，90 个主界面像素变化限于工具栏，66 个其他场景一致 | 未验证 |
 | M5 | 已提交 | `4648499c` | 394 项通过。卡片位移 0/4/8 px | 未验证 |
-| M6 | 未开始 | | | |
-| M7 | 性能超限，阴影暂缓 | 仅提交计时探针 | A/B p95 10.391→10.035 ms，拖动卡片 1.166→1.491 ms（+27.9%），8 组导出及复制哈希一致 | 未验证 |
-| M8 | 未开始 | | | |
+| M6 | 已提交 | `2ad41929` | 502 项通过，3 项跳过。156 张静态图一致，另拍两主题各 8 种提示。成功、警告、错误、带按钮及隐藏底栏时的浮层矩形均不变 | 未验证 |
+| M7 | 性能超限，阴影暂缓 | `ca6ee9bb` 仅计时探针 | A/B p95 10.391→10.035 ms，拖动卡片 1.166→1.491 ms（+27.9%），8 组导出及复制哈希一致 | 未验证 |
+| M8 | 已提交，D2 已确认 | 本次 M8 提交 | 定向检查 589 项通过，确认 D2 后补测 49 项通过，180 项慢测未选。156 场景无移位，28 组画布与导出对比，含 8 组频响画面完全一致。旧项目手动同色、切换 View、两主题、重开及显式重置通过 | 未验证 |
+
+### 12-30 验收说明
+
+- 在 macOS Cocoa 上使用合成数据复拍。每个模块的 156 场景对照均无清单外移位。图像与定向测试是不同证据。未验证 Windows 打包版，也未做九模块全部提交后的整体验收。
+- 主题来回切换在 1440×900 的主窗口仍有少量图标和文字像素与冷启动不同。基线 `814ffc38` 的 5,184,000 个设备像素中有 2,453 个不同，M6 和 M8均为 2,501 个。M8的 193 个可见控件在切换前后的几何、字体和字重相同。保留此差异，不能据此认定像素完全相同。
+- M7 只提交性能探针。阴影在读数卡拖动时超出 5% 上限，已从工作树撤下，保留本地补丁。
+- M8的前两组各取前三色，正常和红绿色觉缺陷模拟最小色差分别为浮光 19.59 / 10.29、夜曲 17.40 / 9.49。涉及第 3～5 组的组合中，只有浮光的第 2、3 组同时达到 15 和 8 两项目标。调整了 27 对冲突的扩展色，5 组前 50 色在两主题下最小 OKLab 距离为 0.04556。深底批处理 8 色最低对比度复测为 6.20∶1。
+- 复核 `main@62dc48b6` 与分支 `2ad41929` 的共同改动，逐文件三方预检发现 `main_window/window.py`、`widgets/toast.py`、`inspector/panel.qss`、`docs/lessons-learned/INDEX.md` 有文本冲突。合并时须保留下一步操作关闭撤销提示的行为，并复测文件卡、图标和参数区。未实际合并。

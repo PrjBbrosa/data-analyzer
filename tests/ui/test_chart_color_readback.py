@@ -180,11 +180,11 @@ def test_light_graphite_light_round_trip_keeps_only_the_users_edit(operation):
 
 
 @pytest.mark.parametrize("theme,expected", [
-    ("precision_light", ["#ef4444", "#ef4444"]),
-    ("graphite", ["#ffaf9d", "#ffada5"]),
+    ("precision_light", ["#1064b1", "#1064b1"]),
+    ("graphite", ["#67acf9", "#64aeff"]),
 ])
 def test_same_hex_paints_as_default_or_override_by_source_identity(theme, expected):
     report = _theme_process(theme, {}, "file_palette")
-    assert report["stored"] == ["#ef4444", "#ef4444"]
-    assert report["overrides"] == [["f2", "torque", "#ef4444"]]
+    assert report["stored"] == ["#1064b1", "#1064b1"]
+    assert report["overrides"] == [["f2", "torque", "#1064b1"]]
     assert report["time"] == report["spectrum"] == report["preview"] == expected

@@ -62,13 +62,13 @@ def _file_palette_projection():
     from mf4_analyzer.ui.pg_canvas.canvas import TimeDomainCanvasPG
     from mf4_analyzer.ui.widgets.channel_tree import MultiFileChannelWidget
 
-    channels = ["first", "second", "torque"]
+    channels = ["torque", "second", "third"]
     frame = pd.DataFrame({name: np.arange(120, dtype=float) for name in channels})
     sources = MultiFileChannelWidget()
-    sources.add_file("f1", FileData("defaults.csv", frame, channels, {}, idx=2, fs=100))
+    sources.add_file("f1", FileData("defaults.csv", frame, channels, {}, idx=0, fs=100))
     sources.add_file("f2", FileData("override.csv", frame, channels, {}, idx=0, fs=100))
     sources.set_attached_file_ids(["f1", "f2"])
-    sources.set_channel_colors({("f2", "torque"): "#ef4444"})
+    sources.set_channel_colors({("f2", "torque"): "#1064b1"})
     sources.set_checked_channels([("f1", "torque"), ("f2", "torque")])
     checked = sources.get_checked_channels()
 

@@ -291,6 +291,91 @@ def test_filter_intent_is_isolated_on_real_view_switch(qtbot, qapp, loaded_csv):
     assert any("Hz)" in row[0] for row in w._build_time_plot_data().rows)
 
 
+def test_old_project_manual_color_matching_new_palette_survives_views_and_themes(
+    qtbot, qapp, loaded_csv, tmp_path, monkeypatch,
+):
+    from mf4_analyzer.io.file_data import FileData
+    from mf4_analyzer.ui.data_color import FilePaletteColor, display_data_color
+    from mf4_analyzer.ui_kit import load_stylesheet, theme_runtime
+    from mf4_analyzer.ui_kit.themes.active import theme_id
+
+    # Write two channels with the old palette, then reopen using the real
+    # current palette. Only speed has a manual color, equal to its new default.
+    old_palette = ["#2563eb", "#059669"]
+    manual = "#1064b1"
+    monkeypatch.setattr(theme_runtime.theme_choice, "write_theme_preference", lambda name: True)
+    monkeypatch.setattr(theme_runtime.windows_shortcuts, "request_sync", lambda name: None)
+    project = tmp_path / "manual-color.tlproj"
+    with monkeypatch.context() as old:
+        old.setattr(FileData, "get_color_palette", lambda self: old_palette)
+        first = _make_loaded_window(qtbot, qapp, loaded_csv)
+        fid = _fid(first)
+        _set_checked(first, "speed", "torque")
+        assert first.navigator.get_channel_colors()[(fid, "torque")] == old_palette[1]
+        first.navigator.set_channel_colors({(fid, "speed"): manual})
+        first.plot_time()
+        _flush(qapp)
+        first.save_project(project)
+        first.close()
+
+    def reopen():
+        window = MainWindow()
+        qtbot.addWidget(window)
+        window.open_project(project)
+        wait_for_imports(window)
+        _flush(qapp)
+        return window
+
+    def assert_manual(window):
+        key = (_fid(window), "speed")
+        assert window.navigator.get_channel_color_overrides() == {key: manual}
+        colors = window.navigator.get_channel_colors()
+        assert type(colors[key]) is str
+        assert _palette_color(window, key[0], "speed") == manual
+        default = colors[(key[0], "torque")]
+        assert isinstance(default, FilePaletteColor)
+        assert default == "#cd771e"
+        leaf = window.channel_list.tree.topLevelItem(0).child(0)
+        swatch = leaf.icon(0).pixmap(22, 22).toImage()
+        pixel = swatch.pixelColor(swatch.width() // 2, swatch.height() // 2)
+        assert pixel.name() == display_data_color(manual)
+
+    restored = reopen()
+    assert_manual(restored)
+    key = (_fid(restored), "speed")
+    _new_attached_view(restored, qapp, key[0])
+    assert restored.view_manager.active == 1
+    _set_checked(restored, "speed")
+    assert isinstance(restored.navigator.get_channel_colors()[key], FilePaletteColor)
+    assert restored.navigator.get_channel_color_overrides() == {}
+    restored._switch_view(0)
+    _flush(qapp)
+    assert restored.view_manager.active == 0
+    assert_manual(restored)
+
+    original = theme_id()
+    previous_sheet = qapp.styleSheet()
+    load_stylesheet(qapp)
+    try:
+        for theme in ("graphite", "precision_light"):
+            theme_runtime.switch_theme(qapp, theme)
+            _flush(qapp)
+            assert theme_id() == theme
+            assert_manual(restored)
+    finally:
+        theme_runtime.switch_theme(qapp, original)
+        qapp.setStyleSheet(previous_sheet)
+
+    restored.save_project(project)
+    again = reopen()
+    assert_manual(again)
+    again.navigator.restore_channel_color_overrides({})
+    again.save_project(project)
+    reset = reopen()
+    assert reset.navigator.get_channel_color_overrides() == {}
+    assert isinstance(reset.navigator.get_channel_colors()[(_fid(reset), "speed")], FilePaletteColor)
+
+
 def test_color_overrides_survive_uncheck_hide_and_do_not_bleed(
     qtbot, qapp, loaded_csv,
 ):
