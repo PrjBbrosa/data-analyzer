@@ -1569,6 +1569,19 @@
       "suggested_extra_gates": []
     },
     {
+      "id": "ui_geometry",
+      "label": "Qt widget geometry capture and comparison",
+      "source_paths": [
+        "scripts/check_ui_geometry.py",
+        "scripts/ui_geometry_compare.py",
+        "scripts/ui_geometry_scenes.py",
+        "scripts/ui_geometry_allow/",
+        "scripts/capture_qss_offscreen_baseline.py"
+      ],
+      "owner_tests": ["tests/test_ui_geometry_check.py"],
+      "boundary_tests": []
+    },
+    {
       "id": "qss_sheet",
       "label": "Application QSS",
       "source_paths": [
