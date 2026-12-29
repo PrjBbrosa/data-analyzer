@@ -182,7 +182,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **要改的现有用例**：`test_inspector.py` 和 `test_surface_layering.py` 里写死了字重和字号，按 §8 更新。`test_cursor_pill_formatting.py` 里的 `650` 改为新值。改的是数值，不删断言。
 
-**跑**：`test_inspector.py` · `test_inspector_axis_fold.py` · `test_inspector_width_cap.py` · `test_inspector_first_show_layout.py` · `test_surface_layering.py` · `test_cursor_pill_formatting.py` · `test_cursor_table_layout.py` · `test_cursor_layout_stability.py` · `test_toolbar.py` · `test_view_tabbar.py` · `test_batch_method_buttons.py` · `test_batch_input_panel.py` · `test_batch_toolbar.py` · `test_view_template_manager.py` · `test_view_template_popups.py` · `tests/ui_kit/test_control_height_scale.py` · `tests/ui_kit/test_segmented_choice.py` · `tests/ui_kit/test_message_dialog.py` · 样式组
+**跑**：`tests/ui_kit/test_type_scale.py` · `test_inspector.py` · `test_inspector_axis_fold.py` · `test_inspector_width_cap.py` · `test_inspector_first_show_layout.py` · `test_surface_layering.py` · `test_cursor_pill_formatting.py` · `test_cursor_table_layout.py` · `test_cursor_layout_stability.py` · `test_toolbar.py` · `test_view_tabbar.py` · `test_batch_method_buttons.py` · `test_batch_input_panel.py` · `test_batch_toolbar.py` · `test_view_template_manager.py` · `test_view_template_popups.py` · `tests/ui_kit/test_control_height_scale.py` · `tests/ui_kit/test_segmented_choice.py` · `tests/ui_kit/test_message_dialog.py` · 样式组
 
 **允许移位**：文字控件的 `w`，以及同一行后续控件的 `x`。不许有 `y` 和 `h`。
 
@@ -408,7 +408,7 @@ grep -rlE 'FILE_PALETTES|get_color_palette|_palette_default|get_channel_color_ov
 | M1 | 已提交 | `9215b8d4`、`60d98e7d` | 563 项通过，另复测选中字色。仅删除两组蓝块和子控件 | 未验证 |
 | M2 | 未开始 | | | |
 | M3 | 已提交 | `243c2c4c` | 859 项及 2 项采集样式检查通过。156 场景无移位 | 未验证 |
-| M4 | 未开始 | | | |
+| M4 | 已提交 | `e4da9a87` | 样式 1，90 个主界面像素变化限于工具栏，66 个其他场景一致 | 未验证 |
 | M5 | 已提交 | `4648499c` | 394 项通过。卡片位移 0/4/8 px | 未验证 |
 | M6 | 未开始 | | | |
 | M7 | 未开始 | | | |

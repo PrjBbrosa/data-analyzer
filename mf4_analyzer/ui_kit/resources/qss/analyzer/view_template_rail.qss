@@ -16,8 +16,8 @@ QFrame#viewTemplatePopup {
     border-radius: 10px;
 }
 QLabel#viewTemplateHeading {
-    font-size: 14px;
-    font-weight: 700;
+    font-size: 13px;
+    font-weight: 600;
 }
 QListView#viewTemplateRows {
     background-color: transparent;
@@ -44,7 +44,7 @@ QFrame#viewTemplatePopup QToolButton#viewTemplateAction:disabled {
 QFrame#viewTemplatePopup QLabel#viewTemplateField,
 QFrame#viewTemplatePopup QLabel#viewTemplateNew {
     color: {{SURFACE_ACTIVE_TEXT}};
-    font-weight: 600;
+    font-weight: 400;
 }
 QFrame#viewTemplatePopup QLabel#viewTemplateRemoved {
     color: {{SURFACE_WARNING_TEXT}};

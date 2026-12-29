@@ -17,7 +17,10 @@ QFrame#segmentedChoice QPushButton[role="choice"] {
     border-radius: 4px;
     background-color: transparent;
     color: {{CONTROL_TEXT_MUTED}};
-    font-weight: 700;
+    font-weight: 400;
+}
+QFrame#segmentedChoice QPushButton[role="choice"][checked="true"] {
+    font-weight: 600;
 }
 QFrame#segmentedChoice QPushButton[role="choice"]:hover {
     background-color: transparent;

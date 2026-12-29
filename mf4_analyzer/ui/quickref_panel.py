@@ -64,7 +64,7 @@ _QSS = """
     }
     QWidget#quickrefHeader { background-color: transparent; }
     QLabel#quickrefTitle {
-        color: {{QUICKREF_TITLE_TEXT}}; font-size: 18px; font-weight: 700;
+        color: {{QUICKREF_TITLE_TEXT}}; font-size: 15px; font-weight: 600;
         background: transparent;
     }
     QLabel#quickrefSubtitle {
@@ -135,7 +135,7 @@ _QSS = """
         border-radius: 10px;
     }
     QLabel#quickrefGroupTitle {
-        color: {{QUICKREF_GROUP_TITLE_TEXT}}; font-size: 13px; font-weight: 700;
+        color: {{QUICKREF_GROUP_TITLE_TEXT}}; font-size: 13px; font-weight: 600;
         background: transparent;
     }
     QLabel#quickrefGroupNote {
@@ -149,7 +149,7 @@ _QSS = """
         color: {{QUICKREF_BODY_TEXT}}; font-size: 13px; background: transparent;
     }
     QLabel#quickrefDesc[mode="true"] {
-        color: {{QUICKREF_TITLE_TEXT}}; font-weight: 700;
+        color: {{QUICKREF_TITLE_TEXT}}; font-weight: 600;
     }
     QLabel#quickrefSub {
         color: {{QUICKREF_CAPTION_TEXT}}; font-size: 11px; background: transparent;
@@ -175,8 +175,8 @@ _QSS = """
         color: {{QUICKREF_SOON_TEXT}};
         border-radius: 4px;
         padding: 0px 6px;
-        font-size: 10px;
-        font-weight: 700;
+        font-size: 11px;
+        font-weight: 600;
     }
     QLabel#quickrefPlus {
         color: {{QUICKREF_CAPTION_TEXT}}; font-size: 11px; background: transparent;

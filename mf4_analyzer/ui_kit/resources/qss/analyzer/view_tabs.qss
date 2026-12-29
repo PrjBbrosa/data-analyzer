@@ -60,7 +60,7 @@ QWidget#viewTabBar QTabBar#viewTabs::tab {
     background-color: transparent;
     color: {{SURFACE_BADGE_TEXT}};
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
 }
 
 /* Compact density — ViewTabBar._set_density sets density="compact" once the
@@ -80,6 +80,7 @@ QWidget#viewTabBar QTabBar#viewTabs::tab:hover {
 }
 
 QWidget#viewTabBar QTabBar#viewTabs::tab:selected {
+    font-weight: 600;
     background-color: {{VIEW_TAB_SELECTED_BG}};
     border-color: {{VIEW_TAB_SELECTED_EDGE}};
     /* Reserve the same 2px while the tab bar paints the section marker. */
@@ -95,7 +96,7 @@ QWidget#viewTabBar QLineEdit#viewTabRenameEditor {
     padding: 0 9px;
     color: {{VIEW_TAB_SELECTED_TEXT}};
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
     selection-background-color: {{WORKSPACE_VIEW_TAB_RENAME_EDITOR_SELECTION_BG}};
     selection-color: {{WORKSPACE_VIEW_TAB_RENAME_EDITOR_SELECTION_TEXT}};
 }
@@ -113,7 +114,7 @@ QWidget#viewTabBar QPushButton#viewTabPlus {
     border-radius: 4px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_EMPHASIS_TEXT}};
-    font-weight: 700;
+    font-weight: 400;
 }
 
 QWidget#viewTabBar QPushButton#viewTabPlus:hover {
@@ -144,12 +145,12 @@ QWidget#viewTabBar QPushButton#viewTabOverflow {
     max-height: 22px;
     margin: 3px 0 1px 2px;
     padding: 0;
-    font-size: 10px;
+    font-size: 11px;
     border: 1px solid {{SURFACE_STRONG_HAIRLINE}};
     border-radius: 4px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_EMPHASIS_TEXT}};
-    font-weight: 700;
+    font-weight: 600;
 }
 
 QWidget#viewTabBar QPushButton#viewTabOverflow:hover {
@@ -179,7 +180,7 @@ QWidget#viewOverflowHeader {
 QLabel#viewOverflowTitle {
     color: {{WORKSPACE_VIEW_OVERFLOW_TITLE_TEXT}};
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 600;
 }
 
 QLabel#viewOverflowCount {
@@ -187,8 +188,8 @@ QLabel#viewOverflowCount {
     border-radius: 6px;
     background-color: {{VIEW_MENU_SELECTED_BG}};
     color: {{WORKSPACE_VIEW_OVERFLOW_COUNT_TEXT}};
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
 }
 
 QScrollArea#viewOverflowList {
@@ -245,6 +246,10 @@ QPushButton#viewOverflowRowName {
     text-align: left;
 }
 
+QWidget#viewOverflowRow[current="true"] QPushButton#viewOverflowRowName {
+    font-weight: 600;
+}
+
 QPushButton#viewOverflowRowName:hover {
     color: {{VIEW_MENU_NAME_HOVER}};
 }
@@ -258,8 +263,8 @@ QLabel#viewOverflowCurrentChip {
     border-radius: 4px;
     background-color: {{VIEW_MENU_CURRENT_BG}};
     color: {{VIEW_MENU_CURRENT_TEXT}};
-    font-size: 9px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
 }
 
 QPushButton#viewOverflowRowClose {
@@ -267,7 +272,7 @@ QPushButton#viewOverflowRowClose {
     border-radius: 6px;
     background-color: transparent;
     color: {{VIEW_MENU_CLOSE_TEXT}};
-    font-size: 16px;
+    font-size: 15px;
 }
 
 QPushButton#viewOverflowRowClose:hover {
@@ -348,7 +353,7 @@ QWidget#viewTabBar QPushButton#viewSplitClear {
     border-radius: 4px;
     background-color: {{WORKSPACE_VIEW_SPLIT_CLEAR_BG}};
     color: {{WORKSPACE_VIEW_SPLIT_CLEAR_TEXT}};
-    font-weight: 600;
+    font-weight: 400;
 }
 
 QWidget#viewTabBar QPushButton#viewSplitClear:hover {

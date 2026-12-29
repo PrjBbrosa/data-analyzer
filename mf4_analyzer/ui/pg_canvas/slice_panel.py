@@ -133,6 +133,10 @@ class _SliceDirToggle(QWidget):
     def _sync_buttons(self):
         self._btn_x.setChecked(self._dir == 'x')
         self._btn_y.setChecked(self._dir == 'y')
+        for button in (self._btn_x, self._btn_y):
+            if button.font().bold() != button.isChecked():
+                button.style().unpolish(button)
+                button.style().polish(button)
 
 
 class _SliceStrip(_CanvasBackref):

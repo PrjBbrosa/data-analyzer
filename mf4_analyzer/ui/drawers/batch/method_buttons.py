@@ -21,7 +21,7 @@ import math
 
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, QPointF, QRectF, QSize, Qt, pyqtSignal
-from PyQt5.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PyQt5.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PyQt5.QtWidgets import (
     QButtonGroup, QCheckBox, QComboBox, QFormLayout,
     QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QSizePolicy, QSpinBox,
@@ -163,7 +163,9 @@ class MethodButtonGroup(QWidget):
         return self.sizeHint()
 
     def _tab_width_for(self, button: QPushButton) -> int:
-        text_width = button.fontMetrics().horizontalAdvance(button.text())
+        font = button.font()
+        font.setBold(True)
+        text_width = QFontMetrics(font).horizontalAdvance(button.text())
         return max(_METHOD_TAB_MIN_WIDTH_PX, text_width + (2 * _METHOD_TAB_INSET_PX))
 
     def _preferred_width(self) -> int:
@@ -239,6 +241,10 @@ class MethodButtonGroup(QWidget):
             btn.setChecked(True)
         changed = method != self._current
         if changed:
+            # Qt 5 does not reapply a font when only the checked state changes.
+            for button in (self._buttons[self._current], btn):
+                button.style().unpolish(button)
+                button.style().polish(button)
             self._current = method
         # Target the new tab before receivers rebuild the form or change it again.
         self._follow_indicator(animate=animate)

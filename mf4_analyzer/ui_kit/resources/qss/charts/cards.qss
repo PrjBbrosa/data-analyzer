@@ -66,7 +66,7 @@ QWidget#sliceDirToggle QPushButton[role="slice-seg"] {
     background: transparent;
     color: {{CONTROL_TEXT_MUTED}};
     font-size: 11px;
-    font-weight: 500;
+    font-weight: 400;
     min-height: 20px;
     padding: 0 3px;
     border-radius: 6px;
@@ -74,6 +74,9 @@ QWidget#sliceDirToggle QPushButton[role="slice-seg"] {
 QWidget#sliceDirToggle QPushButton[role="slice-seg"]:hover {
     background-color: transparent;
     color: {{CONTROL_TEXT}};
+}
+QWidget#sliceDirToggle QPushButton[role="slice-seg"][checked="true"] {
+    font-weight: 600;
 }
 QWidget#sliceDirToggle QPushButton[role="slice-seg"]:checked {
     background-color: {{CONTROL_SURFACE_TOP}};

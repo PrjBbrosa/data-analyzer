@@ -136,10 +136,10 @@ def test_toolbar_mode_zone_keeps_button_positions_without_dividers(qtbot, qapp):
 
     tb = _show_main_toolbar(qtbot, qapp, width=980, load_qss=True)
     zone = tb._mode_zone
-    # Captured with Fusion before removing the two 8 px markers and 12 px gaps.
+    # Preserve the original zone width. The checked border no longer shifts siblings.
     for width, zone_width, button_lefts in (
-        (980, 268, [384, 428, 470, 512, 554]),
-        (1440, 468, [514, 598, 680, 762, 844]),
+        (980, 268, [385, 427, 469, 511, 553]),
+        (1440, 468, [515, 597, 679, 761, 843]),
     ):
         tb.resize(width, 44)
         qapp.processEvents()
@@ -1025,3 +1025,23 @@ def test_mouse_open_recent_restores_idle_edge_and_keyboard_focus_stays_visible(q
     btn.setFocus(Qt.TabFocusReason)
     qapp.processEvents()
     assert btn.hasFocus() and edge() != idle
+
+
+def test_mode_selection_keeps_horizontal_geometry_and_emphasizes_only_active(qtbot, qapp):
+    from PyQt5.QtGui import QFont, QFontMetrics
+
+    tb = _show_main_toolbar(qtbot, qapp, width=1440, load_qss=True)
+    buttons = _mode_buttons(tb)
+    for width in (1440, 980, 1440):
+        tb.resize(width, 44)
+        qapp.processEvents()
+        before = [(b.x(), b.width()) for b in buttons]
+        for selected in buttons:
+            selected.click()
+            qapp.processEvents()
+            assert [(b.x(), b.width()) for b in buttons] == before
+            for b in buttons:
+                assert b.font().weight() == (QFont.Bold if b is selected else QFont.Normal)
+                font = b.font()
+                font.setBold(True)
+                assert QFontMetrics(font).horizontalAdvance(b.text()) + b.iconSize().width() <= b.width()

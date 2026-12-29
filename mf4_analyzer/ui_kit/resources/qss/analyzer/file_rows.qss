@@ -26,11 +26,11 @@ QScrollArea#fileScroll {
 }
 QScrollArea#fileScroll > QWidget > QWidget { background-color: transparent; }
 
-/* Pane-level heading — 13/700, breathe via padding-right for tracking */
+/* Pane-level heading — 13/600, breathe via padding-right for tracking */
 QLabel#paneHeader {
     color: {{SURFACE_BODY_TEXT}};
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
     padding-right: 6px;
 }
 /* Numeric count — no fill, colored text only */

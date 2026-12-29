@@ -152,7 +152,7 @@ class _PresetHoverCard(QFrame):
             QLabel#presetHoverTitle {
                 color: {{WORKSPACE_PRESET_HOVER_TITLE_TEXT}};
                 font-size: 15px;
-                font-weight: 800;
+                font-weight: 600;
                 background: transparent;
             }
             QLabel#presetHoverSub,
@@ -167,12 +167,12 @@ class _PresetHoverCard(QFrame):
                 color: {{WORKSPACE_PRESET_HOVER_BADGE_TEXT}};
                 background-color: {{WORKSPACE_PRESET_HOVER_BADGE_BG}};
                 font-size: 12px;
-                font-weight: 700;
+                font-weight: 600;
             }
             QLabel#presetHoverSectionTitle {
                 color: {{WORKSPACE_PRESET_HOVER_SECTION_TITLE_TEXT}};
                 font-size: 12px;
-                font-weight: 800;
+                font-weight: 600;
                 background: transparent;
             }
             QWidget#presetHoverChipRow {
@@ -314,8 +314,8 @@ class _PresetHoverCard(QFrame):
         chip.style().polish(chip)
         chip.setTextFormat(Qt.RichText)
         chip.setText(
-            f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_LABEL_TEXT"]};font-weight:600;">{escape(str(label))}</span> '
-            f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_VALUE_TEXT"]};font-weight:800;">{escape(str(value))}</span>'
+            f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_LABEL_TEXT"]};font-weight:400;">{escape(str(label))}</span> '
+            f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_VALUE_TEXT"]};font-weight:600;">{escape(str(value))}</span>'
         )
         return chip
 
@@ -1310,7 +1310,7 @@ class PresetBar(QWidget):
                 f'padding:2px 6px;border:1px solid {WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_EDGE"]};'
                 f'border-radius:6px;background:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_BG"]};">'
                 f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_LABEL_TEXT"]};">{escape(label)}</span> '
-                f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_VALUE_TEXT"]};font-weight:700;">{escape(val)}</span>'
+                f'<span style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_CHIP_VALUE_TEXT"]};font-weight:600;">{escape(val)}</span>'
                 '</span>'
             )
         suffix = (
@@ -1321,7 +1321,7 @@ class PresetBar(QWidget):
         return (
             '<html><body style="font-family:Microsoft YaHei UI, PingFang SC, sans-serif;'
             f'font-size:12px;line-height:1.55;color:{WORKSPACE_COLORS["WORKSPACE_PRESET_SUMMARY_TEXT"]};">'
-            f'<div style="font-weight:700;font-size:13px;margin-bottom:3px;">{escape(name)}</div>'
+            f'<div style="font-weight:600;font-size:13px;margin-bottom:3px;">{escape(name)}</div>'
             f'<div style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_SUMMARY_SUB_TEXT"]};margin-bottom:6px;">已保存参数快照 · 不保存信号与 Fs</div>'
             f'<div>{"".join(items)}</div>'
             f'<div style="color:{WORKSPACE_COLORS["WORKSPACE_PRESET_SUMMARY_SUB_TEXT"]};margin-top:6px;">{escape(suffix)}</div>'

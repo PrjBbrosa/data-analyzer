@@ -3,16 +3,16 @@ QFrame#BatchInlineFileManager {
     border-radius: 10px;
     background-color: {{SURFACE_PANEL_BG}};
 }
-QLabel#BatchSectionTitle { color: {{SURFACE_STRONG_TEXT}}; font-size: 12px; font-weight: 700; }
-QLabel#BatchSectionNote { color: {{SURFACE_DISABLED_TEXT}}; font-size: 10px; }
+QLabel#BatchSectionTitle { color: {{SURFACE_STRONG_TEXT}}; font-size: 12px; font-weight: 600; }
+QLabel#BatchSectionNote { color: {{SURFACE_DISABLED_TEXT}}; font-size: 11px; }
 QLabel#BatchFileFacts { color: {{SURFACE_CAPTION_TEXT}}; font-size: 9px; }
 QLabel#BatchFileReadyPill {
-    padding: 3px 7px;
+    padding: 1px 4px 2px;
     border-radius: 9px;
     color: {{BATCH_FILE_READY_PILL_TEXT}};
     background-color: {{SURFACE_SUBTLE_BG}};
-    font-size: 9px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
 }
 QLabel#BatchFileReadyPill[status="ready"] {
     color: {{BATCH_FILE_READY_PILL_READY_TEXT}};
@@ -80,7 +80,7 @@ QListWidget#BatchFileList {
 QLabel#BatchFileEmptyState {
     border-top: 1px solid {{SURFACE_ROW_DIVIDER}};
     color: {{SURFACE_CAPTION_TEXT}};
-    font-size: 10px;
+    font-size: 11px;
 }
 QWidget#BatchStructuredFileRow {
     border-bottom: 1px solid {{SURFACE_ROW_DIVIDER}};
@@ -88,9 +88,9 @@ QWidget#BatchStructuredFileRow {
 QLabel#BatchFileStateDot { border-radius: 4px; background-color: {{BATCH_FILE_STATE_DOT_BG}}; }
 QLabel#BatchFileStateDot[ready="true"] { background-color: {{BATCH_FILE_STATE_DOT_READY_BG}}; }
 QLabel#BatchFileStateDot[failed="true"] { background-color: {{SURFACE_DANGER_ACTIVE}}; }
-QLabel#BatchFileRowName { color: {{SURFACE_STRONG_TEXT}}; font-size: 10px; font-weight: 700; }
-QLabel#BatchFileRowPath { color: {{SURFACE_CAPTION_TEXT}}; font-size: 8px; }
-QLabel#BatchFileRowState { color: {{BATCH_FILE_ROW_STATE_TEXT}}; font-size: 9px; }
+QLabel#BatchFileRowName { color: {{SURFACE_STRONG_TEXT}}; font-size: 11px; font-weight: 600; }
+QLabel#BatchFileRowPath { color: {{SURFACE_CAPTION_TEXT}}; font-size: 11px; }
+QLabel#BatchFileRowState { color: {{BATCH_FILE_ROW_STATE_TEXT}}; font-size: 11px; }
 QLabel#BatchFileRowState[ready="true"] { color: {{BATCH_FILE_ROW_STATE_READY_TEXT}}; }
 QLabel#BatchFileRowState[failed="true"] { color: {{CONTROL_DANGER}}; }
 QWidget#BatchFilterSummary {
@@ -101,9 +101,9 @@ QWidget#BatchFilterSummary {
 QLabel#BatchFilterSummaryTitle {
     color: {{SURFACE_STRONG_TEXT}};
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
 }
-QLabel#BatchFilterSummaryNote { color: {{SURFACE_CAPTION_TEXT}}; font-size: 10px; }
+QLabel#BatchFilterSummaryNote { color: {{SURFACE_CAPTION_TEXT}}; font-size: 11px; }
 /* Option C soft separator: pale within-card hairline + quiet caption.
  * Used above optional Batch add-ons (slice / chart stats / preprocessing…). */
 QWidget#BatchOptionalEyebrow {
@@ -115,8 +115,8 @@ QWidget#BatchOptionalEyebrowRule {
 }
 QLabel#BatchOptionalEyebrowLabel {
     color: {{SURFACE_DISABLED_TEXT}};
-    font-size: 10.5px;
-    font-weight: 700;
+    font-size: 12px;
+    font-weight: 600;
     letter-spacing: 0.4px;
     background-color: transparent;
 }

@@ -278,6 +278,7 @@ compatibility, and applicable acceptance gates still govern the result.
   `tests/ui/test_main_window_state_ownership.py`. Also keep
   `tests/ui_kit/test_qss_border_shorthand.py` (border-shorthand vs radius),
   `tests/ui_kit/test_radius_scale.py` (radius scale and fixed heights),
+  `tests/ui_kit/test_type_scale.py` (desktop font sizes and weights),
   `tests/ui/test_no_lambda_signal_connections.py` (shrink-only `.connect(lambda`
   ratchet), and the paint-timer backstop in
   `tests/ui/test_pg_timedomain_canvas.py`. Batch orchestration changes

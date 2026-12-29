@@ -72,8 +72,10 @@ QPushButton#cursorPillModeOption {{
     border-color: transparent;
     border-radius: 3px;
     color: {PLOT_COLORS["PLOT_PILL_MODE_TEXT"]};
-    font-size: 10px;
-    font-weight: 600;
+    font-size: 11px;
+    font-weight: 400;
+    /* Both labels are two full-width characters at 11px. */
+    min-width: 22px;
     padding-top: 1px;
     padding-bottom: 1px;
     padding-left: 6px;
@@ -82,6 +84,9 @@ QPushButton#cursorPillModeOption {{
 }}
 QPushButton#cursorPillModeOption:hover:!checked {{
     background-color: {QSS_ALPHA_COLORS['WORKSPACE_CURSOR_PILL_MODE_OPTION_HOVER_BG_TINT']};
+}}
+QPushButton#cursorPillModeOption[checked="true"] {{
+    font-weight: 600;
 }}
 QPushButton#cursorPillModeOption:checked {{
     background-color: {PLOT_COLORS["PLOT_PILL_MODE_CHECKED_BG"]};
@@ -112,8 +117,8 @@ def _pin_chrome_qss():
         border-color: {{WORKSPACE_CURSOR_PILL_PIN_EDGE_TINT}};
         border-radius: 3px;
         color: {{SURFACE_BADGE_TEXT}};
-        font-size: 10px;
-        font-weight: 700;
+        font-size: 11px;
+        font-weight: 400;
         padding: 0px;
         min-width: 16px;
         min-height: 16px;
@@ -129,6 +134,7 @@ def _pin_chrome_qss():
         background: {{WORKSPACE_CURSOR_PILL_PIN_FALSE_PRESSED_BG_TINT}};
     }
     QPushButton#cursorPillPin[pinned="true"] {
+        font-weight: 600;
         background: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_BG}};
         border-color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_EDGE}};
         color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_TEXT}};
@@ -215,7 +221,7 @@ def _format_frequency_dual_html(rows):
             f'<td style="{label_cell}; padding-left:8px;">B</td>'
             f'<td style="{cell}" align="right">{b_value:.4g}{unit_html}</td>'
             f'<td style="{label_cell}; padding-left:8px;">△</td>'
-            f'<td style="{cell} font-weight:700;" align="right">'
+            f'<td style="{cell} font-weight:600;" align="right">'
             f'{delta:+.4g}{unit_html}</td>'
             '</tr>'
         )
@@ -238,7 +244,7 @@ def _format_frequency_mini_html(rows):
             f'<td style="padding-left:4px; color:{color}; font-weight:600; '
             f'padding-top:{top_pad};">{name}</td>'
             f'<td style="padding-left:8px; color:{color}; {_MINI_VALUE_FONT} '
-            f'font-weight:700; padding-top:{top_pad};">△&nbsp;{delta:+.4g}{unit_html}</td>'
+            f'font-weight:600; padding-top:{top_pad};">△&nbsp;{delta:+.4g}{unit_html}</td>'
             '</tr>'
         )
     parts.append('</table>')
@@ -299,7 +305,7 @@ def mini_single_cursor_part(part, top_pad):
         'line-height:1.15;">'
         f'<span style="color:{color};">●</span></td>'
         f'<td style="padding-top:{top_pad}; color:{color}; '
-        f'line-height:1.15; {mono} font-weight:650;">{value_html}</td>'
+        f'line-height:1.15; {mono} font-weight:600;">{value_html}</td>'
         '</tr>'
     )
 
@@ -525,6 +531,11 @@ class _CursorDisplayModeControl(QFrame):
         self._mini_btn.setChecked(next_mode == "mini")
         self._full_btn.setChecked(next_mode == "full")
         self._group.blockSignals(blocked)
+        # Qt 5 can leave the previous :checked font on both buttons.
+        for button in (self._mini_btn, self._full_btn):
+            if button.font().bold() != button.isChecked():
+                button.style().unpolish(button)
+                button.style().polish(button)
         self._refresh_mode_copy()
         self.updateGeometry()
 
@@ -1949,7 +1960,7 @@ class CursorPill(QFrame):
     def _measure_mono_text(self, text):
         # Delta is bold; reserve the wider variant for every shared column.
         return max(self._measure_span(text, _MINI_VALUE_FONT),
-                   self._measure_span(text, _MINI_VALUE_FONT + "font-weight:700;"))
+                   self._measure_span(text, _MINI_VALUE_FONT + "font-weight:600;"))
 
     def _measure_body_text(self, text):
         return self._measure_span(text, "font-weight:400;")

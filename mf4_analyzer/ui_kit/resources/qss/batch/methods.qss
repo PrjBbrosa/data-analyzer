@@ -15,7 +15,7 @@ QWidget#BatchMethodGroup QPushButton[batchMethod] {
     background-color: transparent;
     color: {{BATCH_METHOD_TEXT}};
     font-size: 13px;
-    font-weight: 500;
+    font-weight: 400;
 }
 QWidget#BatchMethodGroup QPushButton[batchMethod]:hover {
     background-color: {{BATCH_METHOD_HOVER_BG}};
@@ -28,6 +28,8 @@ QWidget#BatchMethodGroup QPushButton[batchMethod]:checked {
     );
     border-color: {{CONTROL_ACCENT_HI}};
     color: {{CONTROL_ACCENT}};
+}
+QWidget#BatchMethodGroup QPushButton[batchMethod][checked="true"] {
     font-weight: 600;
 }
 QWidget#BatchMethodGroup QPushButton[batchMethod]:checked:hover {

@@ -125,11 +125,22 @@ Toolbar QPushButton[segment="order"] {
     background-color: transparent;
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 400;
 }
 Toolbar QPushButton[segment][compact="true"] {
     min-width: 28px;
     padding: 2px 6px;
+}
+/* Trade one pixel of padding on each side for the checked border.
+ * Keep the content width available to both font weights. */
+Toolbar QPushButton[segment][checked="true"] {
+    font-weight: 600;
+    padding-left: 9px;
+    padding-right: 9px;
+}
+Toolbar QPushButton[segment][compact="true"][checked="true"] {
+    padding-left: 5px;
+    padding-right: 5px;
 }
 Toolbar QPushButton[segment]:hover {
     background-color: {{SURFACE_SUBTLE_BG}};
@@ -148,7 +159,7 @@ Toolbar QPushButton[segment]:checked {
     border-color: {{CONTROL_ACCENT_HI}};
 }
 QWidget#modeSegment {
-    padding: 2px;
+    padding: 2px 3px;
     background-color: transparent;
 }
 Toolbar QFrame#modeActiveDot {

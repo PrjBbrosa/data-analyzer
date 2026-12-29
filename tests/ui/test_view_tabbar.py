@@ -10,7 +10,7 @@ from PyQt5.QtCore import (
     Qt,
     pyqtSignal,
 )
-from PyQt5.QtGui import QColor, QCursor, QHoverEvent
+from PyQt5.QtGui import QColor, QCursor, QFontMetrics, QHoverEvent
 from PyQt5.QtTest import QTest
 from PyQt5.QtWidgets import (
     QApplication,
@@ -150,6 +150,7 @@ def test_management_entry_matches_plus_compact_square_geometry(qtbot, qapp):
         bar._set_overflow(range(manager.max_views))
         QApplication.processEvents()
         assert bar._overflow.text() == f"»{manager.max_views}"
+        assert bar._overflow.font().pixelSize() == 11
         assert (
             bar._overflow.fontMetrics().horizontalAdvance(bar._overflow.text())
             <= bar._overflow.contentsRect().width()
@@ -792,6 +793,35 @@ def test_resize_refit_places_row_buttons_before_the_next_paint(qtbot, before, af
     assert bar._plus.x() > tabs.geometry().right()
     if after != "roomy":
         assert tabs.tabToolTip(manager.active) == manager.views[manager.active].name
+
+
+def test_view_selection_preserves_tab_geometry_and_long_labels(qapp, qtbot):
+    previous = qapp.styleSheet()
+    load_stylesheet(qapp)
+    try:
+        manager, bar = _wide_bar(qtbot, count=12)
+        name = "Minimum width 1234567890 " * 5 + "末端"
+        manager.rename(1, name)
+        tabs = bar.tabBar()
+        roomy, compact, overhead = _measure(bar)
+        for budget in (roomy, compact):
+            bar.resize(overhead + budget + 1, bar.height())
+            qapp.processEvents()
+            assert bar.is_compact() == (budget == compact)
+            before = [tabs.tabRect(i) for i in range(tabs.count())]
+            for index in range(tabs.count()):
+                manager.set_active(index)
+                qapp.processEvents()
+                assert tabs.currentIndex() == index
+                assert [tabs.tabRect(i) for i in range(tabs.count())] == before
+                font = tabs.font()
+                font.setBold(True)
+                width = QFontMetrics(font).horizontalAdvance(tabs.tabText(index))
+                assert tabs.tabRect(index).width() >= width + tabs.iconSize().width()
+                if index == 1:
+                    assert (tabs.tabToolTip(index) if bar.is_compact() else tabs.tabText(index)) == name
+    finally:
+        qapp.setStyleSheet(previous)
 
 
 def test_fit_remeasures_after_style_and_hidden_rename(qtbot):

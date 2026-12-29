@@ -7,7 +7,7 @@ from collections.abc import Sequence
 
 from PyQt5 import sip
 from PyQt5.QtCore import QEvent, Qt, pyqtSignal
-from PyQt5.QtGui import QGuiApplication
+from PyQt5.QtGui import QFontMetrics, QGuiApplication
 from PyQt5.QtWidgets import (
     QButtonGroup,
     QComboBox,
@@ -129,6 +129,7 @@ class SegmentedChoice(QFrame):
         buttons = []
         for index, text in enumerate(display_labels):
             button = QPushButton(str(text), self)
+            button.installEventFilter(self)
             button.setCheckable(True)
             button.setProperty("role", "choice")
             item_tip = combo.itemData(index, Qt.ToolTipRole)
@@ -137,6 +138,7 @@ class SegmentedChoice(QFrame):
             self._layout.addWidget(button, 1)
             buttons.append(button)
         self._buttons = tuple(buttons)
+        self._reserve_label_widths()
         combo.currentIndexChanged.connect(self._on_combo_index_changed)
         self.sync_from_bound_combo()
         return self
@@ -196,7 +198,25 @@ class SegmentedChoice(QFrame):
             button.setText(combo.itemText(index))
             item_tip = combo.itemData(index, Qt.ToolTipRole)
             button.setToolTip(str(item_tip or combo.toolTip() or ""))
+        self._reserve_label_widths()
         self.sync_from_bound_combo()
+
+    def _reserve_label_widths(self) -> None:
+        for button in self._buttons:
+            font = button.font()
+            # Match QPushButton's rounded-up text box. horizontalAdvance can
+            # undercount a wide label by one pixel and move adjacent actions.
+            font.setBold(False)
+            normal = QFontMetrics(font).size(Qt.TextShowMnemonic, button.text())
+            font.setBold(True)
+            bold = QFontMetrics(font).size(Qt.TextShowMnemonic, button.text())
+            # 5 px horizontal padding and 1 px border on each side.
+            button.setMinimumWidth(max(normal.width(), bold.width()) + 12)
+
+    def eventFilter(self, watched, event):
+        if event.type() == QEvent.FontChange:
+            self._reserve_label_widths()
+        return super().eventFilter(watched, event)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
@@ -277,6 +297,10 @@ class SegmentedChoice(QFrame):
             was_blocked = button.blockSignals(True)
             try:
                 button.setChecked(button_index == index)
+                # Qt 5 only re-evaluates the [checked] font rule on polish.
+                if button.font().bold() != button.isChecked():
+                    button.style().unpolish(button)
+                    button.style().polish(button)
             finally:
                 button.blockSignals(was_blocked)
 

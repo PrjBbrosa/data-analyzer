@@ -116,3 +116,43 @@ def test_inspector_splitter_navigator_pinned_at_wide_window(qapp, qtbot):
         f"it, growth distributes proportionally (would give ~468). "
         f"sizes={sizes}"
     )
+
+
+def test_narrow_inspector_keeps_form_labels_readable_on_every_page(qapp, qtbot):
+    from PyQt5.QtWidgets import QFormLayout, QLabel
+
+    from mf4_analyzer.ui.inspector import Inspector
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    panel = Inspector()
+    qtbot.addWidget(panel)
+    panel.setFixedWidth(288)
+    panel.resize(288, 850)
+    panel.show()
+    for mode in ("time", "fft", "fft_time", "order", "frf"):
+        panel.set_mode(mode)
+        if mode != "time":
+            from mf4_analyzer.ui.inspector_sections.collapsible import _CollapsibleParamSection
+            for section in panel.contextual_stack.currentWidget().findChildren(_CollapsibleParamSection):
+                section.set_expanded(True)
+        for _ in range(4):
+            qapp.processEvents()
+        action = {
+            "time": panel.time_ctx.btn_plot, "fft": panel.fft_ctx.btn_fft,
+            "fft_time": panel.fft_time_ctx.btn_compute, "frf": panel.frf_ctx.btn_compute,
+            "order": panel.order_ctx.btn_ot,
+        }[mode]
+        assert not action.font().bold(), mode
+        assert panel._scroll.horizontalScrollBar().maximum() == 0, mode
+        labels = []
+        for form in panel.findChildren(QFormLayout):
+            for row in range(form.rowCount()):
+                item = form.itemAt(row, QFormLayout.LabelRole)
+                label = item.widget() if item is not None else None
+                if isinstance(label, QLabel) and label.isVisible() and label.text() and not label.wordWrap():
+                    labels.append(label)
+        assert labels, mode
+        for label in labels:
+            width = label.fontMetrics().horizontalAdvance(label.text())
+            assert width <= label.contentsRect().width(), (mode, label.text(), width, label.width())

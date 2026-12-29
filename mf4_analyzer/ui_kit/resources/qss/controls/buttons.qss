@@ -12,6 +12,18 @@ QToolButton {
         stop: 0 {{CONTROL_SURFACE_TOP}}, stop: 1 {{CONTROL_SURFACE_BOTTOM}}
     );
     color: {{CONTROL_TEXT}};
+    font-weight: 400;
+}
+/* Retain the previous inherited weight in surfaces with independent typography.
+ * Type selectors let their more specific local rules keep precedence. */
+UltraViewPage QPushButton,
+UltraViewPage QToolButton,
+CockpitMainWindow QPushButton,
+CockpitMainWindow QToolButton,
+MarkupEditor QPushButton,
+MarkupEditor QToolButton,
+_FileRow QToolButton,
+PgNavigationToolbar QToolButton {
     font-weight: 600;
 }
 QPushButton:hover,

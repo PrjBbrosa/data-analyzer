@@ -240,6 +240,9 @@ class ChartStatisticsPanel(QWidget):
             spin.setEnabled(active and not automatic)
         for check in (self.maximum, self.minimum, self.mean):
             check.setEnabled(active)
+            if check.font().bold() != check.isChecked():
+                check.style().unpolish(check)
+                check.style().polish(check)
         self.note.setEnabled(active)
         self.context.setEnabled(active)
         self._context_field.setEnabled(active)

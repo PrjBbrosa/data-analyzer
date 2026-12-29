@@ -28,4 +28,4 @@ QWidget#BatchCompactToolbar QPushButton:disabled {
     border-color: transparent;
     color: {{SURFACE_DISABLED_TEXT}};
 }
-QLabel#BatchToolbarTitle { color: {{SURFACE_EMPHASIS_TEXT}}; font-size: 13px; font-weight: 700; }
+QLabel#BatchToolbarTitle { color: {{SURFACE_EMPHASIS_TEXT}}; font-size: 13px; font-weight: 600; }

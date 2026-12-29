@@ -151,7 +151,7 @@ def test_surface_mode_buttons_use_readable_centered_type():
 
     assert "min-height: 24px;" in block
     assert "font-size: 13px;" in block
-    assert "font-weight: 700;" in block
+    assert "font-weight: 400;" in block
 
 
 def test_surface_mode_buttons_are_vertically_centered_in_topbar(qapp, qtbot):

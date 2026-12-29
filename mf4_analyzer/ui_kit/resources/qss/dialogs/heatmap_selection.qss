@@ -8,8 +8,8 @@ QWidget#heatmapSelectionMessages {
 
 QLabel#heatmapSnapshotTitle {
     color: {{SURFACE_BODY_TEXT}};
-    font-size: 16px;
-    font-weight: 700;
+    font-size: 15px;
+    font-weight: 600;
 }
 
 QLabel#heatmapSnapshotCount {

@@ -31,7 +31,7 @@ QFrame#cursorDisplayDivider {
 QLabel#cursorDisplayPopoverTitle {
     color: {{CURSOR_POPOVER_TITLE}};
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
 }
 QLabel#cursorDisplayPopoverGroup {
     color: {{SURFACE_CAPTION_TEXT}};
@@ -41,12 +41,12 @@ QLabel#cursorDisplayPopoverGroup {
 QLabel#cursorDisplayRingLabel {
     color: {{CURSOR_POPOVER_TITLE}};
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
 }
 QLabel#cursorDisplayRingIcon {
     color: {{CURSOR_POPOVER_RING}};
-    font-size: 14px;
-    font-weight: 700;
+    font-size: 13px;
+    font-weight: 600;
 }
 QLabel#cursorDisplayOptionTitle {
     color: {{SURFACE_BADGE_TEXT}};

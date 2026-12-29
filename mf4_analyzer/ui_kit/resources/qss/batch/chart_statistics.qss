@@ -1,25 +1,25 @@
 /* 图内统计 · 方案 A（对齐 HTML 原型）：淡蓝 chip + 圆点，不是实心勾选框 */
 QLabel#BatchChartStatisticsRowLabel {
     color: {{BATCH_CHART_STATISTICS_ROW_LABEL_TEXT}};
-    font-size: 10px;
-    font-weight: 600;
+    font-size: 11px;
+    font-weight: 400;
     background-color: transparent;
 }
 QLabel#BatchChartStatisticsSpinLab {
     color: {{SURFACE_DISABLED_TEXT}};
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 400;
     background-color: transparent;
 }
 QLabel#BatchChartStatisticsDash,
 QLabel#BatchChartStatisticsUnit {
     color: {{SURFACE_DISABLED_TEXT}};
-    font-size: 10px;
+    font-size: 11px;
     background-color: transparent;
 }
 QLabel#BatchChartStatisticsNote {
     color: {{SURFACE_CAPTION_TEXT}};
-    font-size: 10px;
+    font-size: 11px;
     background-color: transparent;
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric {
@@ -32,7 +32,7 @@ QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric {
     background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 400;
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric:hover {
     border-color: {{BATCH_CHART_STATISTICS_METRIC_EDGE_HOVER}};
@@ -42,7 +42,9 @@ QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric:checked {
     border-color: {{BATCH_CHART_STATISTICS_METRIC_EDGE_CHECKED}};
     background-color: {{SURFACE_ACCENT_TINT_BG}};
     color: {{BATCH_CHART_STATISTICS_METRIC_TEXT_CHECKED}};
-    font-weight: 700;
+}
+QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric[checked="true"] {
+    font-weight: 600;
 }
 QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric:disabled {
     color: {{SURFACE_DISABLED_TEXT}};
@@ -76,7 +78,7 @@ QWidget#BatchChartStatistics QCheckBox#BatchChartStatisticsMetric::indicator:che
 }
 QLabel#BatchChartStatisticsRangeSummary {
     color: {{SURFACE_CAPTION_TEXT}};
-    font-size: 10px;
+    font-size: 11px;
 }
 QWidget#BatchChartStatisticsContextField {
     min-height: 28px;
@@ -86,17 +88,17 @@ QWidget#BatchChartStatisticsContextField {
 }
 QLabel#BatchChartStatisticsContextPrefix {
     color: {{SURFACE_DISABLED_TEXT}};
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 400;
     background-color: transparent;
 }
 QLabel#BatchChartStatisticsContext {
     color: {{SURFACE_STRONG_TEXT}};
-    font-size: 10px;
+    font-size: 11px;
     background-color: transparent;
 }
 QLabel#BatchChartStatisticsContextUnit {
     color: {{SURFACE_DISABLED_TEXT}};
-    font-size: 10px;
+    font-size: 11px;
     background-color: transparent;
 }

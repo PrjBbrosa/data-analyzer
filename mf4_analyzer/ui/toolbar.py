@@ -238,7 +238,7 @@ class Toolbar(QWidget):
         self.lbl_project_session.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Preferred)
         self.lbl_project_session.setAlignment(Qt.AlignCenter)
         session_font = self.lbl_project_session.font()
-        session_font.setWeight(QFont.DemiBold)
+        session_font.setWeight(QFont.Bold)
         self.lbl_project_session.setFont(session_font)
         self.lbl_project_session.hide()
         left.addWidget(self.lbl_project_session, 0, Qt.AlignVCenter)
@@ -701,10 +701,8 @@ class Toolbar(QWidget):
         self._current_mode = mode
         mapping[mode].setChecked(True)
         self._apply_page_accents()
-        # :checked adds a 1px border in the segment QSS, so a checked button
-        # is 2px larger. Qt does not re-measure on a pseudo-state change, so
-        # repolish both buttons; otherwise the new segment keeps its unchecked
-        # size until the next global repolish (a theme switch) moves it.
+        # Qt 5 resolves the checked font and border compensation on polish.
+        # Refresh both buttons even when signals are blocked.
         for button in (previous, mapping[mode]):
             if button is not None:
                 button.style().unpolish(button)

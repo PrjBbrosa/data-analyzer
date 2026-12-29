@@ -432,3 +432,25 @@ def test_max_marker_survives_the_export_downscale_at_report_size(qapp):
         )
     finally:
         scene.close()
+
+
+def test_statistics_metric_emphasis_tracks_click_and_preset(qtbot, qapp):
+    from mf4_analyzer.ui.drawers.batch.chart_statistics_panel import ChartStatisticsPanel
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    panel = ChartStatisticsPanel()
+    qtbot.addWidget(panel)
+    panel.enabled.setChecked(True)
+    panel.resize(480, 328)
+    panel.show()
+    qapp.processEvents()
+    metrics = panel.maximum, panel.minimum, panel.mean
+    before = [b.geometry() for b in metrics]
+    for metric in metrics:
+        metric.click()
+        qapp.processEvents()
+        assert [b.geometry() for b in metrics] == before
+        assert all(b.font().bold() == b.isChecked() for b in metrics)
+    panel.apply_params({"chart_statistics": {"enabled": True, "metrics": ["min"]}})
+    assert [b.font().bold() for b in metrics] == [False, True, False]

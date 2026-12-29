@@ -21,6 +21,7 @@ from PyQt5.QtCore import (
 )
 from PyQt5.QtGui import (
     QColor,
+    QFontMetrics,
     QGuiApplication,
     QIcon,
     QPainter,
@@ -192,6 +193,16 @@ class _ViewTabs(QTabBar):
         self._pointer_slot_locked = False
         self._armed_view_id = None
         self._last_close_msecs = 0
+
+    def tabSizeHint(self, index: int) -> QSize:
+        # Qt 5 paints ::tab:selected in bold but sizes the text in the bar font.
+        hint = super().tabSizeHint(index)
+        text = self.tabText(index)
+        bold = self.font()
+        bold.setBold(True)
+        extra = QFontMetrics(bold).horizontalAdvance(text) - self.fontMetrics().horizontalAdvance(text)
+        hint.setWidth(hint.width() + max(0, extra))
+        return hint
 
     def minimumSizeHint(self) -> QSize:
         """Let the owner compact/retire tabs instead of widening the window.
@@ -633,7 +644,7 @@ class ViewTabBar(QWidget):
         self._overflow.setAccessibleName("管理全部 View")
         self._overflow.setVisible(True)
         overflow_font = self._overflow.font()
-        overflow_font.setPixelSize(10)
+        overflow_font.setPixelSize(11)
         self._overflow.setFont(overflow_font)
         self._overflow.clicked.connect(self._on_overflow_clicked)
         self._overflow.installEventFilter(self)

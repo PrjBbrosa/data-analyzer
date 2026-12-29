@@ -1,0 +1,19 @@
+[
+  {"scene": "*/main-*", "path": "*/QFrame#modeSegment[0]/QPushButton#[*]", "max": {"x": 1, "w": 2}, "reason": "选中框改用内边距，切页时不推开相邻按钮"},
+  {"scene": "*/main-*", "path": "*/QFrame#modeSegment[0]/QPushButton#[*]/QFrame#modeActiveDot[0]", "max": {"x": 1}, "reason": "跟随页签"},
+  {"scene": "*/main-*", "path": "*/QFrame#modeSegment[0]/_SelectionPlate#selectionIndicatorPlate[0]", "max": {"x": 1, "w": 2}, "reason": "选中底板与文字按钮同步"},
+  {"scene": "*/main-*", "path": "*/TimeOverview#timeOverview[0]/QToolButton#timeOverviewName[0]", "max": {"w": 1}, "reason": "通道名称按钮改常规字重"},
+  {"scene": "*/main-*", "path": "*/ViewTabBar#viewTabBar[0]/_ViewTabs#viewTabs[0]", "max": {"w": 1}, "reason": "为当前 View 粗体预留宽度"},
+  {"scene": "*/main-*", "path": "*/ViewTabBar#viewTabBar[0]/QPushButton#viewTabPlus[0]", "max": {"x": 1}, "reason": "跟随 View 标签宽度"},
+  {"scene": "*/main-*", "path": "*/ViewTabBar#viewTabBar[0]/QPushButton#viewTabOverflow[0]", "max": {"x": 1}, "reason": "跟随 View 标签宽度"},
+  {"scene": "*/popover-cursor-display", "path": "CursorDisplayPopover#cursorDisplayPopover[0]/QLabel#cursorDisplayRingIcon[0]", "max": {"w": 1}, "reason": "圆点字号 14 调整为 13"},
+  {"scene": "*/popover-cursor-display", "path": "CursorDisplayPopover#cursorDisplayPopover[0]/PillSwitchLabel#cursorDisplayRingLabel[0]", "max": {"x": 1}, "reason": "跟随圆点宽度"},
+  {"scene": "*/dialog-view-template", "path": "*/QWidget#viewTemplateHtmlDetail[0]/FieldButton#viewTemplateHtmlStatus[0]", "max": {"w": 1}, "reason": "模板状态文字宽度"},
+  {"scene": "*/dialog-view-template", "path": "*/QWidget#viewTemplateHtmlDetail[0]/QPushButton#[0]", "max": {"x": 1, "w": 1}, "reason": "相邻文字按钮使用常规字重"},
+  {"scene": "*/batch-*", "path": "*/QLabel#BatchFileFacts[0]", "max": {"w": 1}, "reason": "给同行文件状态留出宽度"},
+  {"scene": "*/batch-*", "path": "*/QLabel#BatchFileReadyPill[0]", "max": {"x": 1, "w": 1}, "reason": "右对齐标签按新字号适配"},
+  {"scene": "*/batch-*", "path": "*/QLabel#BatchPresetState[0]", "max": {"x": 5, "w": 5}, "reason": "右对齐标签按新字号适配"},
+  {"scene": "*/batch-*", "path": "*/QLabel#BatchPresetSyncBadge[0]", "max": {"x": 8, "w": 8}, "reason": "右对齐标签按新字号适配"},
+  {"scene": "*/batch-*", "path": "*/QLabel#BatchSectionNote[0]", "max": {"x": 12, "w": 8}, "reason": "说明与相邻按钮共同右对齐"},
+  {"scene": "*/batch-*", "path": "*/QPushButton#batchOutputRestoreDefaults[0]", "max": {"x": 4, "w": 4}, "reason": "右对齐文字按钮字号归并"}
+]

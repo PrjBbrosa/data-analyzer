@@ -17,7 +17,7 @@ QFrame#DbcChoiceFooter {
     border-width: 1px 0px 0px 0px;
 }
 QWidget#DbcChoiceCards { background-color: transparent; }
-QLabel#DbcChoiceTitle { font-size: 14px; font-weight: 700; color: {{SURFACE_BODY_TEXT}}; }
+QLabel#DbcChoiceTitle { font-size: 13px; font-weight: 600; color: {{SURFACE_BODY_TEXT}}; }
 QLabel#DbcChoiceFacts { color: {{SURFACE_CAPTION_TEXT}}; font-size: 12px; }
 QLabel#DbcChoiceCapacity { color: {{SURFACE_CAPTION_TEXT}}; font-size: 11px; }
 QLabel#DbcChoiceNote { color: {{SURFACE_WARNING_TEXT}}; font-size: 12px; }
@@ -99,7 +99,7 @@ QLabel#DbcChoiceStatus[state="unreadable"], QLabel#DbcChoiceStatus[state="mismat
     color: {{DIALOG_DBC_CHOICE_STATUS_MISSING_TEXT}};
     background-color: {{DIALOG_DBC_CHOICE_STATUS_MISSING_BG}};
 }
-QToolButton#DbcChoiceCardMore { font-size: 14px; }
+QToolButton#DbcChoiceCardMore { font-size: 13px; }
 QProgressBar#DbcChoiceMeter {
     border-width: 0px;
     border-radius: 1px;
@@ -122,7 +122,7 @@ QLabel#DbcChoiceFileIcon {
     border-color: {{SURFACE_STRONG_HAIRLINE}};
     border-radius: 3px;
     font-size: 8px;
-    font-weight: 700;
+    font-weight: 600;
     color: {{SURFACE_CAPTION_TEXT}};
     background-color: {{SURFACE_PANEL_BG}};
 }

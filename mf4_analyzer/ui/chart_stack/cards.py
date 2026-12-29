@@ -93,7 +93,7 @@ class _TimePlotDiagnosticsPill(QFrame):
             "border-radius:10px;}"
             "QToolButton#timePlotDiagnosticsButton {"
             "border:0;background:transparent;color:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_BUTTON_TEXT}};"
-            "font-weight:600;padding:3px 7px;text-align:left;}"
+            "font-weight:400;padding:3px 7px;text-align:left;}"
             "QLabel#timePlotDiagnosticsDetails {"
             "color:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_DETAILS_TEXT}};padding:0 8px 6px 8px;}")
         layout = QVBoxLayout(self)

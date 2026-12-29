@@ -3662,22 +3662,17 @@ def test_order_contextual_old_tinted_background_removed():
 
 
 def test_analysis_params_panels_share_unified_tint():
-    """2026-06-13 分析信号/谱参数 split: the lower parameter panel
-    (``params_card``) of all three analysis modes shares one #eef4ff tint so
-    the lower Inspector panels read consistently. The contextual hosts
-    themselves are now transparent — the two stacked cards carry the tint."""
-    qss = load_rendered_light_qss()
-    for object_name in (
-        "fftParamsCard",
-        "fftTimeParamsCard",
-        "orderParamsCard",
-    ):
-        assert f"#{object_name}" in qss, (
-            f"style.qss is missing the #{object_name} tint rule — the lower "
-            "parameter panel will fall back to the default white QFrame fill"
-        )
-    # The unified lower-panel tint shared across all three modes.
-    assert "#eef4ff" in qss
+    """Check the actual parameter cards, independently of unrelated tab colors."""
+    from tests.ui_kit._qss_parse import iter_qss_rule_blocks, split_selector_list
+
+    rules = list(iter_qss_rule_blocks(load_rendered_light_qss()))
+    for name in ("fftParamsCard", "fftTimeParamsCard", "orderParamsCard"):
+        bodies = [
+            body for selectors, body in rules
+            if f"Inspector QFrame#{name}" in split_selector_list(selectors)
+        ]
+        assert len(bodies) == 1, name
+        assert "background-color: #ffffff;" in bodies[0], name
 
 
 def test_checkbox_text_background_is_transparent():

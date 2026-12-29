@@ -4,9 +4,9 @@ from __future__ import annotations
 import pytest
 from PyQt5 import sip
 from PyQt5.QtCore import QCoreApplication, QEvent, QPoint, QPointF, QRect, Qt
-from PyQt5.QtGui import QColor, QHoverEvent, QWheelEvent
+from PyQt5.QtGui import QColor, QFont, QFontMetrics, QHoverEvent, QWheelEvent
 from PyQt5.QtTest import QSignalSpy, QTest
-from PyQt5.QtWidgets import QComboBox, QFormLayout, QWidget
+from PyQt5.QtWidgets import QComboBox, QFormLayout, QHBoxLayout, QPushButton, QWidget
 
 from mf4_analyzer.ui.inspector_sections._helpers import _configure_form, _fit_field
 from mf4_analyzer.ui_kit import load_stylesheet
@@ -38,6 +38,57 @@ def production_stylesheet(qapp):
         yield qapp
     finally:
         qapp.setStyleSheet(previous)
+
+
+def test_segmented_choice_reserves_checked_width_after_relabel_and_font_change(
+    production_stylesheet, qtbot,
+):
+    app = production_stylesheet
+    combo = _binary_combo()
+    choice = SegmentedChoice().bind(combo)
+    qtbot.addWidget(choice)
+    choice.show()
+    for size, labels in ((12, ("自动", "手动")), (15, ("12345", "Minimum width"))):
+        choice.setStyleSheet(f'QPushButton[role="choice"] {{font-size: {size}px;}}')
+        for index, label in enumerate(labels):
+            combo.setItemText(index, label)
+        choice.refresh_from_bound_combo()
+        choice.resize(choice.minimumSizeHint())
+        app.processEvents()
+        buttons = choice.buttons()
+        before = [b.geometry() for b in buttons]
+        for index in (1, 0):
+            buttons[index].click()
+            app.processEvents()
+            assert [b.geometry() for b in buttons] == before
+            for b in buttons:
+                assert b.font().weight() == (QFont.Bold if b.isChecked() else QFont.Normal)
+                font = b.font()
+                font.setBold(True)
+                assert b.width() >= QFontMetrics(font).horizontalAdvance(b.text()) + 12
+
+
+def test_segmented_choice_natural_width_keeps_next_action_still(
+    production_stylesheet, qtbot,
+):
+    host = QWidget()
+    qtbot.addWidget(host)
+    row = QHBoxLayout(host)
+    choice = SegmentedChoice(host).bind(
+        _binary_combo(), labels=("WWW123456", "iiiiiiiiiiiiiiii"),
+    )
+    action = QPushButton("Action", host)
+    row.addWidget(choice)
+    row.addWidget(action)
+    row.addStretch()
+    host.show()
+    production_stylesheet.processEvents()
+    widgets = (*choice.buttons(), action)
+    before = [widget.geometry() for widget in widgets]
+    for index in (1, 0):
+        choice.setCurrentIndex(index)
+        production_stylesheet.processEvents()
+        assert [widget.geometry() for widget in widgets] == before
 
 
 def test_segmented_choice_binds_hidden_combo_bidirectionally_without_signal_loop(qtbot):

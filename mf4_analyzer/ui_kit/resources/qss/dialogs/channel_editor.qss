@@ -24,7 +24,7 @@ QDialog#DrawerSurface #ChannelEditorDialog {
     border-radius: 10px;
 }
 #ChannelEditorDialog QLabel#channelEditorHeading {
-    font-size: 16px;
+    font-size: 15px;
     font-weight: 600;
     color: {{SURFACE_BODY_TEXT}};
 }
@@ -78,7 +78,7 @@ QDialog#DrawerSurface #ChannelEditorDialog {
     border-radius: 4px;
     background-color: {{EXPR_CHECK_BG}};
     color: {{EXPR_CHECK_TEXT}};
-    font-size: 16px;
+    font-size: 15px;
 }
 #ChannelEditorDialog QToolButton#channelExprCheck:hover {
     background-color: {{EXPR_CHECK_HOVER_BG}};
