@@ -1,6 +1,6 @@
 # 主界面质感优化实施计划
 
-2026-12-29 · 基线 `main@d8278a81`（v8.7.3）· 状态：待实施
+2026-12-29 · 基线 `main@d8278a81`（v8.7.3）· 状态：实施中，12-30 审查修订
 
 规格：[2026-12-29-ui-polish-spec.md](../specs/2026-12-29-ui-polish-spec.md)。本文只写怎么做，规则和数值以规格为准。文中 § 指规格章节。行号会变，按函数名和规则名找。
 
@@ -28,7 +28,7 @@
 
 每个外观模块都照这个走，下面各节不再重复。
 
-1. **对账。** `git status --short`。写本文时，View 模板有 11 个文件还没提交，包括 `hints.py`、`quickref.py`、`user-guide.html`。这些文件不吸收、不回退。如果本模块要改的文件正被别的会话改着，先停下说明。
+1. **对账。** 在独立工作树 `codex/ui-polish` 核对分支、HEAD 和 `git status --short`。同一工作树若有重叠改动先停下说明。其他工作树只读对照，禁止吸收或回退。主工作树另有对齐徽标、撤销提示、图标及模板工作，合并前逐段核对并在合并结果重验。模块内可分派不同文件，协调者独占主题合并、Cocoa 验收与提交。
 2. **记改前基线。** 跑本节列出的用例，记下已有的红。拍一次改前位置，存到 `.state/ui-polish/<模块>/before/`。
 3. **先写用例，确认它在改前是红的。** 尺寸、位置、焦点这类规则都能写成用例。
 4. **改代码。** 只改本节列出的部位。发现别处也不好看，记下来，不顺手改。
@@ -59,7 +59,7 @@ TMPDIR=/tmp PYTHONPATH=. .venv/bin/python scripts/check_ui_geometry.py capture -
 TMPDIR=/tmp PYTHONPATH=. .venv/bin/python scripts/check_ui_geometry.py compare .state/ui-polish/<模块>/before .state/ui-polish/<模块>/after --allow scripts/ui_geometry_allow/<模块>.json
 ```
 
-M0 还没做时，用 `scripts/capture_qss_offscreen_baseline.py --output-dir <目录>` 改前改后各跑一次，比较清单里每个控件的 `rect`。它只有一种窗口大小，窄窗口和超宽窗口要另外手动拍。
+M0 已完成。两次拍摄间产品和工具没有变化时，复用上个模块的 after 作为 before。截图输出目录必须全新。允许清单是数组，结构为 `{"scene":"*/main-*","path":"*/_FileRow#fileRow[1]","max":{"y":4},"reason":"第二张文件卡下移"}`，新增或删除用 `change` 的 `added` 或 `removed` 替代 `max`。仅星号是通配符，未使用的条目报错。方向和精确值另由模块测试锁定。
 
 **不跑全量。** 全量只在合并或发版验收时由一个协调者跑一次。
 
@@ -82,7 +82,7 @@ M0 还没做时，用 `scripts/capture_qss_offscreen_baseline.py --output-dir <�
 
 **文件**
 
-- 新增 `scripts/check_ui_geometry.py`
+- 新增 `scripts/check_ui_geometry.py`、`scripts/ui_geometry_scenes.py`、`scripts/ui_geometry_compare.py`
 - 新增 `scripts/ui_geometry_allow/`，放各模块的允许清单
 - 新增 `tests/test_ui_geometry_check.py`
 - `scripts/test_gate_routes.json` 登记归属
@@ -124,9 +124,9 @@ M0 还没做时，用 `scripts/capture_qss_offscreen_baseline.py --output-dir <�
 
 1. 新增 `VIEW_TAB_SELECTED_BG`、`VIEW_TAB_SELECTED_EDGE`、`VIEW_TAB_SELECTED_TEXT`，两套主题都加。`view_tabs.qss` 里 `#viewTabs::tab:selected` 和重命名输入框改用它们。`SURFACE_ACTIVE_*` 的值不动。
 2. `VIEW_TAB_HOVER_*`、`VIEW_TAB_MARKER_GAP` 只有 View 标签在用，直接改浮光的值。
-3. `_marker_color()` 改成按分区取 `page_ink(self._section_key)`，没有分区时用现有颜色。它现在读的键名叫 `WORKSPACE_VIEW_TAB_DROP_MARKER`，核对没有别处使用后删除这个键。
+3. `_marker_color()` 改成按分区取 `page_ink(self._section_key)`，没有分区时用等值的主题后备色。它现在读的键名叫 `WORKSPACE_VIEW_TAB_DROP_MARKER`，核对没有别处使用后删除这个键。
 4. 关闭动效时也画下方的线：`_marker_display_rect()` 现在直接返回空矩形，改成返回最终位置，不做动画。随后 `paintedMarker` 这个开关和对应的样式规则就没有用了，一起删掉。
-5. `toolbar.py`：删除 `_make_mode_zone_divider()` 和两个蓝块。`mode_zone_layout` 左右边距补上原来蓝块加间距的宽度（各 20），让区域总宽不变。同时删除三条相关样式。
+5. `toolbar.py`：删除 `_make_mode_zone_divider()` 和两个蓝块。`mode_zone_layout` 左右边距补上原来蓝块加间距的宽度（各 20），让区域总宽不变。同时删除三条相关样式。保留原有左右各 6 px 的基础边距，即总边距各 26 px。
 6. 版本号按钮只改颜色。字号归 M2。
 7. `Icons.eye_open()` 改用新的颜色键。`eye_closed()` 不变。
 8. `PLOT_PILL_MODE_CHECKED_TEXT` 改浮光的值。
@@ -137,7 +137,9 @@ M0 还没做时，用 `scripts/capture_qss_offscreen_baseline.py --output-dir <�
 - 页签区的宽度和五个按钮的位置，与改前记录的数值相同。
 - View 模板弹层和表格识别窗口的选中色没有变化。
 
-**跑**：`test_view_tabbar.py` · `test_view_tabbar_mount.py` · `test_toolbar.py` · `test_page_accent_workspace.py` · `test_channel_widget.py` · `test_cursor_pill_formatting.py` · `test_surface_layering.py` · `tests/ui_kit/test_themed_icon_sites.py` · 样式组
+同步迁移 `test_view_marker_activation.py`、`test_view_tabbar.py`、`test_toolbar.py` 对旧属性和分隔控件的断言，验证最终标记像素、动画中断和页签位置。清单仅登记 §7 指定的四个控件删除。
+
+**跑**：`test_view_marker_activation.py` · `test_view_tabbar.py` · `test_view_tabbar_mount.py` · `test_toolbar.py` · `test_page_accent_workspace.py` · `test_channel_widget.py` · `test_cursor_pill_formatting.py` · `test_surface_layering.py` · `tests/ui_kit/test_themed_icon_sites.py` · 样式组
 
 **允许移位**：无。
 
@@ -156,7 +158,7 @@ M0 还没做时，用 `scripts/capture_qss_offscreen_baseline.py --output-dir <�
 grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_analyzer/ui mf4_analyzer/ui_kit
 ```
 
-- 不碰：`ultraview/`、`cockpit/`、`toast.qss`、图表工具栏规则、`markup/`、导出图和画布刻度。
+- 不碰：`#fileRow` 及其子规则、`ultraview/`、`cockpit/`、`toast.qss`、图表工具栏规则、`markup/`、导出图和画布刻度。
 
 **步骤**
 
@@ -184,7 +186,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **允许移位**：文字控件的 `w`，以及同一行后续控件的 `x`。不许有 `y` 和 `h`。
 
-**收尾**：把检查用例写进 `CLAUDE.md` 和 `AGENTS.md` 的护栏清单，两份都要写。
+**收尾**：将新增检查写进 `AGENTS.md`，对照共享约定，不改其他代理的指令。
 
 **提交**：`style(ui): 字重收成两档、字号收成四种，加粗只留给标题和选中项`
 
@@ -202,6 +204,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 2. 按 §9 的表替换。跳过 `#fileRow`、`toast.qss`、图表工具栏规则。
 3. 成对的地方一起改并核对：打开和保存的左右两半、图区卡片和底栏、下拉框和它的弹层、分段控件的外圈和里面的选中底板、`SelectionIndicatorStyle` 的 `radius`。选中底板由 Python 画，和样式里的按钮圆角不一致时会露出边角。
 4. 分段控件外圈和通道树外线改透明，线宽保留。
+5. 同步更新 `test_combo_corner_radius.py` 的外框常量 7 → 6，箭头区按外框减边框得到 5。检查内圆角的派生关系，保留像素断言，禁止把 5 泛化到其余控件。
 
 **新增用例**：上面的检查用例；分段控件选中底板的圆角等于按钮的圆角。
 
@@ -209,7 +212,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **允许移位**：无。
 
-**收尾**：护栏清单同 M2，两份都写。
+**收尾**：护栏清单同 M2。
 
 **提交**：`style(ui): 圆角收成三档，去掉分段控件和通道树的重复边线`
 
@@ -234,7 +237,8 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 7. 改样式：按钮去框，悬停、按下、焦点、选中、不可用逐个写清。给 `:focus` 留可见的边线。
 8. `set_copy_feedback()` 的平时颜色改用新键。
 9. “分屏/叠加”和游标按钮：未选中 400，选中 600，用粗体宽度做最小宽度，切换时不移动。
-10. 时间轴重建提示 `timeAxisProvenanceChip` 出现在最左边，不属于任何组。确认它出现时容器跟着右移，不会罩住它。
+10. 同步收紧复制按钮的 30 px 最小高度和边框，锁住宿主 34 px 高。保留已有 NoFocus 控件，焦点像素用实际可聚焦按钮验收。验证禁用图标和滚动箭头阈值，更新 `test_chart_stack.py` 旧禁用边框断言，画布 y/h 不变。
+11. 时间轴重建提示 `timeAxisProvenanceChip` 出现在最左边，不属于任何组。确认它出现时容器跟着右移，不会罩住它。
 
 **新增用例**，放在 `test_chart_toolbar_groups.py`
 
@@ -272,9 +276,9 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 1. 新增 `FILE_CARD_EDGE`、`FILE_CARD_SELECTED_BG`、`FILE_CARD_SELECTED_EDGE`、`ICON_CLOSE_QUIET`。悬停和焦点沿用原来的键。
 2. `#fileRow` 三条规则改颜色和圆角。焦点规则不动，`test_focus_ring_is_visible_for_keyboard_focus` 看守它。
-3. `_file_layout.setSpacing(2)` 改 6。
+3. 间距 2 → 6。仅改 spacing 在 Cocoa 1440×900 会把第二张卡从 70 压到 69，第三张只下移 7。保留原布局分配高度，让新增间距先用尾部空白，再由滚动内容吸收，验证滚到底可见。1100×760 实测原内容高 196，需 204。
 4. `Icons.close_file()` 的平时状态用新键，悬停状态（`QIcon.Active`）用现有的错误色。键盘焦点时 Qt 不会自动切换到悬停图标，在 `_FileRow` 里处理焦点进出。
-5. 通道树的关闭图标由树项显示，不会自动响应悬停。用现有的悬停处理切换图标。如果代价大，通道树只用灰色，把结论写进规格。
+5. 通道树移出图标只在悬停行显示，跨列时刷新，进入动作格变红，离行清除。验证移出当前 View 和关闭文件仍是不同操作。
 6. 列头改为“通道、点数、显示”。各分析页第三列的文字不动。
 
 **新增用例**
@@ -285,7 +289,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **跑**：`test_file_navigator.py` · `test_channel_widget.py` · `test_channel_tree_single_point_group.py` · `test_widgets_misc.py` · `test_page_accent_workspace.py` · `tests/ui_kit/test_themed_icon_sites.py` · 样式组
 
-**允许移位**：第二张起的 `_FileRow` 及其内部控件，只许 `y`。列头文字宽度不影响列宽，列宽是固定的。
+**允许移位**：第二张起的 `_FileRow` 及其内部控件，只许 `y`，另按 §11.1 允许文件滚动内容容器 `h` 精确补足短缺。列头文字宽度不影响列宽，列宽是固定的。
 
 **提交**：`style(files): 文件卡拉开间距，关闭按钮平时用灰色，列头统一中文`
 
@@ -300,8 +304,8 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 1. `Toast` 增加可选的 `quiet_area_provider`，返回提示可用的矩形。不提供时，行为和现在完全一样，其他几个使用者不受影响。和 `margin_provider` 一样用 `as_weak_callable` 保存，否则会造成窗口无法回收。
 2. `show_message` 判断等级和按钮，决定用大提示还是底栏提示。每次显示都重新判断，不留上一次的状态。
 3. 样式用属性区分，比如 `placement="status"`。不在 Python 里拼样式。
-4. 主窗口提供可用矩形：底栏范围减去右侧正在显示的计算进度、帮助和版本按钮。
-5. 窗口缩放、底栏隐藏时重新计算。底栏不可见时退回大提示。
+4. 主窗口提供底栏滚动提示的可用矩形，避开快捷帮助、plotRiskLabel、计算进度、帮助和版本按钮。
+5. 窗口缩放、底栏重排、进度和风险标签单独显隐时同步更新。无空间或底栏不可见时退回大提示。无按钮提示原本穿透鼠标，须实测省略时能悬停查看全文。保留动作提示原路径，合并时复核另一工作树的 action_margin_provider 和 dismiss_action。
 
 **新增用例**
 
@@ -325,7 +329,7 @@ grep -rnE 'font-weight: ?[0-9]+|setBold\(True|setWeight\(' --include='*.py' mf4_
 
 **步骤**
 
-1. 先记改前性能。用真机跑，记录双游标拖动的帧耗时：
+1. 先沿用 `scripts/probe_overlay_sync.py --live` 的双游标场景，在探针中增加输入至完成重绘的统计。按 §11.3 在同一台 Cocoa 机器上串行测量，保存原始样本。以下仅作额外平移检查，不能用于 5% 判定。
 
 ```bash
 TMPDIR=/tmp PYTHONPATH=. .venv/bin/python scripts/benchmark_timedomain_interaction.py --assert-standards
@@ -360,13 +364,14 @@ TMPDIR=/tmp PYTHONPATH=. .venv/bin/python scripts/benchmark_timedomain_interacti
 
 规则：§11.4。先确认 D2。没有答复时可以做到第 4 步，**不提交**。
 
-**文件**：`mf4_analyzer/_palette.py`、`mf4_analyzer/data_display_color.py`、`scripts/report_graphite_data_colors.py`、`tests/test_data_display_color.py`。
+**文件**：`mf4_analyzer/_channel_palette.py`、`mf4_analyzer/ui/widgets/channel_tree.py`、`mf4_analyzer/ui/data_color.py`、`mf4_analyzer/_palette.py`、`mf4_analyzer/data_display_color.py`、`scripts/report_graphite_data_colors.py`、`tests/test_data_display_color.py`。
 
 **步骤**
 
+0. 先用手动 `#1064b1` 等于新默认值的样例复现 `get_channel_color_overrides` 误删。按 FilePaletteColor 与显式字符串的来源区分，覆盖切 View、两主题、保存重开及显式重置，不能改项目格式。
 1. 写搜索脚本 `scripts/search_file_palettes.py`，固定随机种子，约束按 §11.4 的表。前两组的前三色固定为已认可的六色。
 2. 输出 5×8 的颜色表和每项的最差值。达不到的条件如实列出，由用户取舍，不自行放宽。
-3. 替换 `FILE_PALETTES`，重做 `_GRAPHITE_CALIBRATED`，删掉失效的 `_LIGHT_CALIBRATED` 条目。扩展色里如果有和新颜色太近的，一并调整。
+3. 替换 `FILE_PALETTES`，重做 `_GRAPHITE_CALIBRATED`，删掉失效的 `_LIGHT_CALIBRATED` 条目。重算冲突扩展色，并复核前 50 色 OKLab 距离、对比度和两主题扩展色色相。
 4. 出对比页：1、2、3、5 个文件叠加，时域、频谱、频响，两套主题，批处理导出图。用户看过再继续。
 5. 旧项目按 D2 处理：
    - 接受变化：加用例证明手动改过的颜色不变，默认色用新值。
@@ -390,7 +395,7 @@ grep -rlE 'FILE_PALETTES|get_color_palette|_palette_default|get_channel_color_ov
 这一步只在九个模块都提交后做一次，由一个协调者完成：
 
 1. 从规格的基线和当前树各拍一次全部场景，确认总差异等于各模块清单之和。
-2. 更新对比页，和用户认可的“样式 1”逐处对照。
+2. 更新对比页，和D1 选定的方案（默认样式 1）逐处对照。
 3. 请用户在 Windows 上看：图表工具栏、参数栏、批处理、文件列表。
 4. 规格头部的状态改为“已实施”，写明各模块的提交号和没验证的平台。
 5. 有值得留的经验，按模板写进 `docs/lessons-learned/`。现在已知的两条是：Qt 5 样式表的字重要除以 8；同级控件叠放时容易盖住选中底板。
@@ -399,7 +404,7 @@ grep -rlE 'FILE_PALETTES|get_color_palette|_palette_default|get_channel_color_ov
 
 | 模块 | 状态 | 提交 | macOS | Windows |
 |---|---|---|---|---|
-| M0 | 未开始 | | | 不适用 |
+| M0 | 已验收 | `339ebbc7` | 两轮 156 场景、27,360 对控件和 PNG 一致 | 不适用 |
 | M1 | 未开始 | | | |
 | M2 | 未开始 | | | |
 | M3 | 未开始 | | | |
