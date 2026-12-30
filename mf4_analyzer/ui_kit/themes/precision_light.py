@@ -105,6 +105,7 @@ SURFACE_COLORS = MappingProxyType({
     "SURFACE_STRONG_HAIRLINE": "#cbd5e1",
     "SURFACE_SUBTLE_BG": "#eef2f7",
     # Sample-area chrome (plan T2.6): chart toolbar, cursor popover, view tabs.
+    "CURSOR_PILL_SHADOW": "#182738",
     "CHART_GROUP_BG_TOP": "#FFFFFF",
     "CHART_GROUP_BG_BOTTOM": "#F6F8FA",
     "CHART_GROUP_EDGE": "#D6DEE7",

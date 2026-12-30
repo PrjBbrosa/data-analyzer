@@ -190,6 +190,11 @@ spec 再改测试，并在提交里写清为什么。
   `border:` 简写会把基线 `border-radius` 打成 0（Qt 不是 CSS）。白名单只许缩小；
   扫描含 `#id[attr]`（按 objectName 反查 `setObjectName` 所属类）和
   `::sub-control:state`。
+- **圆角与字号字重分档** `tests/ui_kit/test_radius_scale.py` + `tests/ui_kit/test_type_scale.py`：
+  桌面样式表圆角只用 4 / 6 / 10（3 及以下的小件不限），字号只用 11 / 12 / 13 / 15，字重只用
+  400 / 600（Qt 5 把字重除以 8，500 会画成粗体）。例外表按选择器登记，只许缩小；UltraView、采集、
+  图表工具栏、文件卡和提示条不在扫描范围。规则见
+  `docs/analyzer/specs/2026-12-29-ui-polish-spec.md` §8、§9。
 - **QSS 子控件覆盖表** `tests/ui_kit/test_qss_subcontrol_coverage.py`：裸类型规则
   （`QToolButton {border…}`）一旦带盒模型属性，Qt 就用样式表引擎画整个控件，没声明的
   子控件退回基础样式默认画法（2026-12-12：菜单按钮右下角大 V、Board 标签滚动箭头被裁、

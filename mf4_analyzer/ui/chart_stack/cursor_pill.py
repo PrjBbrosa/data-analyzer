@@ -26,11 +26,12 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import QRectF, QSizeF
 
 from ._helpers import _format_mini_html
+from .pill_shadow import PillShadow
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
 from .cursor_table_layout import _VALUE_CELL_PAD_RIGHT, choose_table_layout, compute_wcap
 from ..data_color import display_data_color
-from ...ui_kit.themes.active import QSS_ALPHA_COLORS, WORKSPACE_COLORS
+from ...ui_kit.themes.active import QSS_ALPHA_COLORS, WORKSPACE_COLORS, decorative_effects
 from ...ui_kit.theme_paint import theme_qcolor, theme_text, set_themed_style
 
 # ---------------------------------------------------------------------------
@@ -627,6 +628,7 @@ class CursorPill(QFrame):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._shadow: PillShadow | None = None
         self._space_hidden = False
         self._visibility_requested = False
         self._pin_role = "live"
@@ -739,6 +741,58 @@ class CursorPill(QFrame):
         self._update_toggle_button()
         self._sync_pin_chrome()
         self._position_title_actions()
+        self._refresh_shadow()
+
+    def _forget_shadow(self):
+        self._shadow = None
+
+    def _refresh_shadow(self):
+        # The shadow is a sibling so it cannot affect layout or pill captures.
+        parent = self.parentWidget()
+        shadow = self._shadow
+        if parent is None or not decorative_effects():
+            if shadow is not None and not sip.isdeleted(shadow):
+                self._shadow = None
+                shadow.destroyed.disconnect(self._forget_shadow)
+                shadow.hide()
+                shadow.setParent(None)
+                shadow.deleteLater()
+            return
+        if shadow is None or sip.isdeleted(shadow):
+            shadow = self._shadow = PillShadow(parent, radius=_CURSOR_PILL_RADIUS)
+            shadow.destroyed.connect(self._forget_shadow)
+            # A sibling is not owned by the pill. Retire its pixels immediately
+            # even when the pill is destroyed directly instead of detached.
+            self.destroyed.connect(shadow.hide)
+            self.destroyed.connect(shadow.deleteLater)
+        elif shadow.parentWidget() is not parent:
+            shadow.setParent(parent)
+        shadow.sync(self)
+        shadow.stackUnder(self)
+        shadow.setVisible(self.isVisible())
+
+    def stackUnder(self, sibling):
+        # Insert below the other pair, never between its card and shadow.
+        if isinstance(sibling, CursorPill) and sibling is not self:
+            shadow = sibling._shadow
+            if shadow is not None and not sip.isdeleted(shadow):
+                sibling = shadow
+        super().stackUnder(sibling)
+
+    def event(self, event):
+        kind = event.type()
+        if kind in (QEvent.ParentChange, QEvent.Show):
+            self._refresh_shadow()
+        elif kind in (QEvent.Move, QEvent.Resize, QEvent.Hide, QEvent.ZOrderChange):
+            shadow = self._shadow
+            if shadow is not None and not sip.isdeleted(shadow):
+                if kind == QEvent.Hide:
+                    shadow.hide()
+                elif kind == QEvent.ZOrderChange:
+                    shadow.stackUnder(self)
+                else:
+                    shadow.sync(self)
+        return super().event(event)
 
     def setVisible(self, visible):
         self._visibility_requested = bool(visible)
@@ -986,6 +1040,7 @@ class CursorPill(QFrame):
         self._sync_pin_hint_geometry(force=force)
 
     def refresh_theme(self):
+        self._refresh_shadow()
         self._refresh_pin_role_style(force=True)
         self.update()
 
