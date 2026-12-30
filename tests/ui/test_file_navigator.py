@@ -174,7 +174,7 @@ def test_file_card_spacing_preserves_row_allocation_and_scroll_reach(qapp, qtbot
 
 def test_file_card_edge_and_close_button_states(qapp, qtbot):
     from PyQt5.QtCore import QEvent
-    from PyQt5.QtGui import QColor
+    from PyQt5.QtGui import QColor, QFocusEvent
     from mf4_analyzer.ui_kit import load_stylesheet
     from mf4_analyzer.ui_kit.control_style import CONTROL_QSS_TOKENS as colors
 
@@ -234,6 +234,21 @@ def test_file_card_edge_and_close_button_states(qapp, qtbot):
     check_icon("ICON_CLOSE_ACTIVE")
     row.setFocus(Qt.TabFocusReason)
     check_icon("ICON_CLOSE_QUIET")
+
+    # Clicking × and cancelling the confirmation hands focus back to the
+    # button. Only a keyboard user still needs the red cue at that point.
+    qapp.sendEvent(button, QEvent(QEvent.Leave))
+    for reason, key in (
+        (Qt.MouseFocusReason, "ICON_CLOSE_QUIET"),
+        (Qt.TabFocusReason, "ICON_CLOSE_ACTIVE"),
+    ):
+        row.setFocus(Qt.TabFocusReason)
+        button.setFocus(reason)
+        check_icon(key)
+        qapp.sendEvent(button, QFocusEvent(QEvent.FocusOut, Qt.ActiveWindowFocusReason))
+        check_icon("ICON_CLOSE_QUIET")
+        qapp.sendEvent(button, QFocusEvent(QEvent.FocusIn, Qt.ActiveWindowFocusReason))
+        check_icon(key)
 
 
 def test_can_dbc_chip_keeps_file_rows_compact_and_actions_visible(qapp, qtbot, tmp_path):

@@ -25,6 +25,7 @@ Toolbar QPushButton {
 Toolbar QPushButton[role="primary"] {
     min-height: {{CONTROL_H_COMPACT_BUTTON_CONTENT}};
     padding: 2px 12px;
+    font-weight: 400;
 }
 /* Save + Save-As share one secondary chip. Inner controls keep the same
  * compact height as neighboring toolbar buttons; the caret is not a second

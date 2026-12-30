@@ -330,6 +330,25 @@ def test_toolbar_primary_open_matches_secondary_file_action_height(qtbot, qapp):
     assert tb.btn_save_caret.width() < tb.btn_save_project.width()
 
 
+def test_toolbar_open_uses_the_same_weight_as_save_and_batch(qtbot, qapp):
+    from PyQt5.QtGui import QFont
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    previous = qapp.styleSheet()
+    try:
+        load_stylesheet(qapp)
+        tb = Toolbar()
+        qtbot.addWidget(tb)
+        tb.show()
+        qapp.processEvents()
+        # 打开 has the same light surface as its neighbours; bold belongs to
+        # titles, the current selection and solid primary buttons only.
+        weights = {b.text(): b.font().weight() for b in (tb.btn_add, tb.btn_save_project, tb.btn_batch)}
+        assert set(weights.values()) == {QFont.Normal}, weights
+    finally:
+        qapp.setStyleSheet(previous)
+
+
 def test_toolbar_open_stays_content_sized_and_secondary_file_actions_match(qtbot, qapp):
     from mf4_analyzer.ui.toolbar import _SAVE_CARET_WIDTH
     from mf4_analyzer.ui_kit import load_stylesheet

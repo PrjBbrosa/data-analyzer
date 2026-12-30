@@ -237,6 +237,10 @@ class _FileRow(QFrame):
         self._btn_close.setProperty("role", "icon")
         self._btn_close.setAutoRaise(True)
         self._btn_close.setFocusPolicy(Qt.StrongFocus)
+        self._close_focused = False
+        self._close_focus_from_keyboard = False
+        self._btn_close.pressed.connect(self._sync_close_icon)
+        self._btn_close.released.connect(self._sync_close_icon)
         self._btn_close.installEventFilter(self)
         self._btn_close.clicked.connect(
             self._on_close_clicked
@@ -464,9 +468,20 @@ class _FileRow(QFrame):
 
     def eventFilter(self, watched, event):
         if watched is self._btn_close and event.type() in (QEvent.FocusIn, QEvent.FocusOut):
-            # Qt requests the Active icon for hover, but not for keyboard focus.
-            watched.setIcon(Icons.close_file(active=event.type() == QEvent.FocusIn))
+            focused = event.type() == QEvent.FocusIn
+            # A dialog or another window returning focus says nothing new
+            # about how the button was reached, so keep the earlier answer.
+            if focused and event.reason() not in (Qt.ActiveWindowFocusReason, Qt.PopupFocusReason):
+                self._close_focus_from_keyboard = event.reason() != Qt.MouseFocusReason
+            self._close_focused = focused
+            self._sync_close_icon()
         return super().eventFilter(watched, event)
+
+    def _sync_close_icon(self):
+        # Qt requests the Active icon for hover only. Pressing and keyboard
+        # focus need it too; focus left behind by a mouse click does not.
+        active = self._btn_close.isDown() or (self._close_focused and self._close_focus_from_keyboard)
+        self._btn_close.setIcon(Icons.close_file(active=active))
 
     def _on_close_clicked(self):
         self.close_requested.emit(self._rows_key)
