@@ -174,12 +174,7 @@ def _emit_progress(progress_callback, current, total):
 
     Loader callbacks are informational only: a delayed or failed status-bar
     repaint must never make a valid data import fail. The one exception is
-    cooperative cancellation: the ASC coordinator's wrapped callback
-    (asc_can_format._AscProgressCoordinator.as_callback) raises
-    ``AscParseCancelled`` from inside this same call, and that must
-    propagate — a bare ``except Exception`` here used to be a dead safety
-    net that silently ate it (§4.2; per-line ``cancel_check`` happened to
-    cover for it, but this path should not have swallowed it either).
+    cooperative cancellation via ``AscParseCancelled``, which must propagate.
     """
     if not callable(progress_callback):
         return

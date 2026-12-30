@@ -1109,7 +1109,7 @@ class DataLoader:
         BLF goes through the numpy reader (spec 2026-12-10 D1). ASC keeps its
         text parser and writes straight into columns (D5, revised 2026-12-11)
         with 0-based channels, so the D4 cross-channel diagnostic covers ASC
-        as well; its fallback warning travels in ``warnings``.
+        as well; its timestamp and truncated-record warnings travel in ``warnings``.
         """
         from .can_columns import read_blf_columns
 

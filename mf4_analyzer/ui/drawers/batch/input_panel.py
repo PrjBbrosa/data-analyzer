@@ -783,6 +783,10 @@ class FileListWidget(QWidget):
             tooltip.append(f"probe cost: {row.probe_cost}")
         if row.error:
             tooltip.append(row.error)
+        if row.metadata.get("source_kind") in ("canoe_asc", "blf"):
+            # Disk probes and already loaded FileData carry the same notices
+            # under different keys. Never mutate the source's metadata here.
+            tooltip.extend(row.metadata.get("can_warnings") or row.metadata.get("warnings") or ())
         row._item.setToolTip("\n".join(tooltip))
         self._list.setItemWidget(row._item, _StructuredFileRow(self, row))
 

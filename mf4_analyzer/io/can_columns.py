@@ -140,6 +140,10 @@ def _readonly(array):
     return array
 
 
+ASC_FRAME_KINDS = ("classic", "fd_direction_first", "fd_id_first")
+ASC_RECORD_KINDS = (*ASC_FRAME_KINDS, "lin", "error", "remote", "unknown", "other")
+
+
 @dataclass(frozen=True, eq=False)
 class CanFrameColumns:
     """CAN frames as parallel arrays; frame ``k`` is row ``k`` of every column.
@@ -159,6 +163,8 @@ class CanFrameColumns:
     offsets: np.ndarray
     warnings: tuple[str, ...] = field(default=())
     scan_complete: bool = True
+    # File-level only. take() must not repeat these totals on probe samples.
+    asc_counts: dict[str, int] | None = None
 
     def __post_init__(self):
         n = int(np.asarray(self.times).size)
@@ -921,10 +927,18 @@ class CanLogSummary:
     # The interactive parent binds this to the scan it started. A child-side
     # summary never supplies it across the wire.
     source_snapshot: tuple[int, int, int, int] | None = None
+    asc_counts: dict[str, int] | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "total_frames", int(self.total_frames))
         object.__setattr__(self, "payload_bytes", int(self.payload_bytes))
+        counts = self.asc_counts
+        if counts is not None:
+            if (not isinstance(counts, dict) or counts.keys() != set(ASC_RECORD_KINDS)
+                    or any(type(n) is not int or n < 0 for n in counts.values())
+                    or sum(counts[key] for key in ASC_FRAME_KINDS) != self.total_frames):
+                raise ValueError("ASC 记录分类与帧数不一致")
+            object.__setattr__(self, "asc_counts", counts.copy())
         if self.payload_bytes < 0:
             raise ValueError("CAN payload size is negative")
         if (self.minimum_payload_bytes is not None
@@ -977,6 +991,7 @@ class CanLogSummary:
             "payload_bytes": self.payload_bytes,
             "scan_complete": self.scan_complete,
             "minimum_payload_bytes": self.minimum_payload_bytes,
+            **({"asc_counts": self.asc_counts.copy()} if self.asc_counts is not None else {}),
         }
 
     @classmethod
@@ -1021,6 +1036,7 @@ class CanLogSummary:
             payload_bytes=value["payload_bytes"],
             scan_complete=value.get("scan_complete", False),
             minimum_payload_bytes=value.get("minimum_payload_bytes"),
+            asc_counts=value.get("asc_counts"),
         )
 
 
@@ -1138,7 +1154,7 @@ def channel_id_overlap(columns) -> tuple:
     return _overlap_from_pairs(_id_tables(columns)[2])
 
 
-def overlap_warning(overlap) -> str | None:
+def overlap_warning(overlap, *, raw=False) -> str | None:
     """One diagnostic line for every frame key seen on several channels (spec D4).
 
     Lists the first ``_OVERLAP_LISTED`` ids with their 1-based channels and
@@ -1153,7 +1169,8 @@ def overlap_warning(overlap) -> str | None:
         for aid, chans in overlap[:_OVERLAP_LISTED])
     more = len(overlap) - _OVERLAP_LISTED
     suffix = f" 等，另有 {more} 个未列出" if more > 0 else ""
-    return (f"{len(overlap)} 个 ID 出现在多个通道，当前按同一 DBC 合并解码："
+    mode = "报文 ID 合并显示原始字节" if raw else "同一 DBC 合并解码"
+    return (f"{len(overlap)} 个 ID 出现在多个通道，当前按{mode}："
             f"{listed}{suffix}")
 
 
@@ -1184,5 +1201,6 @@ def summarize_columns(columns, path=None, *, fingerprint=None) -> CanLogSummary:
         fingerprint=fingerprint,
         payload_bytes=int(columns.payload.size),
         scan_complete=columns.scan_complete,
+        asc_counts=columns.asc_counts,
         minimum_payload_bytes=int(columns.lengths.min()) if len(columns) else None,
     )

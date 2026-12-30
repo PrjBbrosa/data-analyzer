@@ -305,13 +305,24 @@ def test_real_can_log_two_stage_open_keeps_lazy_decode(tmp_path, monkeypatch, ki
                          limits=_LIMITS))
 
 
-def test_real_asc_fallback_warnings_survive_child_transport(tmp_path, monkeypatch):
-    from tests.test_asc_can_loader import _write_early_unsupported_asc
-    path = _write_early_unsupported_asc(tmp_path / "fallback.asc")
+def test_real_asc_incomplete_scan_and_error_survive_child_transport(tmp_path, monkeypatch):
+    from tests._helpers.asc import write_truncated_asc
+
+    path = write_truncated_asc(tmp_path / "partial.asc")
+
     def forbidden(*args, **kwargs):
-        pytest.fail("ASC fallback ran in the parent")
+        pytest.fail("ASC scan ran in the parent")
+
     monkeypatch.setattr(DataLoader, "scan_can_log", forbidden)
     summary = run_import("scan_can_log", path, limits=_LIMITS)
-    assert summary.total_frames == 1
-    assert summary.warnings and all(isinstance(w, str) and w for w in summary.warnings)
+    assert summary.total_frames == 1 and summary.scan_complete is False
+    assert summary.asc_counts["classic"] == 1
+    assert len(summary.warnings) == 1 and "第 6 行" in summary.warnings[0]
     assert summary.statistical.frame(0)[1:] == (0x123, bytes(range(1, 9)))
+
+    # A newline makes the same incomplete record a hard input error.
+    path.write_bytes(path.read_bytes() + b"\n")
+    with pytest.raises(ImportProcessError) as failure:
+        run_import("scan_can_log", path, limits=_LIMITS)
+    assert failure.value.code == "data_error"
+    assert "第 6 行" in str(failure.value)

@@ -892,8 +892,18 @@ class BatchSheet(FirstPaintDialog):
                 self._set_source_context(context)
                 skipped = new_paths.keys() - bindings.keys()
                 accepted = [path for path in selected if path_keys.get(path) not in skipped]
-                if len(accepted) != len(selected):
-                    self._toast("已取消 CAN 日志的 DBC 选择", kind="info")
+                warned = [source for source in bindings.values() if source.warnings]
+                if warned:
+                    # Toast is single-slot. Keep the full per-file text on the row.
+                    notes = dict.fromkeys(w.partition("：")[0] for source in warned for w in source.warnings)
+                    detail = "；".join(notes)
+                    if len(detail) > 48:
+                        detail = f"{len(warned)} 个 CAN 日志有导入提示"
+                    if skipped:
+                        detail += f"；已跳过 {len(skipped)} 个文件"
+                    self._toast(f"{detail}。悬停文件行查看详情", kind="warning")
+                elif skipped:
+                    self._toast(f"已跳过 {len(skipped)} 个 CAN 日志", kind="info")
                 continuation(accepted)
 
             resolver(tuple(new_paths.values()), coordinator=self._dbc_imports,

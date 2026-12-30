@@ -49,7 +49,7 @@ _BASELINE = {
     "extensions/probe.py": (2, 0),
     "extensions/runtime.py": (2, 0),
     "frozen_batch_acceptance.py": (1, 0),
-    "io/asc_can_format.py": (4, 1),
+    "io/asc_can_format.py": (1, 0),
     "io/blf_format.py": (3, 0),
     "io/can_columns.py": (1, 0),
     "io/import_process.py": (2, 0),

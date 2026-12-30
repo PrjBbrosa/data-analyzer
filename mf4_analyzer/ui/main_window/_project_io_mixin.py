@@ -1590,6 +1590,14 @@ class ProjectIOMixin:
         if can_log and project_can_raw:
             method = "load_can_log"
             can_metadata = {"source_kind": can_source_kind, "can_decode_mode": "raw"}
+            if can_source_kind == "canoe_asc":
+                # Explicit raw projects bypass the DBC picker, but still need
+                # the same warnings and fingerprint as a decoded import.
+                summary = can_summary
+                if summary is None:
+                    summary, _ = yield from self._scan_can_log_steps(fp, [], phase="读取 CAN 帧")
+                kwargs["fingerprint"] = summary.fingerprint
+                can_metadata["warnings"] = list(summary.warnings)
         elif can_log:
             # Two-stage open (spec 2026-12-10 D2): the child scans once and
             # returns a small summary; DBC probes run on it, and the decode
@@ -1674,6 +1682,10 @@ class ProjectIOMixin:
                 can_metadata["dbc_match_label"] = match_facts_label(facts)
                 can_metadata["dbc_match_detail"] = match_facts_detail(facts)
                 can_metadata["dbc_coverage"] = coverage_of(chosen_probe)
+        if can_log and can_source_kind == "canoe_asc":
+            from ...io.asc_can_format import attach_asc_diagnostics
+
+            attach_asc_diagnostics(can_metadata, summary)
         if explicit_native:
             call = self._native_import_call(fp)
         else:
@@ -2478,6 +2490,7 @@ class ProjectIOMixin:
                         shared_binding = members_only
                     sources[canonical_source_path(path)] = BatchCanSource(
                         binding, probe, getattr(summary, "fingerprint", None),
+                        warnings=tuple(getattr(summary, "warnings", ())),
                     )
                 except (DbcChangedError, ImportProcessError, OSError) as exc:
                     if getattr(exc, "code", "") == "cancelled" or not coordinator.is_valid(request):

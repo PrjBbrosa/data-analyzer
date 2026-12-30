@@ -215,56 +215,41 @@ def test_head_rpm_injection_admitted_before_interp(tmp_path, monkeypatch):
     assert interp_calls
 
 
-def test_asc_columns_retain_the_reader_warning(tmp_path, monkeypatch):
-    from mf4_analyzer.io import asc_can_format
-    original = [(1., 123, b"\x01")]
-    def read(path, *, progress_callback=None, cancel_check=None):
-        columns = asc_can_format._AscColumnBuilder()
-        columns.append(1., 123, b"\x01", 0, False)
-        return asc_can_format._outcome(
-            columns, backend=asc_can_format.ASC_BACKEND_PYTHON_CAN,
-            fallback_reason=asc_can_format.AscFallbackReason.FAST_READ_FAILED)
-    monkeypatch.setattr("mf4_analyzer.io.asc_can_format.read_asc_outcome", read)
-    columns = DataLoader.read_can_log_columns(tmp_path / "sample.asc")
-    assert list(columns) == original
-    assert columns.warnings == ("快速解析失败，已切换到兼容解析重试",)
+def test_asc_columns_retain_the_reader_warning(tmp_path):
+    from tests._helpers.asc import write_truncated_asc
+
+    path = write_truncated_asc(tmp_path / "partial.asc")
+    columns = DataLoader.read_can_log_columns(path)
+    assert list(columns) == [(1., 0x123, bytes(range(1, 9)))]
+    assert columns.scan_complete is False
+    assert len(columns.warnings) == 1 and "第 6 行" in columns.warnings[0]
 
 
-@pytest.mark.parametrize("kind", ["blf", "asc-fast", "asc-fallback"])
+@pytest.mark.parametrize("kind", ["blf", "asc"])
 def test_can_frame_budget_stops_accumulation(tmp_path, monkeypatch, kind):
-    can = pytest.importorskip("can")
-    from tests.test_asc_can_loader import _classic_line, _write_asc
-    from mf4_analyzer.io.asc_can_format import _read_asc_frames_python_can
-    path = tmp_path / "sample.asc"
-    if kind == "asc-fast":
-        _write_asc(path, [_classic_line(1.), _classic_line(2.)])
-        monkeypatch.setattr("mf4_analyzer.io.asc_can_format._read_asc_frames_python_can", _forbidden)
-        read = DataLoader.read_can_log_columns
-    elif kind == "blf":
+    if kind == "asc":
+        from mf4_analyzer.io.asc_can_format import _AscColumnBuilder
+        from tests.test_asc_can_loader import _classic_line, _write_asc
+
+        path = _write_asc(tmp_path / "sample.asc", [_classic_line(float(i)) for i in range(100)])
+        admitted = []
+        append = _AscColumnBuilder.append
+
+        def counted(self, *args, **kwargs):
+            admitted.append(1)
+            append(self, *args, **kwargs)
+
+        monkeypatch.setattr(_AscColumnBuilder, "append", counted)
+    else:
         from tests._helpers.blf_factory import can_message_obj, write_blf_objects
         path = write_blf_objects(tmp_path / "sample.blf", [
             can_message_obj(123, b"12345678", timestamp=k) for k in range(100)])
-        read = DataLoader.read_can_log_columns
-    else:
-        class Reader:
-            stopped = False
-            def __init__(self, path):
-                pass
-            def __iter__(self):
-                for i in range(100):
-                    assert i < 2, "reader continued after budget failure"
-                    yield can.Message(timestamp=float(i), arbitration_id=123, data=b"12345678",
-                                      channel=0)
-            def stop(self):
-                Reader.stopped = True
-        monkeypatch.setattr(can.io, "ASCReader", Reader)
-        read = _read_asc_frames_python_can
     # BLF refuses its first batch; ASC (37 B per 8-byte frame) its second frame.
     limit = 200 if kind == "blf" else 2 * 37 - 1
     with budget_context(_limits(limit)), pytest.raises(ImportResourceError):
-        read(path)
-    if kind == "asc-fallback":
-        assert Reader.stopped
+        DataLoader.read_can_log_columns(path)
+    if kind == "asc":
+        assert len(admitted) == 1, "the second frame must be refused before appending"
 
 
 def test_audio_budget_is_cumulative_across_frames(monkeypatch):
@@ -309,16 +294,17 @@ def test_audio_metadata_budget_precedes_resampler(monkeypatch):
     assert converted == [] and container.closed
 
 
-def test_can_fallback_reuses_discarded_fast_frame_budget(tmp_path):
-    from tests.test_asc_can_loader import _write_late_unsupported_asc
-    path = _write_late_unsupported_asc(tmp_path / "late.asc", classic_before=800, classic_after=20)
-    # Every retained payload is 8B, including the x line accepted by the
-    # compatibility reader; each frame costs 37B of columns (17B fixed + 8B
-    # payload + 1/8 growth + 8B offset). The discarded fast prefix isn't
-    # another copy.
-    with budget_context(_limits(821 * 37)):
+def test_asc_late_x_frame_is_charged_once(tmp_path):
+    from tests.test_asc_can_loader import _classic_line, _write_asc
+
+    path = _write_asc(tmp_path / "late.asc", [
+        _classic_line(1.0 + i * 0.01, dtype="x" if i == 800 else "d")
+        for i in range(821)
+    ])
+    with budget_context(_limits(821 * 37)) as budget:
         frames = DataLoader.read_can_log_columns(path)
-    assert len(frames) == 821 and frames.warnings
+    assert len(frames) == 821 and not frames.warnings
+    assert budget.used_bytes == 821 * 37
 
 
 def test_csv_multiline_units_and_gap_rows_keep_source_identity(tmp_path):

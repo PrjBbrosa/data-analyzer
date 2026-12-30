@@ -157,14 +157,7 @@ def test_a_lone_low_id_extended_frame_matches_its_extended_definition(tmp_path):
     assert DataLoader.probe_can_summary(DataLoader.scan_can_log(std), [dbc]).matched_frame_count == 0
 
 
-@pytest.mark.parametrize("fallback", [False, True])
-def test_asc_keeps_the_extended_marker(tmp_path, monkeypatch, fallback):
-    if fallback:
-        pytest.importorskip("can")
-        from mf4_analyzer.io import asc_can_format
-
-        monkeypatch.setattr(asc_can_format, "_read_asc_frames_fast",
-                            lambda *a, **k: asc_can_format._FastScanResult(None, 0, None))
+def test_asc_keeps_the_extended_marker(tmp_path):
     dbc = _dbc(tmp_path / "bus.dbc", _STD_EXT_DBC)
     asc = tmp_path / "log.asc"
     asc.write_text(

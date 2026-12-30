@@ -253,6 +253,7 @@ class BatchCanSource:
     binding: CanDecodeBinding
     probe: BlfDbcProbe | None = None
     fingerprint: tuple[int, int] | None = None
+    warnings: tuple[str, ...] = ()
 
 
 def batch_can_source(path, context: Mapping[str, object] | None) -> BatchCanSource | None:
@@ -677,6 +678,7 @@ def _probe_blf(
             "dbc_binding": binding.to_payload(),
             "dbc_strength": str(result.strength),
             "decoded_signal_count": len(names),
+            "can_warnings": selection.warnings,
         },
     ),)
 

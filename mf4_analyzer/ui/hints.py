@@ -373,6 +373,12 @@ _HINTS = (
         priority=43,
     ),
     Hint(
+        id="file.asc_counts",
+        text="点文件卡片图标查看 ASC 帧数与总线提示",
+        surface="discovery",
+        priority=42,
+    ),
+    Hint(
         id="file.import_cancel",
         text="超时只加倍时限，超限可查看详情",
         surface="discovery",

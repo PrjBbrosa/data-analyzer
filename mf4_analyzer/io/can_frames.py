@@ -9,7 +9,7 @@ _LABEL = "CAN retained frames"
 
 
 class _CanFrameBudget:
-    """One retained-frame peak, reused when ASC discards a fast-path prefix.
+    """Track the retained-frame peak while ASC columns grow.
 
     ``admit`` is called once per frame with the running total. A reserve per
     frame cost about a tenth of a large ASC read, so totals that stay inside

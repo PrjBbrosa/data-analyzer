@@ -11,10 +11,20 @@ from tests._helpers.blf_factory import (
     write_sample_blf,
     write_two_message_dbc,
 )
-from tests.test_asc_can_loader import _write_early_unsupported_asc
+from tests._helpers.asc import write_truncated_asc
+from tests._helpers.dbc_choice import stub_dbc_dialog
 
 
-from tests._helpers.dbc_choice import stub_dbc_dialog  # noqa: E402
+def _id_first_asc(path):
+    path.write_text(
+        "base hex timestamps absolute\n"
+        "1.000000 CANFD 1 123 Rx 1 0 d 8 8 10 00 00 00 00 00 00 00\n"
+        "1.010000 CANFD 1 123 Tx 0 0 d 8 8 20 00 00 00 00 00 00 00\n"
+        "1.020000 1 100 Rx d 8 d0 07 00 00 00 00 00 00\n",
+        encoding="ascii",
+    )
+    return path
+
 
 def test_load_one_routes_canoe_asc_with_dbc(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
@@ -81,7 +91,7 @@ def test_open_data_paths_mixed_blf_and_canoe_asc_batch(qtbot, qapp, tmp_path, mo
 
     dbc = write_two_message_dbc(tmp_path / "bus.dbc")
     blf = write_sample_blf(tmp_path / "a.blf", n=3)
-    asc = write_sample_asc(tmp_path / "b.asc", n=3)
+    asc = _id_first_asc(tmp_path / "b.asc")
 
     mw = MainWindow()
     qtbot.addWidget(mw)
@@ -95,8 +105,9 @@ def test_open_data_paths_mixed_blf_and_canoe_asc_batch(qtbot, qapp, tmp_path, mo
     assert kinds == {"blf", "canoe_asc"}
 
 
-def test_project_roundtrip_restores_canoe_asc_dbc_without_picker(qtbot,
-    qapp, tmp_path, monkeypatch,
+@pytest.mark.parametrize("writer", [write_sample_asc, _id_first_asc])
+def test_project_roundtrip_restores_canoe_asc_dbc_without_picker(
+    qtbot, qapp, tmp_path, monkeypatch, writer,
 ):
     from PyQt5.QtCore import QSettings
     from mf4_analyzer.ui.main_window import MainWindow
@@ -114,7 +125,7 @@ def test_project_roundtrip_restores_canoe_asc_dbc_without_picker(qtbot,
     dbc_dir = tmp_path / "dbc"
     dbc_dir.mkdir()
     dbc = write_two_message_dbc(dbc_dir / "bus.dbc")
-    asc = write_sample_asc(tmp_path / "log.asc", n=5)
+    asc = writer(tmp_path / "log.asc")
     proj = tmp_path / "s.tlproj"
 
     mw = MainWindow()
@@ -144,22 +155,26 @@ def test_project_roundtrip_restores_canoe_asc_dbc_without_picker(qtbot,
     assert fd.source_metadata["dbc_paths"] == [str(dbc.resolve())]
 
 
-def test_ui_fallback_reason_is_visible_when_opening_canoe_asc(qtbot,
-    qapp, tmp_path, monkeypatch,
+@pytest.mark.parametrize("warning", ["文件尾", "相对时间", "同一 DBC 合并解码"])
+def test_asc_warnings_reach_the_notice_and_file_badge(
+    qtbot, tmp_path, monkeypatch, warning,
 ):
-    """P1-2: the ASC fallback reason must reach a real, user-visible UI
-    element — not just ``logger.warning`` (the previous version of this
-    test only asserted on ``caplog``, which a user never sees) and not
-    ``statusBar.showMessage`` (review P1-5: that surface is logic-only and
-    paints nothing). It lands on the import notice card beside the file
-    rail (2026-12-12 notice plan), which also keeps it behind the badge.
-    """
+    """A log entry or a hidden status bar alone cannot warn the user."""
     from mf4_analyzer.ui.main_window import MainWindow
 
     dbc_dir = tmp_path / "dbc"
     dbc_dir.mkdir()
     dbc = write_two_message_dbc(dbc_dir / "bus.dbc")
-    asc = _write_early_unsupported_asc(tmp_path / "fallback.asc")
+    asc = tmp_path / "log.asc"
+    if warning == "文件尾":
+        write_truncated_asc(asc)
+    elif warning == "相对时间":
+        write_sample_asc(asc, n=3)
+        asc.write_text(asc.read_text().replace("absolute", "relative"), encoding="ascii")
+    else:
+        _id_first_asc(asc)
+        asc.write_text(asc.read_text().replace("CANFD 1 123 Tx", "CANFD 3 123 Tx"),
+                       encoding="ascii")
 
     mw = MainWindow()
     qtbot.addWidget(mw)
@@ -171,10 +186,74 @@ def test_ui_fallback_reason_is_visible_when_opening_canoe_asc(qtbot,
     card = mw._import_notice
     assert card.isVisibleTo(mw)
     shown = card._summary.text() + card._summary.toolTip()
-    assert "兼容解析重试" in shown or any(
-        "兼容解析重试" in group.heading for group in card.notice().groups)
+    assert warning in shown or any(warning in group.heading for group in card.notice().groups)
     row = next(iter(mw.navigator._rows.values()))
-    assert "兼容解析重试" in row.import_badge().toolTip()
+    assert warning in row.import_badge().toolTip()
+
+    # Batch can add the already decoded FileData without a disk probe.
+    from mf4_analyzer.ui.drawers.batch.input_panel import FileListWidget
+
+    files = FileListWidget(files=mw.files)
+    qtbot.addWidget(files)
+    fid, fd = next(iter(mw.files.items()))
+    files.add_loaded_file(fid, str(asc), frozenset(fd.channels))
+    assert warning in files.loaded_rows()[0]._item.toolTip()
+    assert "can_warnings" not in fd.source_metadata
+
+
+def test_real_asc_import_rejects_bad_row_but_keeps_other_batch_files(
+    qtbot, tmp_path, monkeypatch,
+):
+    from mf4_analyzer.io.source_adapters import SourceUnavailableError, canonical_source_path
+    from mf4_analyzer.ui.drawers.batch.sheet import BatchSheet
+    from mf4_analyzer.ui.main_window import MainWindow, import_coordinator
+
+    # Use the real broker for both surfaces, including transport of the line number.
+    monkeypatch.setattr(import_coordinator, "run_import", import_coordinator._default_broker)
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    good = _id_first_asc(tmp_path / "good.asc")
+    bad = tmp_path / "bad.asc"
+    bad.write_text(good.read_text() + "1.030000 1 123 Rx d 8 01 02\n", encoding="ascii")
+    warned = tmp_path / "warned.asc"
+    warned.write_text(
+        "base hex timestamps relative\n"
+        "1.000000 1 123 Rx d 8 10 00 00 00 00 00 00 00\n"
+        "1.010000 3 123 Rx d 8 20 00 00 00 00 00 00 00\n"
+        "1.020000 3 123 Rx d 8 01 02", encoding="ascii")
+    window = MainWindow()
+    qtbot.addWidget(window)
+    errors = []
+    monkeypatch.setattr(window, "_show_async_import_error", errors.append)
+    stub_dbc_dialog(monkeypatch, window, [dbc], [dbc])
+    window._load_one(str(bad))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert not window.files
+    assert len(errors) == 1 and errors[0].code == "data_error"
+    assert "第 5 行" in str(errors[0])
+
+    sheet = BatchSheet(window, files={})
+    qtbot.addWidget(sheet)
+    sheet.show()
+    monkeypatch.setattr(window, "_ask_blf_batch_dbc_action", lambda paths: "individual")
+    sheet._add_disk_paths_with_blf_context([str(bad), str(good), str(warned)])
+    files = sheet._input_panel._file_list
+    qtbot.waitUntil(lambda: not sheet._dbc_imports.busy and not files.has_pending_probe(),
+                    timeout=15000)
+    assert len(errors) == 2 and errors[1].code == "data_error"
+    assert "第 5 行" in str(errors[1])
+    assert set(files.loaded_disk_paths()) == {canonical_source_path(good), canonical_source_path(warned)}
+    assert sheet._last_toast_kind == "warning"
+    assert "悬停文件行" in sheet._last_toast_text and "跳过 1 个文件" in sheet._last_toast_text
+    assert sheet._own_toast.isVisible()
+    assert sheet.rect().contains(sheet._own_toast.geometry())
+    tips = {row.path: row._item.toolTip() for row in files.loaded_rows()}
+    for risk in ("文件尾", "相对时间", "同一 DBC 合并解码"):
+        assert risk in tips[canonical_source_path(warned)]
+        assert risk not in tips[canonical_source_path(good)]
+
+    good.write_text(good.read_text() + "// changed\n", encoding="ascii")
+    with pytest.raises(SourceUnavailableError, match="CAN 日志已变化"):
+        files._source_registry.probe_sources(good, context=sheet._source_context)
 
 
 def test_interactive_canoe_asc_recovers_scan_budget_before_confirming_attempt(
@@ -252,3 +331,61 @@ def _local_import_broker(monkeypatch):
         return getattr(DataLoader, method)(path, **options)
 
     monkeypatch.setattr(import_coordinator, "run_import", run)
+
+
+def test_asc_details_show_counts_without_spurious_alert(qtbot, tmp_path, monkeypatch):
+    from PyQt5.QtWidgets import QLabel
+    from mf4_analyzer.ui.main_window import MainWindow
+    from mf4_analyzer.ui.widgets.import_diagnostics import ImportDiagnosticsDialog
+
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    asc = _id_first_asc(tmp_path / "log.asc")
+    with asc.open("a", encoding="ascii") as f:
+        f.write("1.030000 L28 10 TransmErr\n")
+    mw = MainWindow()
+    qtbot.addWidget(mw)
+    stub_dbc_dialog(monkeypatch, mw, [dbc])
+    mw._load_one(str(asc))
+    qtbot.waitUntil(lambda: not mw._imports.busy, timeout=15000)
+    row = next(iter(mw.navigator._rows.values()))
+    assert row.import_notice().tone == "none"
+    row.show_import_details()
+    dialog = row.findChild(ImportDiagnosticsDialog)
+    qtbot.waitUntil(dialog.isVisible)
+    shown = " ".join(label.text() for label in dialog.findChildren(QLabel))
+    for label in ("普通 CAN 1", "ID 前置 2", "LIN 1", "读入 3 帧"):
+        assert label in shown and label in dialog.plain_text()
+    dialog.close()
+    project = tmp_path / "counts.tlproj"
+    mw.save_project(project)
+    assert b"fd_id_first" not in project.read_bytes()
+
+
+def test_raw_asc_restore_keeps_read_diagnostics(qtbot, tmp_path, monkeypatch):
+    import json
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    path = _id_first_asc(tmp_path / "raw.asc")
+    dbc = write_two_message_dbc(tmp_path / "bus.dbc")
+    project = tmp_path / "raw.tlproj"
+    window = MainWindow()
+    qtbot.addWidget(window)
+    stub_dbc_dialog(monkeypatch, window, [dbc])
+    window._load_one(str(path))
+    qtbot.waitUntil(lambda: not window._imports.busy, timeout=15000)
+    assert window.save_project(project)
+    payload = json.loads(project.read_text(encoding="utf-8"))
+    payload["files"][0].update(can_decode_mode="raw", dbc_refs=[])
+    project.write_text(json.dumps(payload), encoding="utf-8")
+    with path.open("a", encoding="ascii") as stream:
+        stream.write("1.040000 3 123 Rx d 8 11 22 33 44 55 66 77 88\n1.050000 1 123 Rx d 8 01 02")
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    stub_dbc_dialog(monkeypatch, restored)
+    restored.open_project(project)
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    meta = next(iter(restored.files.values())).source_metadata
+    assert meta["can_decode_mode"] == "raw"
+    assert meta["import_diagnostics"]["counts"]["asc_truncated"]
+    assert "合并显示原始字节" in " ".join(meta["warnings"])
+    assert "文件尾" in next(iter(restored.navigator._rows.values())).import_badge().toolTip()

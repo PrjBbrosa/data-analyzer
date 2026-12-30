@@ -3,9 +3,6 @@
 ``.asc`` is also used for generic tabular ASCII in this project. Evidence-based
 sniffing keeps the two formats on separate paths: a hit here means the BLF/CAN
 decode chain; a miss falls through to ``ascii_format`` / ``load_ascii``.
-
-``can`` stays lazily imported so importing this module never requires the
-optional CAN stack.
 """
 from __future__ import annotations
 
@@ -13,12 +10,11 @@ import inspect
 import logging
 import re
 from array import array
-from dataclasses import dataclass, field
-from enum import Enum
+from dataclasses import dataclass
 from pathlib import Path
 
-from ..diagnostics import throttled
-from .blf_format import _emit_progress, _sample_reader_byte_progress
+from ._asc_records import AscFormatError, fd_direction_first, parse_record
+from .blf_format import _emit_progress
 from .can_frames import _CanFrameBudget
 from .import_limits import ImportResourceError
 
@@ -30,18 +26,7 @@ _CANOE_BASE_RE = re.compile(
 )
 _SNIFF_BYTES = 8192
 _SNIFF_MAX_LINES = 64
-_PREFLIGHT_BYTES = _SNIFF_BYTES
-_PREFLIGHT_MAX_LINES = _SNIFF_MAX_LINES
-# Real CANoe ASC mixes CAN frames with denser SV lines; ~128 B/msg is a
-# conservative hint so synthetic progress stays behind EOF until the final emit.
-_ASC_BYTES_PER_FRAME_HINT = 128
-
-ASC_BACKEND_FAST = "fast"
-ASC_BACKEND_PYTHON_CAN = "python-can"
-ASC_PHASE_PREFLIGHT = "预检"
-ASC_PHASE_FAST = "快速解析"
-ASC_PHASE_FALLBACK = "兼容解析重试"
-_WORK_PERCENT_MAX = 99
+_RELATIVE_WARNING = "文件声明为相对时间，当前按行内数值直接使用，时间轴可能不正确"
 # Retained bytes per frame while the columns grow: time f8, id u4, channel
 # i2, extended flag and u2 length (17 B) plus the payload. ``array`` and
 # ``bytearray`` over-allocate by at most about 1/8 while growing, and the
@@ -57,7 +42,6 @@ def _retained_frame_bytes(payload_length):
 
 
 _ID_TYPECODE = "I" if array("I").itemsize == 4 else "L"
-_PREFLIGHT_PERCENT_MAX = 2
 # A bounded retry must never let one physical text record consume the scan's
 # memory. Real CANoe frame records are far shorter than this.
 _MAX_STATISTICS_LINE = 1 << 20
@@ -77,19 +61,6 @@ class _AscStatisticsText:
         if not line:
             raise StopIteration
         return line
-
-    def tell(self):
-        return self.stream.tell()
-
-    def close(self):
-        self.stream.close()
-
-
-class AscFallbackReason(str, Enum):
-    """Why the fast parser handed the file to python-can."""
-
-    UNSUPPORTED_SYNTAX = "unsupported_syntax"
-    FAST_READ_FAILED = "fast_read_failed"
 
 
 class AscParseCancelled(RuntimeError):
@@ -128,7 +99,7 @@ class _AscColumnBuilder:
         self.lengths.append(len(payload))
         self.payload += payload
 
-    def finish(self, warnings=()):
+    def finish(self, warnings=(), *, scan_complete=True, asc_counts=None):
         import numpy as np
 
         from .can_columns import CanFrameColumns
@@ -144,7 +115,7 @@ class _AscColumnBuilder:
             lengths=lengths,
             payload=np.frombuffer(self.payload, dtype=np.uint8),
             offsets=offsets,
-            warnings=tuple(warnings),
+            warnings=tuple(warnings), scan_complete=scan_complete, asc_counts=asc_counts,
         )
 
 
@@ -184,9 +155,6 @@ class _AscSummaryCounts:
         if self.minimum_payload_bytes is None or length < self.minimum_payload_bytes:
             self.minimum_payload_bytes = length
 
-    def finish(self, warnings=()):
-        return self
-
 
 class _AscSummarySamples:
     def __init__(self, budget, statistical, discovery):
@@ -214,9 +182,6 @@ class _AscSummarySamples:
             self.budget.reserve(_retained_frame_bytes(len(payload)), label="ASC statistics sample bytes")
             sample.append(timestamp, aid, payload, channel, extended)
         self.frames += 1
-
-    def finish(self, warnings=()):
-        return self
 
 
 def scan_asc_statistics(path, *, fingerprint, progress_callback=None, cancel_check=None):
@@ -248,49 +213,43 @@ def scan_asc_statistics(path, *, fingerprint, progress_callback=None, cancel_che
     discovery = tuple(row for row in counts.discovery if row not in in_statistical)
     del in_statistical
     ends = read_asc_outcome(
-        path, lambda percent, _total: _emit_progress(progress_callback, 100 + percent, 200),
+        path, lambda percent, _total: _emit_progress(progress_callback, 100 + min(percent, 99), 200),
         cancel_check=cancel_check,
         _builder_factory=lambda: _AscSummarySamples(budget, statistical, discovery),
     )
     samples = ends.columns
-    if (starts.backend != ends.backend or len(counts) != len(samples)
+    if (starts.counts != ends.counts or starts.warnings != ends.warnings
+            or starts.scan_complete != ends.scan_complete or len(counts) != len(samples)
             or len(samples.statistical) != len(statistical) or len(samples.discovery) != len(discovery)
             or file_fingerprint(path) != fingerprint):
         raise ValueError("CANoe ASC 日志在统计期间发生变化，请重新打开。")
     keys = sorted(counts.counts)
     overlap = tuple((key, tuple(sorted(counts.channels[key]))) for key in keys
                     if len(counts.channels[key]) > 1)
-    warnings = tuple(warning for warning in (starts.warning, overlap_warning(overlap)) if warning)
-    return CanLogSummary(
+    overlap_note = overlap_warning(overlap)
+    warnings = starts.warnings + ((overlap_note,) if overlap_note else ())
+    summary = CanLogSummary(
         len(counts), np.asarray(keys, dtype=np.uint32),
         np.asarray([counts.counts[key] for key in keys], dtype=np.int64),
-        samples.statistical.finish(warnings[:1] if starts.warning else ()),
-        samples.discovery.finish(warnings[:1] if starts.warning else ()), channel_id_overlap=overlap,
+        samples.statistical.finish(starts.warnings, scan_complete=starts.scan_complete),
+        samples.discovery.finish(starts.warnings, scan_complete=starts.scan_complete),
+        channel_id_overlap=overlap, scan_complete=starts.scan_complete,
         warnings=warnings, fingerprint=fingerprint, payload_bytes=counts.payload_bytes,
-        minimum_payload_bytes=counts.minimum_payload_bytes,
+        minimum_payload_bytes=counts.minimum_payload_bytes, asc_counts=starts.counts,
     )
+    _raise_if_cancelled(cancel_check)
+    _emit_progress(progress_callback, 200, 200)
+    return summary
 
 
 @dataclass(frozen=True)
 class AscParseOutcome:
-    """Single result object shared by UI, Batch, and the ASC reader.
-
-    ``columns`` holds the frames as :class:`~mf4_analyzer.io.can_columns.CanFrameColumns`
-    with the fallback warning, if any, in ``columns.warnings``. Channels are
-    0-based (python-can numbering: ASC channel ``1`` is ``0``, as in the BLF
-    columns), so the cross-channel diagnostic works for ASC too, and the
-    extended flag keeps a standard and an extended frame of one id apart
-    (review R1). ``frames`` / ``channels`` / ``extended`` are derived views
-    for tests and callers that only touch a few frames.
-    """
+    """One pass over the log, keeping either columns or bounded statistics."""
 
     columns: object
-    backend: str
-    fallback_reason: AscFallbackReason | None
-    bytes_consumed_before_fallback: int
-    warning: str | None = None
-    diagnostic_context: dict = field(default_factory=dict)
-    cancelled: bool = False
+    counts: dict[str, int]
+    warnings: tuple[str, ...]
+    scan_complete: bool
 
     @property
     def frames(self) -> tuple:
@@ -309,22 +268,6 @@ class AscParseOutcome:
         return len(self.columns)
 
 
-@dataclass(frozen=True)
-class _PreflightResult:
-    supported: bool
-    bytes_read: int
-    reason: AscFallbackReason | None = None
-
-
-@dataclass(frozen=True)
-class _FastScanResult:
-    """``columns is None`` hands the file to python-can; the partial columns are dropped."""
-
-    columns: _AscColumnBuilder | None
-    bytes_seen: int
-    fallback_reason: AscFallbackReason | None = None
-
-
 def sniff_canoe_asc(path) -> bool:
     """Return True when ``path`` looks like a CANoe CAN bus text log.
 
@@ -340,10 +283,7 @@ def sniff_canoe_asc(path) -> bool:
         return False
     if not raw:
         return False
-    try:
-        text = raw.decode("ascii", errors="replace")
-    except Exception:
-        return False
+    text = raw.decode("ascii", errors="replace")
     for index, line in enumerate(text.splitlines()):
         if index >= _SNIFF_MAX_LINES:
             break
@@ -352,588 +292,147 @@ def sniff_canoe_asc(path) -> bool:
     return False
 
 
-# python-can ASC_MESSAGE_REGEX equivalent: a timestamped classic CAN or CAN FD
-# line. Unparsed hits fall back to ASCReader so we never drop unknown frames.
-# No trailing \b: python-can's own ASC_MESSAGE_REGEX (can/io/asc.py) has none
-# either, and a `TxRq` direction field is a real prefix match for `Tx` there
-# (re.match doesn't require consuming the rest of the token). A trailing \b
-# here used to fail that boundary check between "Tx" and "Rq", so `TxRq`
-# lines matched neither the data-line parser nor this hint and got silently
-# dropped by the fast path instead of triggering the UNSUPPORTED_SYNTAX
-# fallback that python-can itself can still decode (P1-1).
-_ASC_MESSAGE_HINT_RE = re.compile(
-    r"^\s*\d+\.\d+\s+(?:\d+\s+(?:\S+\s+(?:Tx|Rx)|ErrorFrame)|CANFD)",
-    re.IGNORECASE,
-)
+def _raise_if_cancelled(cancel_check):
+    if cancel_check is not None and cancel_check():
+        raise AscParseCancelled()
 
 
-def _parse_asc_can_id(token, base):
-    """``(id, extended)``: CANoe writes extended ids with a trailing ``x``."""
-    token = token.strip()
-    if token.lower().endswith("x") and len(token) > 1:
-        return int(token[:-1], base), True
-    return int(token, base), False
-
-
-def _parse_asc_bytes(tokens, base):
-    if not tokens:
-        return b""
-    try:
-        return bytes(int(tok, base) for tok in tokens)
-    except ValueError:
-        return None
-
-
-def _parse_asc_canfd_tokens(tokens, timestamp, base):
-    # [ts, CANFD, channel, dir|ErrorFrame, id, name_or_brs, ...]
-    if len(tokens) < 5:
-        return None
-    if not tokens[2].isdigit():
-        # python-can reads the channel with int(); let it decide.
-        return None
-    if tokens[3].lower() == "errorframe":
-        return "skip"
-    rest = tokens[5:]
-    if not rest:
-        return None
-    idx = 0 if rest[0].isdigit() else 1
-    if len(rest) < idx + 4:
+def _progress_callback(callback):
+    """Probe once, never retry an exception raised inside a callback."""
+    if not callable(callback):
         return None
     try:
-        data_length = int(rest[idx + 3])
+        signature = inspect.signature(callback)
     except (TypeError, ValueError):
-        return None
-    if data_length == 0:
-        return "skip"
-    payload = _parse_asc_bytes(rest[idx + 4:idx + 4 + data_length], base)
-    if payload is None:
-        return None
-    try:
-        aid, extended = _parse_asc_can_id(tokens[4], base)
-    except ValueError:
-        return None
-    return (timestamp, aid, payload, int(tokens[2]) - 1, extended)
-
-
-def _parse_asc_data_line(tokens, base):
-    """``(timestamp, id, payload, channel, extended)`` with a 0-based channel,
-    ``"skip"`` for lines that are not data frames, or ``None`` for unsupported
-    syntax."""
-    if len(tokens) < 2:
-        return None
-    try:
-        timestamp = float(tokens[0])
-    except ValueError:
-        return None
-    channel = tokens[1]
-    if channel.upper() == "CANFD":
-        return _parse_asc_canfd_tokens(tokens, timestamp, base)
-    if not channel.isdigit():
-        return "skip"
-    if len(tokens) < 3:
-        return None
-    if tokens[2].lower() == "errorframe":
-        return "skip"
-    if len(tokens) < 5:
-        return None
-    if tokens[3].lower() not in ("rx", "tx"):
-        return None
-    kind = tokens[4].lower()
-    if kind == "r":
-        return "skip"
-    if kind != "d":
-        return None
-    if len(tokens) < 6:
-        return None
-    try:
-        dlc = int(tokens[5], base)
-    except ValueError:
-        return None
-    length = min(8, max(0, dlc), len(tokens) - 6)
-    payload = _parse_asc_bytes(tokens[6:6 + length], base)
-    if payload is None:
-        return None
-    try:
-        aid, extended = _parse_asc_can_id(tokens[2], base)
-    except ValueError:
-        return None
-    return (timestamp, aid, payload, int(channel) - 1, extended)
-
-
-def _asc_file_size(fp) -> int:
-    try:
-        return max(1, int(Path(fp).stat().st_size))
-    except (OSError, TypeError, ValueError):
-        return 1
-
-
-def _cancelled(cancel_check) -> bool:
-    return callable(cancel_check) and bool(cancel_check())
-
-
-def _raise_if_cancelled(cancel_check, *, outcome=None):
-    if _cancelled(cancel_check):
-        raise AscParseCancelled(outcome)
-
-
-# A bounded prefix scan is only informative once it has actually examined
-# CAN-log payload: a header/comment block that never reaches a data line
-# used to exhaust the old "64 lines of any kind" budget and pass by default
-# (§4.2: a genuinely unsupported file could go undetected until the fast
-# path had already read ~99.5% of a large file before falling back). N
-# reuses the historical window's magnitude — 64 — now counted in actual
-# data lines instead of any line.
-_PREFLIGHT_MIN_DATA_LINES = _PREFLIGHT_MAX_LINES
-# Header/comment scanning before the first data line is bounded by a more
-# generous ceiling than the normal budget, so a realistic long header does
-# not exhaust the window before reaching real content. Once at least one
-# data line has been seen, the normal _PREFLIGHT_BYTES budget applies again
-# (matches the historical cost model for genuinely dense CAN logs).
-_PREFLIGHT_HEADER_SAFETY_BYTES = _PREFLIGHT_BYTES * 4
-
-
-def _preflight_asc_format(fp, *, bounded=False) -> _PreflightResult:
-    """Judge whether the fast parser can handle a bounded file prefix.
-
-    Reuses the line classifiers without accumulating frames or copying the
-    full-file scanner. The verdict requires at least
-    ``_PREFLIGHT_MIN_DATA_LINES`` actual data lines to have been examined
-    (or the file to end first) before declaring "supported" — a scan that
-    closes on nothing but header/comment noise cannot honestly reach that
-    conclusion.
-
-    Documented residual boundary: header-only scanning is itself bounded
-    (``_PREFLIGHT_HEADER_SAFETY_BYTES``, 4x the normal 8 KiB budget) so a
-    pathological header cannot scan indefinitely. A file whose header alone
-    exceeds that ceiling with zero data lines seen still falls through to
-    the historical optimistic default below — early rejection only covers
-    prefixes where a decision is actually determinable within budget, not
-    every possible file shape.
-    """
-    bytes_read = 0
-    base = 16
-    data_lines_seen = 0
-    try:
-        with open(fp, "r", encoding="ascii", errors="replace", newline="") as fh:
-            for raw_line in (_AscStatisticsText(fh) if bounded else fh):
-                bytes_read += len(raw_line)
-                limit = (
-                    _PREFLIGHT_BYTES if data_lines_seen else _PREFLIGHT_HEADER_SAFETY_BYTES
-                )
-                if bytes_read >= limit:
-                    break
-                stripped = raw_line.strip()
-                if not stripped or stripped.startswith("//"):
-                    continue
-                header = _CANOE_BASE_RE.match(stripped)
-                if header is not None:
-                    base = 16 if header.group(1).lower() == "hex" else 10
-                    continue
-                parsed = _parse_asc_data_line(stripped.split(), base)
-                if parsed == "skip":
-                    data_lines_seen += 1
-                    continue
-                if parsed is None:
-                    if _ASC_MESSAGE_HINT_RE.match(stripped):
-                        return _PreflightResult(
-                            False,
-                            bytes_read,
-                            AscFallbackReason.UNSUPPORTED_SYNTAX,
-                        )
-                    continue
-                data_lines_seen += 1
-                if data_lines_seen >= _PREFLIGHT_MIN_DATA_LINES:
-                    break
-    except ImportResourceError:
-        raise
-    except (OSError, TypeError, ValueError):
-        return _PreflightResult(
-            False, bytes_read, AscFallbackReason.FAST_READ_FAILED,
-        )
-    return _PreflightResult(True, bytes_read, None)
-
-
-class _AscProgressCoordinator:
-    """Map preflight / fast / fallback / finalize onto monotonic 0–100 progress."""
-
-    def __init__(self, progress_callback, *, cancel_check=None):
-        self._callback = progress_callback
-        self._cancel_check = cancel_check
-        self._high_water = 0
-        self._phase = ASC_PHASE_PREFLIGHT
-        self._lo = 0
-        self._hi = _PREFLIGHT_PERCENT_MAX
-        self._complete = False
-        self._emitted_phase = None
-        self._emitted = False
-        # Probed once from the callback's own signature (not by calling it)
-        # so a bug *inside* a 3-arg callback that happens to raise TypeError
-        # can never be misread as "wrong arity" and trigger a second,
-        # duplicate invocation with side effects run twice.
-        self._callback_accepts_phase = self._probe_accepts_phase(progress_callback)
-
-    @staticmethod
-    def _probe_accepts_phase(callback) -> bool:
-        if not callable(callback):
-            return False
-        try:
-            params = list(inspect.signature(callback).parameters.values())
-        except (TypeError, ValueError):
-            # Builtins / C callables without an introspectable signature:
-            # keep the historical default of preferring the 3-arg form.
-            return True
-        if any(p.kind is p.VAR_POSITIONAL for p in params):
-            return True
-        positional = [
-            p for p in params
-            if p.kind in (p.POSITIONAL_ONLY, p.POSITIONAL_OR_KEYWORD)
-        ]
-        return len(positional) >= 3
-
-    def start(self):
-        self._forward(0, ASC_PHASE_PREFLIGHT)
-
-    def note_preflight(self, supported: bool):
-        self._forward(_PREFLIGHT_PERCENT_MAX, ASC_PHASE_PREFLIGHT)
-        if supported:
-            self._phase = ASC_PHASE_FAST
-            self._lo = _PREFLIGHT_PERCENT_MAX
-            self._hi = _WORK_PERCENT_MAX
-        else:
-            self.enter_fallback()
-
-    def enter_fallback(self):
-        self._phase = ASC_PHASE_FALLBACK
-        self._lo = self._high_water
-        self._hi = _WORK_PERCENT_MAX
-        self._forward(self._high_water, ASC_PHASE_FALLBACK)
-
-    def as_callback(self):
-        def _cb(current, total, *_args):
-            _raise_if_cancelled(self._cancel_check)
-            denom = max(1, int(total))
-            frac = min(1.0, max(0.0, int(current) / denom))
-            percent = self._lo + int(frac * (self._hi - self._lo))
-            self._forward(percent, self._phase)
-
-        return _cb
-
-    def complete(self):
-        if self._complete:
-            return
-        self._complete = True
-        self._high_water = 100
-        self._emit(100, 100, self._phase)
-
-    def _forward(self, percent, phase):
-        percent = int(percent)
-        if not self._complete:
-            percent = min(percent, _WORK_PERCENT_MAX)
-        percent = max(self._high_water, percent)
-        if (
-            self._emitted
-            and percent == self._high_water
-            and phase == self._emitted_phase
-        ):
-            return
-        self._high_water = percent
-        self._emitted_phase = phase
-        self._emitted = True
-        self._emit(percent, 100, phase)
-
-    def _emit(self, current, total, phase):
-        if not callable(self._callback):
-            return
-        args = (int(current), max(1, int(total)))
-        if self._callback_accepts_phase:
-            args = (*args, phase)
-        try:
-            self._callback(*args)
-        except Exception:
-            # Progress reporting is informational-only for every caller of
-            # read_asc_outcome; a broken UI callback must never fail a
-            # valid parse. The call shape was already probed from the
-            # callback's signature, so a raise here is a real bug inside
-            # the callback, not an arity mismatch — log it once instead of
-            # silently swallowing (and never retry with a different shape,
-            # which used to run the callback's side effects twice).
-            _LOG.debug("asc progress callback raised", exc_info=True)
-
-
-def _fallback_warning(reason: AscFallbackReason | None) -> str:
-    if reason is AscFallbackReason.UNSUPPORTED_SYNTAX:
-        return "不支持的 ASC 语法，已切换到兼容解析重试"
-    return "快速解析失败，已切换到兼容解析重试"
-
-
-def _log_fallback(reason: AscFallbackReason | None, bytes_consumed: int):
-    reason_value = (
-        reason.value if isinstance(reason, AscFallbackReason) else "unknown"
-    )
-    throttled(
-        _LOG,
-        f"asc-fallback:{reason_value}",
-        logging.WARNING,
-        "CANoe ASC 快速解析无法继续（%s，已读 %d 字节），进入兼容解析重试",
-        reason_value,
-        int(bytes_consumed),
-    )
-
-
-def _outcome(
-    columns: _AscColumnBuilder,
-    *,
-    backend: str,
-    fallback_reason: AscFallbackReason | None = None,
-    bytes_consumed_before_fallback: int = 0,
-    cancelled: bool = False,
-) -> AscParseOutcome:
-    warning = None
-    context = {"backend": backend, "cancelled": cancelled}
-    if fallback_reason is not None:
-        warning = _fallback_warning(fallback_reason)
-        context["fallback_reason"] = fallback_reason.value
-        context["bytes_consumed_before_fallback"] = int(
-            bytes_consumed_before_fallback
-        )
-    return AscParseOutcome(
-        columns=columns.finish(warnings=(warning,) if warning else ()),
-        backend=backend,
-        fallback_reason=fallback_reason,
-        bytes_consumed_before_fallback=int(bytes_consumed_before_fallback),
-        warning=warning,
-        diagnostic_context=context,
-        cancelled=cancelled,
-    )
-
-
-def _read_asc_frames_fast(fp, progress_callback=None, *, cancel_check=None, _frame_budget=None,
-                          _builder_factory=None):
-    """Parse classic / CAN FD data lines without constructing python-can Messages.
-
-    Returns a :class:`_FastScanResult`. ``columns is None`` means the caller
-    should fall back to ``ASCReader``. Empty-but-valid logs return no rows.
-    """
-    report_progress = callable(progress_callback)
-    total_bytes = 1
-    if report_progress:
-        total_bytes = _asc_file_size(fp)
-        _emit_progress(progress_callback, 0, total_bytes)
-
-    base = 16
-    frame_budget = _frame_budget if _frame_budget is not None else _CanFrameBudget()
-    retained_bytes = 0
-    columns = (_builder_factory or _AscColumnBuilder)()
-    bytes_seen = 0
-    last_reported = 0
-    try:
-        with open(fp, "r", encoding="ascii", errors="replace", newline="") as fh:
-            for raw_line in (_AscStatisticsText(fh) if _builder_factory is not None else fh):
-                _raise_if_cancelled(cancel_check)
-                bytes_seen += len(raw_line)
-                stripped = raw_line.strip()
-                if not stripped or stripped.startswith("//"):
-                    continue
-                header = _CANOE_BASE_RE.match(stripped)
-                if header is not None:
-                    base = 16 if header.group(1).lower() == "hex" else 10
-                    continue
-                tokens = stripped.split()
-                parsed = _parse_asc_data_line(tokens, base)
-                if parsed == "skip":
-                    continue
-                if parsed is None:
-                    if _ASC_MESSAGE_HINT_RE.match(stripped):
-                        # The discarded prefix was alive: its peak stays charged
-                        # and the fallback reuses it (``_CanFrameBudget``).
-                        frame_budget.flush()
-                        return _FastScanResult(
-                            None,
-                            bytes_seen,
-                            AscFallbackReason.UNSUPPORTED_SYNTAX,
-                        )
-                    continue
-                if _builder_factory is None:
-                    retained_bytes += _retained_frame_bytes(len(parsed[2]))
-                    frame_budget.admit(retained_bytes)
-                columns.append(*parsed)
-                if report_progress and (
-                    len(columns) == 1 or len(columns) % 512 == 0
-                ):
-                    pos = min(bytes_seen, max(0, total_bytes - 1))
-                    if pos > last_reported:
-                        _emit_progress(progress_callback, pos, total_bytes)
-                        last_reported = pos
-    except (AscParseCancelled, ImportResourceError):
-        raise
-    except (OSError, TypeError, ValueError):
-        frame_budget.flush()
-        return _FastScanResult(
-            None, bytes_seen, AscFallbackReason.FAST_READ_FAILED,
-        )
-    frame_budget.flush()
-    return _FastScanResult(columns, bytes_seen, None)
-
-
-def _read_asc_frames_python_can(
-    fp, progress_callback=None, *, cancel_check=None, _frame_budget=None, _builder_factory=None,
-):
-    try:
-        from can.io import ASCReader
-    except ImportError as exc:
-        raise ImportError(
-            "python-can 未安装，无法读取 CANoe ASC 文件。请先 pip install python-can"
-        ) from exc
-
-    frame_budget = _frame_budget if _frame_budget is not None else _CanFrameBudget()
-    retained_bytes = 0
-    columns = (_builder_factory or _AscColumnBuilder)()
-    if _builder_factory is None:
-        reader = ASCReader(str(fp))
+        pass  # Opaque callable: retain the historical three-argument form.
     else:
-        from locale import getpreferredencoding
-
-        reader = ASCReader(_AscStatisticsText(open(fp, "r", encoding=getpreferredencoding(False))))
-    report_progress = callable(progress_callback)
-    total_bytes = 1
-    if report_progress:
-        total_bytes = _asc_file_size(fp)
-        _emit_progress(progress_callback, 0, total_bytes)
-    last_reported = 0
-    try:
-        for frame_index, msg in enumerate(reader, 1):
-            _raise_if_cancelled(cancel_check)
-            if report_progress and (
-                frame_index == 1 or frame_index % 512 == 0
-            ):
-                # ASCReader iterates a text stream; ``tell()`` raises during
-                # ``for`` iteration, so the shared helper falls back to a
-                # frame-based byte estimate.
-                last_reported = _sample_reader_byte_progress(
-                    reader,
-                    frame_index,
-                    total_bytes,
-                    last_reported,
-                    progress_callback,
-                    bytes_per_frame_hint=_ASC_BYTES_PER_FRAME_HINT,
-                )
-            if msg.is_error_frame or msg.is_remote_frame:
-                continue
-            payload = bytes(msg.data)
-            if _builder_factory is None:
-                retained_bytes += _retained_frame_bytes(len(payload))
-                frame_budget.admit(retained_bytes)
-            columns.append(float(msg.timestamp), int(msg.arbitration_id), payload,
-                           int(msg.channel), bool(msg.is_extended_id))
-    except AscParseCancelled:
-        raise
-    finally:
-        stop = getattr(reader, "stop", None)
-        if callable(stop):
-            try:
-                stop()
-            except Exception:
-                pass
-    frame_budget.flush()
-    if report_progress:
-        _emit_progress(progress_callback, total_bytes, total_bytes)
-    return columns
+        try:
+            signature.bind(0, 100, "读取 CAN 帧")
+        except TypeError:
+            return callback
+    return lambda current, total: callback(current, total, "读取 CAN 帧")
 
 
 def read_asc_outcome(fp, progress_callback=None, *, cancel_check=None, _builder_factory=None):
-    """Parse a CANoe ASC and return a single :class:`AscParseOutcome`.
+    """Stream every source line once. Only a recoverable unfinished EOF may be dropped."""
+    from .can_columns import ASC_RECORD_KINDS
 
-    External progress is 0–100, monotonically non-decreasing, and reaches
-    100 only after the final frames are in hand. Format-incompatible input
-    may fall back to python-can; programming errors still propagate.
-    """
-    frame_budget = _CanFrameBudget()
-    coordinator = _AscProgressCoordinator(
-        progress_callback, cancel_check=cancel_check,
-    )
-    coordinator.start()
+    progress = _progress_callback(progress_callback)
+    _emit_progress(progress, 0, 100)
     _raise_if_cancelled(cancel_check)
-    preflight = (_preflight_asc_format(fp, bounded=True) if _builder_factory is not None
-                 else _preflight_asc_format(fp))
+    total_bytes = max(Path(fp).stat().st_size, 1) if progress else 1
+    bytes_seen = reported = retained_bytes = 0
+    bounded = _builder_factory is not None
+    builder = _builder_factory() if bounded else _AscColumnBuilder()
+    budget = None if bounded else _CanFrameBudget()
+    counts = dict.fromkeys(ASC_RECORD_KINDS, 0)
+    base, time_mode = 16, None  # Headerless legacy reads cannot authorize ID-first FD.
+    warnings = []
+    complete = True
+    with open(fp, "r", encoding="ascii", errors="replace", newline="") as stream:
+        lines = _AscStatisticsText(stream) if bounded else stream
+        for number, raw in enumerate(lines, 1):
+            if cancel_check is not None:
+                _raise_if_cancelled(cancel_check)
+            if progress:
+                bytes_seen += len(raw)
+                if number % 512 == 0:
+                    percent = min(99, bytes_seen * 100 // total_bytes)
+                    if percent > reported:
+                        _emit_progress(progress, percent, 100)
+                        reported = percent
+            if raw.lstrip().startswith("//"):
+                continue
+            tokens = raw.split()
+            if not tokens:
+                continue
+            if tokens[0][0].isalpha():
+                word = tokens[0].lower()
+                if word == "base":
+                    header = _CANOE_BASE_RE.match(raw.lstrip())
+                    if header is None or (time_mode is None and len(builder)):
+                        raise AscFormatError(
+                            f"第 {number} 行 ASC 文件头无效。请在数据前声明 "
+                            "base hex 或 dec，以及 timestamps absolute 或 relative。"
+                        )
+                    base = 16 if header[1].lower() == "hex" else 10
+                    time_mode = header[2].lower()
+                    if time_mode == "relative" and _RELATIVE_WARNING not in warnings:
+                        warnings.append(_RELATIVE_WARNING)
+                    continue
+                if (word in ("date", "begin", "end", "internal", "no")
+                        and len(tokens) > 1 and not tokens[1].isdecimal()
+                        and tokens[1].lower() != "canfd"):
+                    continue
+            try:
+                record = parse_record(tokens, base, time_mode, trailing_space=raw[-1].isspace())
+            except AscFormatError as exc:
+                # With newline="" only the final physical line can lack a terminator.
+                if exc.incomplete and not raw.endswith(("\r", "\n")) and len(builder):
+                    complete = False
+                    warnings.append(f"文件尾有不完整的记录（第 {number} 行），已忽略")
+                    break
+                raise AscFormatError(
+                    f"第 {number} 行 {exc}请检查 ASC 导出格式及文件是否完整。"
+                ) from exc
+            if isinstance(record, str):
+                counts[record] += 1
+                continue
+            kind = "classic"
+            if tokens[1].lower() == "canfd":
+                kind = "fd_direction_first" if fd_direction_first(tokens[3]) else "fd_id_first"
+            counts[kind] += 1
+            if budget is not None:
+                retained_bytes += _retained_frame_bytes(len(record[2]))
+                budget.admit(retained_bytes)
+            builder.append(*record)
+
     _raise_if_cancelled(cancel_check)
-    coordinator.note_preflight(preflight.supported)
-    builder_options = {} if _builder_factory is None else {"_builder_factory": _builder_factory}
-
-    if not preflight.supported:
-        _log_fallback(preflight.reason, preflight.bytes_read)
-        columns = _read_asc_frames_python_can(
-            fp,
-            progress_callback=coordinator.as_callback(),
-            cancel_check=cancel_check,
-            _frame_budget=frame_budget,
-            **builder_options,
-        )
-        outcome = _outcome(
-            columns,
-            backend=ASC_BACKEND_PYTHON_CAN,
-            fallback_reason=preflight.reason,
-            bytes_consumed_before_fallback=preflight.bytes_read,
-        )
-        coordinator.complete()
-        return outcome
-
-    fast = _read_asc_frames_fast(
-        fp,
-        progress_callback=coordinator.as_callback(),
-        cancel_check=cancel_check,
-        _frame_budget=frame_budget,
-        **builder_options,
-    )
-    if fast.columns is not None:
-        outcome = _outcome(fast.columns, backend=ASC_BACKEND_FAST)
-        coordinator.complete()
-        return outcome
-
-    _log_fallback(fast.fallback_reason, fast.bytes_seen)
-    coordinator.enter_fallback()
-    columns = _read_asc_frames_python_can(
-        fp,
-        progress_callback=coordinator.as_callback(),
-        cancel_check=cancel_check,
-        _frame_budget=frame_budget,
-        **builder_options,
-    )
-    outcome = _outcome(
-        columns,
-        backend=ASC_BACKEND_PYTHON_CAN,
-        fallback_reason=fast.fallback_reason,
-        bytes_consumed_before_fallback=fast.bytes_seen,
-    )
-    coordinator.complete()
+    if budget is not None:
+        budget.flush()
+        builder = builder.finish(warnings, scan_complete=complete, asc_counts=counts)
+    outcome = AscParseOutcome(builder, counts, tuple(warnings), complete)
+    _raise_if_cancelled(cancel_check)
+    _emit_progress(progress, 100, 100)
     return outcome
+
+
+def attach_asc_diagnostics(metadata, summary):
+    """Carry final scan facts, without counting DBC samples as decoded frames."""
+    from .can_columns import overlap_warning
+    from .import_diagnostics import make_import_issue, set_import_diagnostics
+
+    if summary.asc_counts is None:
+        return
+    overlap = overlap_warning(summary.channel_id_overlap)
+    issues = []
+    for index, message in enumerate(summary.warnings):
+        if message == overlap:
+            if metadata.get("can_decode_mode") == "raw":
+                message = overlap_warning(summary.channel_id_overlap, raw=True)
+                metadata["warnings"][index] = message
+            issues.append(make_import_issue("asc_channel_overlap", message))
+        elif message == _RELATIVE_WARNING:
+            issues.append(make_import_issue("asc_relative_time", message))
+        elif not summary.scan_complete:
+            issues.append(make_import_issue("asc_incomplete_tail", message,
+                                            severity="partial", action="skipped"))
+    set_import_diagnostics(
+        metadata, issues, asc_counts=summary.asc_counts,
+        asc_frames=summary.total_frames, asc_overlaps=len(summary.channel_id_overlap),
+        asc_truncated=not summary.scan_complete,
+    )
 
 
 def _read_asc_frames(
     fp, progress_callback=None, *, cancel_check=None, warning_callback=None,
 ):
-    """Read a CANoe ASC into ``(timestamp, arbitration_id, data)`` tuples.
-
-    Classic and CAN FD data lines are parsed in-process after a bounded
-    preflight. Formats the fast path does not recognize fall back to
-    python-can's ``ASCReader`` (default parameters; timestamps stay
-    measurement-relative). Error/remote frames are dropped, matching the
-    BLF reader (``can_columns.read_blf_columns``). ``SV:`` system-variable
-    lines are skipped.
-
-    ``warning_callback``, when given, receives ``outcome.warning`` (a single
-    user-facing string) whenever the read fell back to python-can — the
-    frame list alone drops that context, and callers that need it (P1-2:
-    surfacing the fallback reason somewhere the user can actually see it)
-    would otherwise have no way to reach it through this facade.
-    """
-    outcome = read_asc_outcome(
-        fp,
-        progress_callback=progress_callback,
-        cancel_check=cancel_check,
-    )
-    if callable(warning_callback) and outcome.warning:
-        try:
-            warning_callback(outcome.warning)
-        except Exception:
-            _LOG.debug("asc warning_callback raised", exc_info=True)
+    """Legacy tuple-list interface for callers that do not consume columns."""
+    outcome = read_asc_outcome(fp, progress_callback, cancel_check=cancel_check)
+    if callable(warning_callback):
+        for warning in outcome.warnings:
+            try:
+                warning_callback(warning)
+            except Exception:
+                _LOG.debug("asc warning_callback raised", exc_info=True)
     return list(outcome.frames)

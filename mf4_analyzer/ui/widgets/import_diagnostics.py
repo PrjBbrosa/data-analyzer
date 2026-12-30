@@ -34,6 +34,23 @@ _COUNT_LABELS = {
 }
 
 
+def _asc_report(payload):
+    """Use the same reader totals on screen and in the copied report."""
+    counts = payload.get("counts", {}) if payload else {}
+    records = counts.get("asc_counts")
+    if records is None:
+        return ()
+    return (
+        f"读入 {counts['asc_frames']:,} 帧（含未匹配 DBC 的帧）",
+        f"普通 CAN {records['classic']:,} · CAN FD 方向前置 {records['fd_direction_first']:,}"
+        f" · CAN FD ID 前置 {records['fd_id_first']:,}",
+        f"跳过记录  ·  LIN {records['lin']:,}（含错误事件） · 错误帧 {records['error']:,}"
+        f" · 远程帧 {records['remote']:,} · 其他事件 {records['other']:,}"
+        f" · 未知记录 {records['unknown']:,}",
+        f"忽略不完整末行 {int(counts['asc_truncated'])} · 跨总线重复 ID {counts['asc_overlaps']:,}",
+    )
+
+
 def import_details_text(sources):
     """Keep group identities visible while deduplicating shared file issues."""
     lines = []
@@ -63,7 +80,11 @@ def import_details_text(sources):
         for notice in notices:
             if notice:
                 lines.append(f"  {notice}")
+        report = _asc_report(payload)
+        lines.extend(f"  {line}" for line in report)
         for key, value in payload.get("counts", {}).items():
+            if report and key.startswith("asc_"):
+                continue
             if key == "count_scope":
                 value = {"file": "整个文件", "group": "当前来源"}.get(value, value)
             lines.append(f"  {_COUNT_LABELS.get(key, key)}：{value}")
@@ -188,6 +209,15 @@ class ImportDiagnosticsDialog(QDialog):
         body.setContentsMargins(0, 0, 6, 0)
         body.setSpacing(4)
         self._group_headings = []
+        for _, label, metadata in sources:
+            report = _asc_report(get_import_diagnostics(metadata))
+            if not report:
+                continue
+            if len(sources) > 1:
+                body.addWidget(self._paragraph(label, content))
+            for line in report:
+                body.addWidget(self._paragraph(line, content))
+            body.addSpacing(8)
         if self.notice.unknown:
             body.addWidget(self._paragraph("部分来源未记录导入诊断，不代表已确认无异常。", content))
         if not self.notice.groups and not self.notice.unknown:

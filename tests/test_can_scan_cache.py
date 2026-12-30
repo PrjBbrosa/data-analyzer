@@ -266,6 +266,32 @@ def test_statistics_only_scan_keeps_nothing(tmp_path, cache):
     assert cache.held_bytes == 0
 
 
+@pytest.mark.parametrize("cancel", [False, True])
+def test_asc_cancelled_or_failed_scan_never_leaves_a_cache(tmp_path, cache, cancel):
+    from mf4_analyzer.io.asc_can_format import AscFormatError, AscParseCancelled
+
+    path = _log(tmp_path, "asc")
+    _scan(cache, path)
+    assert cache.held_bytes
+    if cancel:
+        polls = 0
+
+        def interrupted():
+            nonlocal polls
+            polls += 1
+            return polls >= 10
+
+        with pytest.raises(AscParseCancelled):
+            _scan(cache, path, cancel_check=interrupted)
+        assert polls >= 10
+    else:
+        with path.open("a", encoding="ascii") as stream:
+            stream.write("2.000000 CANFD 1 123 Rx 1 0 d 8 8 FF\n")
+        with pytest.raises(AscFormatError):
+            _scan(cache, path)
+    assert cache.held_bytes == 0
+
+
 def test_other_entry_points_neither_keep_nor_take(tmp_path, cache, reads, dbc):
     """Without a resident request, or inside another one, every call reads the file."""
     path = _log(tmp_path)
@@ -279,10 +305,11 @@ def test_other_entry_points_neither_keep_nor_take(tmp_path, cache, reads, dbc):
     assert cache.held_bytes and len(reads) == 5
 
 
-def test_file_changed_since_the_scan_is_refused(tmp_path, monkeypatch, cache, dbc):
+@pytest.mark.parametrize("kind", ["blf", "asc"])
+def test_file_changed_since_the_scan_is_refused(tmp_path, monkeypatch, cache, dbc, kind):
     from mf4_analyzer.io import can_binding
 
-    path = _log(tmp_path)
+    path = _log(tmp_path, kind)
     summary = _scan(cache, path)
     resolve = can_binding.resolve_can_binding
 
