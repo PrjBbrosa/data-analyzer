@@ -68,14 +68,14 @@ def _detail(dialog, row, kind):
     return host.findChild(QWidget, f"viewTemplateHtml{kind}") if host else None
 
 
-def _dialog(qtbot, configs, selected_id=None, checked=None, **kwargs):
+def _dialog(qtbot, configs, selected_id=None, checked=None, default_id=None, **kwargs):
     units = checked or {"EPS_CRC": "", "Torque": "Nm"}
     files = {"fid": SimpleNamespace(
         get_signal_channels=lambda: list(units), channel_units=units, get_prefixed_channel=str,
     )}
     state = ViewState("View", "", ["fid"], [("fid", name) for name in units])
     dialog = ViewTemplateManagerDialog(
-        configs, None, state, files, selected_id=selected_id, **kwargs,
+        configs, default_id, state, files, selected_id=selected_id, **kwargs,
         id_factory=iter(("new-1", "new-2", "new-3", "new-4", "new-5")).__next__,
     )
     qtbot.addWidget(dialog)
@@ -179,16 +179,15 @@ def test_empty_search_escape_rejects_manager(qapp, qtbot, search_name):
     assert not dialog.isVisible()
 
 
-def test_settings_aliases_and_auto_apply_are_draft_only(qtbot):
+def test_settings_and_alias_edits_preserve_the_auto_template(qtbot):
     config = ViewTemplate(
         "drive", "动力分析", (TemplateChannel("EPS_CRC", also=("CRC",)),),
         KeepFlags(x=True, filter=False, layout=False), x=TemplateXAxis(),
     )
-    dialog = _dialog(qtbot, [config], "drive")
+    dialog = _dialog(qtbot, [config], "drive", default_id="drive")
     before = dialog._state.to_dict()
     dialog.checks["x"].click()
     assert dialog.checks["filter"].isEnabled() and not dialog.checks["filter"].isChecked()
-    dialog.auto.click()
     assert "自动" in dialog.config_row_widget("drive").meta_label.text()
     _detail(dialog, 0, "Alias").menu().actions()[0].trigger()
     dialog.btn_update.click()
@@ -802,7 +801,7 @@ def test_inline_rename_cannot_submit_blank_or_duplicate_names(qtbot, qapp, inval
     dialog = _dialog(qtbot, [
         _config("drive", "动力分析", ("Torque",)), _config("other", "Dive", ("Torque",)),
     ])
-    dialog.auto.click()
+    dialog.checks["layout"].click()
     assert dialog.btn_save.isEnabled()
     edit = dialog.name_edit
     edit.setFocus()
@@ -868,12 +867,11 @@ def test_preview_only_update_and_undo_delete_persist_on_save(qtbot):
     old = _shape([0, 0, 254, 254])
     new = _shape([0, 254, 254, 0])
     cache = {original.id: old}
-    dialog = _dialog(qtbot, [original], previews=cache, capture_preview=lambda template: new)
+    dialog = _dialog(qtbot, [original], default_id=original.id, previews=cache, capture_preview=lambda template: new)
     assert dialog.thumb._preview == old
     dialog.btn_update.click()
     assert dialog.drafts == (original,)
     assert dialog.is_dirty() and dialog.btn_save.isEnabled()
-    dialog.auto.click()
     _action(dialog, "复制")
     copy_id = dialog.active_config_id
     _action(dialog, "删除")
@@ -893,16 +891,17 @@ def test_preview_only_update_and_undo_delete_persist_on_save(qtbot):
 def test_delete_and_undo_preserve_default_and_preview(qtbot):
     original = _recorded()
     old = _shape([0, 0, 254, 254])
-    dialog = _dialog(qtbot, [original], previews={original.id: old})
-    dialog.auto.click()
+    dialog = _dialog(qtbot, [original], default_id=original.id, previews={original.id: old})
     _action(dialog, "删除")
     assert not dialog.drafts and dialog.default_id is None
     dialog.toast_action.click()
     assert dialog.drafts == (original,) and dialog.default_id == original.id
     assert dialog.thumb._preview == old
+    assert not dialog.is_dirty() and not dialog.btn_save.isEnabled()
+    dialog.checks["x"].click()
     with qtbot.waitSignal(dialog.save_requested, timeout=200) as saved:
         dialog.btn_save.click()
-    assert saved.args[2] == {}
+    assert saved.args[1:] == [original.id, {}]
 
 
 def test_export_omits_preview_and_replace_import_discards_old_shape(qtbot):
@@ -991,7 +990,7 @@ def test_manager_undo_and_errors_stay_in_footer(qapp, qtbot, monkeypatch, work):
         assert dialog.drafts == tuple(drafts)
         dialog.set_error("保存失败")
         assert dialog.toast.isVisible() and not dialog._toast_timer.isActive()
-        dialog.auto.click()
+        dialog.checks["layout"].click()
         assert not dialog.toast.isVisible()
     finally:
         qapp.setStyleSheet(previous)

@@ -80,6 +80,28 @@ def test_menu_keyboard_search_and_actual_render(qapp, qtbot, scene):
     assert not menu.isVisible()
 
 
+def test_menu_auto_control_survives_search_without_an_open_file(scene, qapp, qtbot):
+    bar, _, state, templates = scene
+    templates.extend(replace(templates[0], id=str(i), name=str(i)) for i in range(4, 8))
+    menu = ViewTemplateMenu(templates, "2", state, {}, bar)
+    menu.popup(bar.menu_button)
+    qtbot.waitExposed(menu)
+    requests = QSignalSpy(menu.apply_requested)
+    changes = QSignalSpy(menu.auto_requested)
+    menu.search.setText("Shift")
+    qapp.processEvents()
+    index = menu.rows.model().index(0, 0)
+    assert not index.flags() & Qt.ItemIsEnabled
+    check = menu.rows.indexWidget(index)
+    row = menu.rows.visualRect(index)
+    assert check.isChecked() and check.isEnabled()
+    assert row.contains(check.geometry()) and check.x() > row.center().x()
+    assert menu.rows.viewport().childAt(check.geometry().center()) is check
+    qtbot.mouseClick(check, Qt.LeftButton)
+    assert not requests and list(changes) == [[None]]
+    assert not menu.isVisible()
+
+
 def test_empty_menu_points_to_save_on_rail(scene, qtbot):
     bar, files, state, _ = scene
     bar.set_context(None, None, can_save=True)

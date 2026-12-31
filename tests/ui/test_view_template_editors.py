@@ -383,15 +383,6 @@ def test_new_channels_join_as_automatic_and_update_keeps_automatic(manager):
     assert dialog.toast_action.isVisible()
 
 
-def test_changing_the_auto_template_names_the_old_one(manager):
-    dialog = manager(_template(), _template(id="u", name="另一个"))
-    dialog.default_id = "u"
-    dialog.auto.click()
-    assert dialog.default_id == "t" and "另一个" in dialog.toast_text.toolTip()
-    dialog.toast_action.click()
-    assert dialog.default_id == "u"
-
-
 def test_template_search_matches_learned_names(manager):
     others = [ViewTemplate(str(i), f"N{i}", (TemplateChannel("Z"),), CHANNELS_ONLY) for i in range(6)]
     dialog = manager(_template(), *others)

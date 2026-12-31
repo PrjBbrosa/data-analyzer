@@ -539,6 +539,42 @@ def _elsewhere(store, *rows):
     store.commit_snapshot([*(t for t in store.list() if t.id not in ids), *rows], store.default_id)
 
 
+def test_menu_auto_switch_and_clear_persist_without_applying(host, other_window, qtbot, qapp, monkeypatch):
+    from PyQt5.QtCore import Qt
+
+    w, c, state = host
+    other = ViewTemplate("b", "台架", (TemplateChannel("missing"),), CHANNELS_ONLY)
+    assert c.commit([c.store.get("a"), other], "b")
+    before = state.to_dict()
+    messages = []
+    monkeypatch.setattr(w, "toast", lambda text, *a, **kw: messages.append(text))
+
+    def toggle(checked):
+        c.bar.menu_button.click()
+        menu = qapp.activePopupWidget()
+        check = menu.rows.indexWidget(menu.rows.model().index(0, 0))
+        assert check.isChecked() == checked
+        qtbot.mouseClick(check, Qt.LeftButton)
+        other_window.reload()
+        assert state.to_dict() == before
+        return other_window.default_id
+
+    assert toggle(False) == "a"
+    assert "台架" in messages[-1] and "动力" in messages[-1]
+    assert c.undo() and c.store.default_id == "b"
+    assert toggle(False) == "a"
+    assert toggle(True) is None
+
+
+def test_menu_auto_rejects_a_stale_library(host, other_window, qapp):
+    _, c, _ = host
+    c.show_menu()
+    menu = qapp.activePopupWidget()
+    _elsewhere(other_window, replace(c.store.get("a"), name="已修改"))
+    menu.rows.indexWidget(menu.rows.model().index(0, 0)).click()
+    assert c.store.default_id is None and c.store.get("a").name == "已修改"
+
+
 def test_commands_keep_templates_saved_by_another_window(host, other_window, qapp):
     w, c, state = host
     assert c.apply("a")

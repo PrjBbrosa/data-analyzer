@@ -234,7 +234,7 @@ class ViewTemplateCoordinator(QObject):
             return f"请先切回“{owner.name}”，再撤销"
         return ""
 
-    def _offer_library_undo(self, message, library, template_id, shape, after=None):
+    def _offer_library_undo(self, message, library, template_id=None, shape=None, after=None):
         committed = self._library()
 
         def revert():
@@ -242,7 +242,8 @@ class ViewTemplateCoordinator(QObject):
                 return self._reject("模板库已变化，无法撤销")
             if not self.commit(*library):
                 return False
-            self._write_preview(template_id, shape)
+            if template_id is not None:
+                self._write_preview(template_id, shape)
             if after is not None:
                 after()
             return True
@@ -426,9 +427,24 @@ class ViewTemplateCoordinator(QObject):
         )
         guarded = partial(self._when_current, self._guard(owner))
         menu.apply_requested.connect(partial(guarded, self.apply))
+        menu.auto_requested.connect(partial(guarded, self._set_auto))
         menu.multi_requested.connect(partial(guarded, self.show_multi))
         menu.manage_requested.connect(partial(guarded, self.manage))
         menu.popup(self.bar.menu_button)
+
+    def _set_auto(self, template_id):
+        library = self.store.list(), self.store.default_id
+        previous = self.store.get(library[1])
+        template = self.store.get(template_id)
+        if not self.commit(library[0], template_id):
+            return
+        if template is None:
+            message = "已关闭新文件自动套用模板"
+        elif previous:
+            message = f"新文件将自动套用“{template.name}”，不再使用“{previous.name}”"
+        else:
+            message = f"新文件将自动套用“{template.name}”"
+        self._offer_library_undo(message, library)
 
     def show_multi(self):
         owner = self._target()

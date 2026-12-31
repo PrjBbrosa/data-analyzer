@@ -5,7 +5,7 @@ from PyQt5.QtCore import QEvent, QPoint, QRect, QSize, Qt, pyqtSignal
 from PyQt5.QtGui import QColor, QFont, QIcon, QPainter, QStandardItem, QStandardItemModel
 from PyQt5.QtWidgets import (
     QListView, QStyle, QStyledItemDelegate, QToolButton,
-    QApplication, QFrame, QHBoxLayout, QLabel, QScrollArea, QWidget,
+    QApplication, QCheckBox, QFrame, QHBoxLayout, QLabel, QScrollArea, QWidget,
     QPushButton, QSizePolicy, QVBoxLayout,
 )
 
@@ -20,7 +20,7 @@ from ...ui_kit.popup_trigger import bind_popup_trigger
 from ...ui_kit.widgets import SearchField
 from ...ui_kit.widgets.searchable_combo import SearchableComboBox
 from .. import view_template as model
-from ..hints import VIEW_TEMPLATE_EMPTY_HINT
+from ..hints import VIEW_TEMPLATE_AUTO_HINT, VIEW_TEMPLATE_EMPTY_HINT
 from .elided_label import ElidedLabel
 
 
@@ -117,6 +117,13 @@ class _TemplateDelegate(QStyledItemDelegate):
     def sizeHint(self, option, index):
         return QSize(0, max(70, option.fontMetrics.height() * 3 + 14))
 
+    def updateEditorGeometry(self, editor, option, index):
+        # Keep the checkbox hit area on the title line. The rest applies the row.
+        size = editor.sizeHint()
+        center = option.rect.center().y() - option.fontMetrics.height()
+        editor.setGeometry(option.rect.right() - size.width() - 7,
+                           center - size.height() // 2, size.width(), size.height())
+
     def paint(self, painter, option, index):
         template = index.data(Qt.UserRole)
         rect = option.rect.adjusted(1, 1, -1, -1)
@@ -147,8 +154,9 @@ class _TemplateDelegate(QStyledItemDelegate):
         line = QRect(thumb.right() + 12, rect.y() + (rect.height() - 3 * height) // 2,
                      rect.width() - 118, height)
         first = QRect(line)
+        first.adjust(0, 0, -self.parent().indexWidget(index).sizeHint().width() - 8, 0)
         if badge:
-            painter.setPen(QColor(colors["SURFACE_WARNING_TEXT" if "缺" in badge else "SURFACE_APPLIED_ACCENT"]))
+            painter.setPen(QColor(colors["SURFACE_WARNING_TEXT"]))
             painter.drawText(first, Qt.AlignRight | Qt.AlignVCenter, badge)
             first.adjust(0, 0, -painter.fontMetrics().horizontalAdvance(badge) - 8, 0)
         painter.setPen(QColor(colors["SURFACE_BODY_TEXT"]))
@@ -180,6 +188,7 @@ def _menu_icon(source, size):
 
 class ViewTemplateMenu(_Popup):
     apply_requested = pyqtSignal(str)
+    auto_requested = pyqtSignal(object)
     multi_requested = pyqtSignal()
     manage_requested = pyqtSignal()
     panel_width = 320
@@ -208,6 +217,7 @@ class ViewTemplateMenu(_Popup):
         self.rows.clicked.connect(self._apply)
         self.rows.installEventFilter(self)
         self._templates = []
+        self._default_id = default_id
         current = (state.template_link or {}).get("id")
         has_files = any(fid in files for fid in state.attached_file_ids)
         for template in templates:
@@ -218,7 +228,7 @@ class ViewTemplateMenu(_Popup):
             elif has_files:
                 projection = model.project_template(template, state.attached_file_ids, files)
             enabled = bool(projection and projection.matched)
-            badge = "自动" if template.id == default_id else ""
+            badge = ""
             summary = model.settings_summary(template)
             if not enabled:
                 summary = "没有匹配通道" if has_files else "先打开文件"
@@ -266,17 +276,28 @@ class ViewTemplateMenu(_Popup):
             if text.strip().casefold() not in template.name.casefold():
                 continue
             _, badge, names, summary = data
-            item = QStandardItem(f"{template.name} {badge}\n{names}\n{summary}")
+            auto = QCheckBox("自动", self.rows.viewport())
+            auto.setChecked(template.id == self._default_id)
+            auto.setAccessibleName(f"自动套用{template.name}")
+            auto.setToolTip(VIEW_TEMPLATE_AUTO_HINT)
+            auto.clicked.connect(partial(self._set_auto, template.id))
+            status = "自动 " if auto.isChecked() else ""
+            item = QStandardItem(f"{template.name} {status}{badge}\n{names}\n{summary}")
             item.setToolTip(item.text())
             item.setEnabled(enabled)
             item.setData(template, Qt.UserRole)
             item.setData(data, Qt.UserRole + 1)
             items.appendRow(item)
+            self.rows.setIndexWidget(item.index(), auto)
         if not items.rowCount():
             empty = QStandardItem("没有匹配的模板" if self._templates else VIEW_TEMPLATE_EMPTY_HINT)
             empty.setEnabled(False)
             items.appendRow(empty)
         self._navigate(-1, 1)
+
+    def _set_auto(self, template_id, checked):
+        self.close()
+        self.auto_requested.emit(template_id if checked else None)
 
     def _navigate(self, index, step):
         items = self.rows.model()

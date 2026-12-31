@@ -12,7 +12,6 @@ from PyQt5.QtGui import QColor
 from PyQt5.QtWidgets import (
     QAbstractItemView,
     QBoxLayout,
-    QCheckBox,
     QComboBox,
     QDialog,
     QFileDialog,
@@ -492,23 +491,16 @@ class ViewTemplateManagerDialog(QDialog):
         self.empty_channels = QLabel("没有通道", body)
         self.empty_channels.setAlignment(Qt.AlignCenter)
         detail.addWidget(self.empty_channels, 1)
-        self.bottom_layout = QBoxLayout(QBoxLayout.LeftToRight)
         self.btn_add_current = QPushButton("加入当前勾选的通道", body)
         self.btn_add_current.clicked.connect(self._add_current_checked)
         self._control(self.btn_add_current)
-        self.bottom_layout.addWidget(self.btn_add_current, 0, Qt.AlignLeft)
-        self.bottom_layout.addStretch(1)
-        self.auto = QCheckBox("打开新文件时，自动用它建一个 View", body)
-        self.auto.clicked.connect(self._set_auto)
-        self.bottom_layout.addWidget(self.auto)
-        detail.addLayout(self.bottom_layout)
+        detail.addWidget(self.btn_add_current, 0, Qt.AlignLeft)
 
     def _fit_preview(self):
         width = self.body_scroll.viewport().width()
         self.thumb.setFixedSize(*((300, 168) if width >= 520 else (240, 134)))
         direction = QBoxLayout.LeftToRight if width >= 460 else QBoxLayout.TopToBottom
         self.preview_layout.setDirection(direction)
-        self.bottom_layout.setDirection(direction)
         roomy = width >= 520
         for column, size in ((_UNIT, 50 if roomy else 44), (_GROUP, 82 if roomy else 78),
                              (_RANGE, 146 if roomy else 112), (_REMOVE, 34)):
@@ -791,7 +783,6 @@ class ViewTemplateManagerDialog(QDialog):
         self.btn_add_current.setToolTip("" if usable else _NO_VIEW)
         self.btn_update.setEnabled(enabled and usable)
         self.btn_update.setToolTip("录入通道和已开启的设置，自动的纵轴保持自动" if usable else _NO_VIEW)
-        self.auto.setChecked(enabled and config.id == self.default_id)
         if not self.name_error.full_text():
             self.name_edit.setText(config.name if config else "")
             self.name_edit.setCursorPosition(0)
@@ -849,12 +840,6 @@ class ViewTemplateManagerDialog(QDialog):
         self.match_chip.set_value(text, hint="查看具体差异" if parts else "",
                                   tone="warning" if status.missing and parts else "")
         self._rebuild_channel_rows()
-
-    def _set_auto(self, checked):
-        before = self._snapshot()
-        other = next((t for t in self._drafts if t.id == self.default_id and t.id != self._active_id), None)
-        self.default_id = self._active_id if checked else None
-        self._changed(before, f"已改用这个模板，“{other.name}”不再自动套用" if other and checked else "")
 
     def _set_keep(self, key, checked):
         template = self._active_config()

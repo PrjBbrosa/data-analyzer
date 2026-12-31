@@ -602,7 +602,7 @@ def exercise(app, root, out):
         empty = ViewTemplateManagerDialog([], None, live, window.files, window)
         empty.show()
         shoot(empty, "manager-empty")
-        assert not empty.auto.isVisible()
+        assert not empty.btn_add_current.isVisible()
         empty.reject()
         empty.deleteLater()
 
@@ -618,7 +618,16 @@ def exercise(app, root, out):
         manager.accept()
         manager.deleteLater()
 
-        assert c.commit([template], template.id)
+        assert c.commit([template], None)
+        QTest.mouseClick(bar.menu_button, Qt.LeftButton)
+        menu = app.activePopupWidget()
+        shoot(menu, "menu-auto")
+        index = menu.rows.model().index(0, 0)
+        check = menu.rows.indexWidget(index)
+        assert menu.rows.visualRect(index).contains(check.geometry())
+        assert menu.rows.viewport().childAt(check.geometry().center()) is check
+        QTest.mouseClick(check, Qt.LeftButton)
+        assert c.store.default_id == template.id
         with patch.object(window, "_plot_time_on_canvas", wraps=window._plot_time_on_canvas) as plot:
             start = len(clicks)
             fid = load(3)

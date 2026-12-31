@@ -40,6 +40,7 @@ CURSOR_SAMPLE_RING_LABEL = "吸附点圆圈"
 CURSOR_FREE_SNAP_HINT = "按住 {key} 临时取消吸附"
 DBC_CARD_SELECTION_HINT = "↑/↓ 选择 DBC · Enter 或双击打开可用组合"
 VIEW_TEMPLATE_EMPTY_HINT = "还没有模板。勾选通道后，点左下角「存为模板」。"
+VIEW_TEMPLATE_AUTO_HINT = "打开新文件时，用此模板自动创建 View。一次只能选一个模板，取消勾选即可关闭。"
 DBC_FOLDER_RULE_HINT = "完整覆盖且抽样通过后可用"
 CURSOR_SAMPLE_RING_HINTS = {
     "off": "空心圆标记游标读数采用的实测点",
