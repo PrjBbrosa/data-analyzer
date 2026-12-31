@@ -25,7 +25,13 @@ Published guide entry points:
 
 ## Current Product Baseline
 
-The current baseline is TraceLab 8.7.3. Time-domain View templates can store
+The current baseline is TraceLab 8.7.4. Manual chart bounds take effect on
+Enter or focus loss. Order analysis and Batch use the RPM factor to convert
+speed channels, including mm/s and deg/s. Time-domain Views support two-point
+alignment, and projects that save this alignment use format v11. The View
+template menu lets you choose a template for newly opened files.
+
+In 8.7.3, time-domain View templates gained the ability to store
 axis settings, filters and layout alongside channels. You can preview a
 template, compare it with the current View and undo its application. Chart
 copies and exports redraw curves at the output resolution by default.

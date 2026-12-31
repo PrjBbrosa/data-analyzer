@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>TraceLab v8.7.3 · 使用说明</title>
+<title>TraceLab v8.7.4 · 使用说明</title>
 <!-- ===== FONTS ===== -->
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -263,11 +263,11 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
 {
   "meta": {
     "title": "TraceLab",
-    "version": "v8.7.3",
-    "versionLabel": "使用说明 · V8.7.3",
+    "version": "v8.7.4",
+    "versionLabel": "使用说明 · V8.7.4",
     "subtitle": "从导入数据到分析与导出，一份可直接照做的操作指南",
     "docVersion": "3.2",
-    "updated": "2026-12-27",
+    "updated": "2026-12-31",
     "credit": "GC02689"
   },
   "slides": [
@@ -903,7 +903,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
       "sec": "照着做",
       "kicker": "PLAYBOOK",
       "title": "三个常见场景，<c>照着做就行</c>",
-      "foot": "TraceLab v8.7.3 · 使用说明",
+      "foot": "TraceLab v8.7.4 · 使用说明",
       "density": "compact",
       "blocks": [
         {
@@ -949,7 +949,7 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
         {
           "type": "lead",
           "center": true,
-          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.7.3"
+          "html": "从数据到结论，按场景完成查看、分析与导出。 —— TraceLab v8.7.4"
         }
       ]
     },
@@ -958,6 +958,15 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
   ],
 
   "changelog": [
+    { "v": "v8.7.4", "date": "2026-12-31", "items": [
+      "修复手动修改坐标轴和色阶时数字跳回的问题。频谱、时频和阶次页按回车或移开焦点后生效，色阶保留手动输入的 6 位小数。",
+      "阶次分析和批处理可直接选择 mm/s、deg/s 等速度通道。请按实际传动关系填写 RPM 系数，通道值乘以该系数即为电机转速。",
+      "时域新增「两点对齐」。在两份录制中各点一次同一特征，即可在当前 View 对齐曲线。保存了对齐设置的工程使用格式 v11，需用 8.7.4 或更新版本打开。",
+      "在「View 模板」菜单勾选模板旁的「自动」，打开新文件时即可按该模板建图。改选或关闭后可撤销。",
+      "大 BLF 文件打开更快，内存占用更低。CAN ASC 支持 ID 在方向前的 CAN FD 日志，并提示未写完的末行或异常记录。",
+      "调整多文件曲线的默认配色，保留旧工程中手动指定的颜色。图表工具栏按用途分组，普通提示移到底栏。",
+      "改善启动面板和游标读数卡的显示，修复缩小预览后坐标轴消失及 Windows 对话框打开时闪白的问题。"
+    ] },
     { "v": "v8.7.3", "date": "2026-12-27", "items": [
       "时域「通道配置」升级为「View 模板」，可一起保存横坐标、滤波、排布和纵轴范围。套用前可预览曲线、对照差异，套用后可撤销。",
       "在「管理模板」里可直接修改设置和共轴组，无需打开文件。纵轴范围选「自动」后，每次套用都会按新数据缩放。",
