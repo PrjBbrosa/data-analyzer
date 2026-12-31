@@ -472,7 +472,7 @@
       <thead><tr><th style="width:130px">字段</th><th>填什么</th><th>注意</th></tr></thead>
       <tbody>
         <tr><td class="k">信号</td><td>要分析的振动 / 噪声通道（加速度、力等）</td><td>支持搜索，可选派生通道</td></tr>
-        <tr><td class="k">转速</td><td>转速参考通道，单位 rpm</td><td>没有 rpm 就先做个换算通道（× 60、× 系数等）</td></tr>
+        <tr><td class="k">转速</td><td>转速或可按比例换算的速度通道</td><td>可直接选 mm/s、deg/s 等通道，按实际传动关系填写 RPM 系数。软件不会按单位自动换算。</td></tr>
         <tr><td class="k">Fs</td><td>该文件的采样率 (Hz)</td><td>会跟"重建时间轴"联动</td></tr>
         <tr><td class="k">RPM 系数</td><td>转速通道的标定系数</td><td>实际 rpm = 通道值 × 系数；默认 1</td></tr>
       </tbody>
@@ -539,7 +539,7 @@
     <ol class="steps">
       <li>左侧勾选要分析的振动通道（决定可在"信号"下拉里选谁）。</li>
       <li>切到 <strong>阶次</strong> 模式。</li>
-      <li>填完信号、转速、Fs、RPM 系数，确认它们都来自<strong>同一个文件</strong>。</li>
+      <li>填完信号、转速、Fs 和 RPM 系数，确认信号与转速的记录时段有重叠。跨文件时还要确认两者的时间基准一致。</li>
       <li>谱参数先用默认；如果转速变化范围很大，把"时间分辨率"调到 0.02 s 以捕捉瞬态。</li>
       <li>点 <span class="pill">时间-阶次</span> 主按钮。状态栏出现 <code>计算时间-阶次谱 (COT)...</code></li>
       <li>完成后中部画布显示热图，状态栏给出 <em>N 时间点 × M 阶次</em>。</li>

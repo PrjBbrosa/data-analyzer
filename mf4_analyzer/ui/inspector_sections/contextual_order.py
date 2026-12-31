@@ -51,9 +51,8 @@ from .presets import PresetBar
 
 
 _RPM_FACTOR_TOOLTIP = (
-    "把转速通道换算为电机 rpm：\n"
-    "方向盘角速度(°/s) × RPM系数 = 电机 rpm。\n"
-    "方向盘角速度信号通常填 4～5；已是电机 rpm 时填 1.0。"
+    "通道值 × RPM系数 = 电机 rpm。已是电机 rpm 时填 1。\n"
+    "使用 mm/s、deg/s 等通道时，按实际传动关系填写系数。"
 )
 
 _PRESERVE_CANDIDATE_SELECTION = object()

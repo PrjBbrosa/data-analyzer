@@ -1564,7 +1564,10 @@ def test_batch_order_uses_the_period_a_slow_speed_channel_recorded(
 
 
 @pytest.mark.parametrize("native_target", [True, False])
-def test_batch_order_uses_the_common_period_of_two_sources(tmp_path, order_input, native_target):
+@pytest.mark.parametrize("unit, factor", [("rpm", 1.0), ("mm/s", 12.0)])
+def test_batch_order_uses_the_common_period_of_two_sources(
+    tmp_path, order_input, native_target, unit, factor,
+):
     time = _torque_clock()
     if native_target:
         target = _clocked_source(tmp_path / "t.mf4", {"torque": (time, _sweep_torque(time), "Nm")})
@@ -1572,12 +1575,12 @@ def test_batch_order_uses_the_common_period_of_two_sources(tmp_path, order_input
         target = _file_data(tmp_path / "t.csv", ("torque",), time=time)
         target.data["torque"] = _sweep_torque(time)
     speed = _clocked_source(
-        tmp_path / "s.mf4", {"rpm": (_SLOW_CLOCK, _sweep_speed(_SLOW_CLOCK), "rpm")})
+        tmp_path / "s.mf4", {"rpm": (_SLOW_CLOCK, _sweep_speed(_SLOW_CLOCK) / factor, unit)})
     preset = AnalysisPreset.from_current_single(
         name="order", method="order_time", signal=("target", "torque"),
         rpm_signal=("speed", "rpm"), rpm_channel="rpm",
         params={"nfft": 1024, "samples_per_rev": 64, "max_order": 6.0,
-                "order_res": 0.1, "time_res": 0.2},
+                "order_res": 0.1, "time_res": 0.2, "rpm_factor": factor},
         outputs=BatchOutput(export_data=True, export_image=False),
     )
     (item,) = BatchRunner({"target": target, "speed": speed}).run(preset, tmp_path / "out").items
@@ -1617,23 +1620,20 @@ def test_batch_order_without_a_common_period_names_both_recordings(tmp_path):
 @pytest.mark.parametrize("case, reason", [
     ("reversed", "严格递增"),
     ("invalid_speed", "非有限值"),
-    ("unit", "转速单位未验证"),
     ("gap", "断档"),
 ])
 def test_batch_order_common_period_keeps_the_other_refusals(tmp_path, case, reason):
     torque_time, speed_time = _torque_clock(), _SLOW_CLOCK.copy()
-    speed, unit = _sweep_speed(speed_time), "rpm"
+    speed = _sweep_speed(speed_time)
     if case == "reversed":
         speed_time[100] = speed_time[98]
     elif case == "invalid_speed":
         speed[100] = np.nan
-    elif case == "unit":
-        unit = "Nm"
     else:
         torque_time = np.r_[torque_time[:5000], torque_time[7000:]]
     source = _clocked_source(tmp_path / "a.mf4", {
         "torque": (torque_time, _sweep_torque(torque_time), "Nm"),
-        "rpm": (speed_time, speed, unit),
+        "rpm": (speed_time, speed, "rpm"),
     })
     item = _run_order(tmp_path, source, "torque", "rpm")
     assert item.status == "failed"

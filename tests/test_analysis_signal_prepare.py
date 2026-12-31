@@ -393,23 +393,33 @@ def test_equal_count_different_timestamps_align_inside_coverage_without_changing
     assert other.provenance["rpm_source"] != prepared.provenance["rpm_source"]
 
 
-def test_order_speed_checks_unit_and_factor_before_alignment():
+@pytest.mark.parametrize("unit", ["mm/s", "deg/s", "rad/s", "km/h", "rpm", "", "custom"])
+def test_order_speed_uses_factor_independently_of_unit_label(unit):
+    from mf4_analyzer.analysis_signal_prepare import prepare_order_speed
+
+    signal_time = np.linspace(0.0, 1.0, 5)
+    speed = np.linspace(50.0, 150.0, 5)
+    prepared = prepare_order_speed(
+        signal_time, speed, signal_time, rpm_factor=12.0, rpm_unit=unit,
+        rpm_source=("motor", "n_motor"),
+    )
+    assert prepared.status == "ready"
+    assert prepared.provenance["rpm_unit"] == unit
+    np.testing.assert_array_equal(prepared.values, np.linspace(600.0, 1800.0, 5))
+    np.testing.assert_array_equal(prepared.time, signal_time)
+
+
+def test_order_speed_checks_factor_before_alignment():
     from mf4_analyzer.analysis_signal_prepare import prepare_order_speed
 
     signal_time = np.linspace(0.0, 1.0, 5)
     rpm = np.linspace(600.0, 1800.0, 5)
-    rejected = prepare_order_speed(
-        signal_time, rpm, signal_time, rpm_factor=1.0, rpm_unit="rad/s",
-        rpm_source=("motor", "n_motor"),
-    )
-    assert rejected.status == "rejected"
-    assert rejected.quality == "unit"
-    assert rejected.values is None
     bad_factor = prepare_order_speed(
-        signal_time, rpm, signal_time, rpm_factor=float("nan"), rpm_unit="rpm",
+        signal_time, rpm, signal_time, rpm_factor=float("nan"), rpm_unit="mm/s",
         rpm_source=("motor", "n_motor"),
     )
     assert bad_factor.status == "rejected"
+    assert "倍率" in bad_factor.reason
     assert bad_factor.values is None
 
 

@@ -44,7 +44,6 @@ POLICY_VERSION = "m4-antialias-3"
 _CLOCK_POLICY = "shared-origin-halo-1"
 DEFAULT_PREPARE_BYTE_LIMIT = 512 * 1024 * 1024
 _FLOAT_BYTES = 8
-_RPM_UNITS = frozenset({"", "rpm", "r/min", "1/min", "min^-1", "rev/min"})
 _BYTE_LIMIT_REASON = (
     "准备副本超过字节预算，未分配分析数组。"
     "请缩小时间范围或减少同时准备的通道；不会截断点数，也不会静默降采样。"
@@ -1761,7 +1760,11 @@ def prepare_order_speed(
     policy="native",
     invalid=None,
 ) -> PreparedSignal:
-    """Align motor speed onto the signal clock without extending past coverage."""
+    """Align motor speed onto the signal clock without extending past coverage.
+
+    The channel's unit is provenance only. The configured factor converts
+    channel values to motor rpm, including rig-specific linear speeds.
+    """
     signal = np.asarray(signal_time, dtype=float).reshape(-1)
     identity = None if rpm_source is None else tuple(rpm_source)
     common = dict(
@@ -1795,15 +1798,6 @@ def prepare_order_speed(
             effective_range=_range_of(signal),
             quality="finite",
             provenance=dict(provenance, value_source="explicit_constant", time_source="signal_axis"),
-            **common,
-        )
-    unit = str(rpm_unit or "").strip().casefold()
-    if unit not in _RPM_UNITS:
-        return _reject(
-            "转速单位未验证，不能换算后对齐",
-            quality="unit",
-            input_count=int(signal.size),
-            provenance=provenance,
             **common,
         )
     if not _finite_number(rpm_factor):

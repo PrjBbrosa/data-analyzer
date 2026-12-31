@@ -32,7 +32,7 @@ SPEEDS = {
     "late": (SPEED[50:], "rpm"),                # starts at 5.026 s
     "full": (np.arange(-1, 212) / 10, "rpm"),
     "elsewhere": (SPEED + 100, "rpm"),
-    "km": (SPEED, "km/h"),
+    "rack": (SPEED, "mm/s"),
     "reset": (np.r_[SPEED[:120], SPEED[60:]], "rpm"),
 }
 
@@ -191,7 +191,6 @@ def test_user_range_is_kept_when_the_speed_covers_part_of_it(order, qtbot):
 
 @pytest.mark.parametrize("speed, words", [
     ("elsewhere", ["没有共同时段", "信号 0.005–20.005 s", "转速 100.026–119.926 s"]),
-    ("km", ["转速单位未验证"]),
     ("reset", ["严格递增"]),
 ])
 def test_refusals_name_their_own_cause(order, qtbot, speed, words):
@@ -295,12 +294,29 @@ def test_speed_from_another_table_file(tables, qtbot):
     _assert_same(_result(win), result)
 
 
+@pytest.mark.parametrize("fixture", ["order", "tables"])
+def test_rack_speed_uses_the_selected_rpm_factor(request, fixture, qtbot):
+    if fixture == "order":
+        win, fid, toasts = request.getfixturevalue(fixture)
+        _choose(win, (fid, "torque"), (fid, "rack"))
+    else:
+        win, toasts = request.getfixturevalue(fixture)
+        _choose(win, ("sig", "torque"), ("rack", "n"))
+    # The recorded linear speed is twice the motor rpm for this test rig.
+    win.inspector.order_ctx.spin_rf.setValue(0.5)
+    preview = win._order_preview_revs()
+    _click(win, qtbot)
+    result = _result(win)
+    assert result is not None, toasts
+    assert result.effective.revolutions == pytest.approx(preview, abs=1e-6)
+    assert _peak(result) == pytest.approx(6., abs=.05)
+
+
 def test_table_speed_refusals_are_no_longer_called_missing(tables, qtbot):
     win, toasts = tables
-    for speed, words in (("km", "转速单位未验证"), ("elsewhere", "没有共同时段")):
-        _choose(win, ("sig", "torque"), (speed, "n"))
-        _click(win, qtbot)
-        assert _result(win) is None and words in toasts[-1][1]
+    _choose(win, ("sig", "torque"), ("elsewhere", "n"))
+    _click(win, qtbot)
+    assert _result(win) is None and "没有共同时段" in toasts[-1][1]
     _state(win).panes[0].rpm_source = None
     built, reasons = win._order_build_for_target(_state(win), 0)
     assert built is None and reasons == ["未选择转速通道"]

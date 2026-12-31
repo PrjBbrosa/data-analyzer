@@ -1033,7 +1033,8 @@ class InputPanel(QWidget):
         self._rpm_factor_spin.setMinimumWidth(0)
         self._rpm_factor_spin.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
         self._rpm_factor_spin.setToolTip(
-            "转换为 RPM 的系数：原始通道值 × 系数。可直接输入自定义系数。"
+            "原始通道值 × 系数 = 电机 rpm。已是电机 rpm 时填 1。\n"
+            "使用 mm/s、deg/s 等通道时，按实际传动关系填写系数。"
         )
 
         # Form row labels

@@ -1080,6 +1080,13 @@ _HINTS = (
         retire_when_discovered="spectrogram.divider",
     ),
     Hint(
+        id="order.rpm_factor",
+        text="转速通道值 × RPM系数 = 电机 rpm",
+        surface="context",
+        modes=frozenset({"order"}),
+        priority=55,
+    ),
+    Hint(
         id="order.slice",
         text="点击谱图某一时刻 → 查看该阶次切片",
         surface="context",
