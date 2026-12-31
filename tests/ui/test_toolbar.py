@@ -131,33 +131,46 @@ def test_toolbar_frf_unselected_uses_the_same_segment_style_as_other_modes():
     assert 'Toolbar QPushButton[segment="ultraview"]' not in selector
 
 
-def test_toolbar_mode_zone_keeps_symmetric_divider_gaps_and_fixed_height(qtbot, qapp):
-    """The analysis-mode cluster is a centered zone, not hand-placed chrome."""
-    from mf4_analyzer.ui_kit import load_stylesheet
+def test_toolbar_mode_zone_keeps_button_positions_without_dividers(qtbot, qapp):
+    from PyQt5.QtCore import QPoint
 
-    qapp.setStyle("Fusion")
-    load_stylesheet(qapp)
-    tb = Toolbar()
-    qtbot.addWidget(tb)
-    tb.resize(1440, 44)
-    tb.show()
-    qtbot.wait(20)
-
-    left_divider, right_divider = tb._mode_zone_dividers
-    segment = tb._mode_segment
-    left_gap = segment.x() - (left_divider.x() + left_divider.width())
-    right_gap = right_divider.x() - (segment.x() + segment.width())
-
-    assert tb.height() == 44
-    assert left_gap == right_gap
-    assert left_divider.height() == right_divider.height() == 16
-    assert abs(tb._mode_zone.geometry().center().x() - tb.rect().center().x()) <= 1
+    tb = _show_main_toolbar(qtbot, qapp, width=980, load_qss=True)
+    zone = tb._mode_zone
+    # Preserve the original zone width. The checked border no longer shifts siblings.
+    for width, zone_width, button_lefts in (
+        (980, 268, [385, 427, 469, 511, 553]),
+        (1440, 468, [515, 597, 679, 761, 843]),
+    ):
+        tb.resize(width, 44)
+        qapp.processEvents()
+        assert tb.height() == 44
+        assert abs(zone.geometry().center().x() - tb.rect().center().x()) <= 1
+        assert zone.width() == zone_width
+        assert [b.mapTo(tb, QPoint()).x() for b in _mode_buttons(tb)] == button_lefts
+        assert tb._mode_segment.x() == zone.width() - tb._mode_segment.geometry().right() - 1 == 26
+    assert zone.findChild(QWidget, "modeZoneDivider") is None
+    assert zone.findChild(QWidget, "modeZoneDividerTick") is None
     assert tb._mode_active_dots["time"].isVisible()
     assert not tb._mode_active_dots["fft"].isVisible()
 
     tb.btn_mode_fft.click()
     assert not tb._mode_active_dots["time"].isVisible()
     assert tb._mode_active_dots["fft"].isVisible()
+
+
+def test_toolbar_mode_compact_threshold_keeps_previous_chrome_budget(qtbot, qapp, monkeypatch):
+    tb = _show_main_toolbar(qtbot, qapp, load_qss=True)
+    metrics = tb.fontMetrics()
+    # The old chrome consumed 2 × (6 margin + 8 marker + 12 gap) + 4 segment padding.
+    threshold = 56 + sum(
+        max(60, 40 + metrics.horizontalAdvance(b.text())) + 2 for b in _mode_buttons(tb)
+    )
+    monkeypatch.setattr(tb, "_mode_zone_budget", lambda: threshold - 1)
+    tb._apply_mode_compact()
+    assert tb.is_mode_compact()
+    monkeypatch.setattr(tb, "_mode_zone_budget", lambda: threshold)
+    tb._apply_mode_compact()
+    assert not tb.is_mode_compact()
 
 
 def test_toolbar_theme_toggle_keeps_its_square_under_the_icon_role_qss(qtbot, qapp):
@@ -315,6 +328,25 @@ def test_toolbar_primary_open_matches_secondary_file_action_height(qtbot, qapp):
     assert abs(tb._open_split.height() - tb._save_split.height()) <= 2
     assert abs(tb._save_split.height() - tb.btn_batch.height()) <= 2
     assert tb.btn_save_caret.width() < tb.btn_save_project.width()
+
+
+def test_toolbar_open_uses_the_same_weight_as_save_and_batch(qtbot, qapp):
+    from PyQt5.QtGui import QFont
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    previous = qapp.styleSheet()
+    try:
+        load_stylesheet(qapp)
+        tb = Toolbar()
+        qtbot.addWidget(tb)
+        tb.show()
+        qapp.processEvents()
+        # 打开 has the same light surface as its neighbours; bold belongs to
+        # titles, the current selection and solid primary buttons only.
+        weights = {b.text(): b.font().weight() for b in (tb.btn_add, tb.btn_save_project, tb.btn_batch)}
+        assert set(weights.values()) == {QFont.Normal}, weights
+    finally:
+        qapp.setStyleSheet(previous)
 
 
 def test_toolbar_open_stays_content_sized_and_secondary_file_actions_match(qtbot, qapp):
@@ -1012,3 +1044,23 @@ def test_mouse_open_recent_restores_idle_edge_and_keyboard_focus_stays_visible(q
     btn.setFocus(Qt.TabFocusReason)
     qapp.processEvents()
     assert btn.hasFocus() and edge() != idle
+
+
+def test_mode_selection_keeps_horizontal_geometry_and_emphasizes_only_active(qtbot, qapp):
+    from PyQt5.QtGui import QFont, QFontMetrics
+
+    tb = _show_main_toolbar(qtbot, qapp, width=1440, load_qss=True)
+    buttons = _mode_buttons(tb)
+    for width in (1440, 980, 1440):
+        tb.resize(width, 44)
+        qapp.processEvents()
+        before = [(b.x(), b.width()) for b in buttons]
+        for selected in buttons:
+            selected.click()
+            qapp.processEvents()
+            assert [(b.x(), b.width()) for b in buttons] == before
+            for b in buttons:
+                assert b.font().weight() == (QFont.Bold if b is selected else QFont.Normal)
+                font = b.font()
+                font.setBold(True)
+                assert QFontMetrics(font).horizontalAdvance(b.text()) + b.iconSize().width() <= b.width()

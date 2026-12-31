@@ -361,7 +361,12 @@ class RenderStylePopover(QFrame):
         self._preset_group.setExclusive(False)
         try:
             for label, x_value, y_value in TICK_DENSITY_PRESETS:
-                self._preset_buttons[label].setChecked((x_value, y_value) == current)
+                button = self._preset_buttons[label]
+                button.setChecked((x_value, y_value) == current)
+                # The shared tick-preset rule reads the checked property at polish.
+                if button.font().bold() != button.isChecked():
+                    button.style().unpolish(button)
+                    button.style().polish(button)
         finally:
             self._preset_group.setExclusive(True)
 

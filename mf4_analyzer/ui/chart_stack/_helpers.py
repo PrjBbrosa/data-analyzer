@@ -215,7 +215,8 @@ def _install_button_shortcut(card, button, label, shortcut, action_key=None):
 def _vline():
     f = QFrame()
     f.setObjectName("chartToolbarSep")
-    f.setFixedWidth(1)
+    # 9 + twice the toolbar spacing (1/4), less the two 2 px group insets.
+    f.setFixedWidth(9)
     f.setFixedHeight(20)
     f.setContentsMargins(0, 0, 0, 0)
     return f

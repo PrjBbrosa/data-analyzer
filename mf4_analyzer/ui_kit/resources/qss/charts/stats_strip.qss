@@ -8,7 +8,7 @@ StatsStrip {
 StatsStrip QLabel { color: {{SURFACE_BADGE_TEXT}}; }
 StatsStrip QTreeWidget {
     border: 1px solid {{SURFACE_HAIRLINE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
     alternate-background-color: {{SURFACE_PANEL_BG}};
 }

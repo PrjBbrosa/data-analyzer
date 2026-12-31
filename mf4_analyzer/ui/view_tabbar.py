@@ -21,6 +21,7 @@ from PyQt5.QtCore import (
 )
 from PyQt5.QtGui import (
     QColor,
+    QFontMetrics,
     QGuiApplication,
     QIcon,
     QPainter,
@@ -53,7 +54,7 @@ from .view_state import DEFAULT_VIEW_COLOR, MAX_VIEWS
 from .data_color import display_data_color
 from .widgets.view_overflow_popup import ViewOverflowPopup, ViewOverflowRow
 from ..ui_kit.themes.active import SURFACE_COLORS, WORKSPACE_COLORS
-from ..ui_kit.page_accent import set_page_accent
+from ..ui_kit.page_accent import page_ink, set_page_accent
 from ..ui_kit.theme_paint import theme_qcolor
 
 BATCH_RECOMPUTE_TEXT = "批量重算 View…"
@@ -74,8 +75,6 @@ _CLOSE_VISUAL_SIZE = 18
 _CLOSE_HIT_SIZE = 20
 _MARKER_HEIGHT = 2
 _MARKER_INSET = 3
-def _marker_color():
-    return QColor(WORKSPACE_COLORS["WORKSPACE_VIEW_TAB_DROP_MARKER"])
 
 
 # Shared bottom-rail band (TimeDomain dock + analysis compare row). The
@@ -195,6 +194,16 @@ class _ViewTabs(QTabBar):
         self._armed_view_id = None
         self._last_close_msecs = 0
 
+    def tabSizeHint(self, index: int) -> QSize:
+        # Qt 5 paints ::tab:selected in bold but sizes the text in the bar font.
+        hint = super().tabSizeHint(index)
+        text = self.tabText(index)
+        bold = self.font()
+        bold.setBold(True)
+        extra = QFontMetrics(bold).horizontalAdvance(text) - self.fontMetrics().horizontalAdvance(text)
+        hint.setWidth(hint.width() + max(0, extra))
+        return hint
+
     def minimumSizeHint(self) -> QSize:
         """Let the owner compact/retire tabs instead of widening the window.
 
@@ -276,7 +285,7 @@ class _ViewTabs(QTabBar):
         painter.setRenderHint(QPainter.Antialiasing, True)
         marker = bar._marker_display_rect()
         if marker.isValid() and event.rect().intersects(marker.toAlignedRect()):
-            _paint_tab_marker(painter, marker)
+            painter.fillRect(marker, bar._marker_color())
         for idx in range(min(self.count(), len(bar._manager.views))):
             if not self.isTabVisible(idx):
                 continue
@@ -608,7 +617,6 @@ class ViewTabBar(QWidget):
         # (_set_density flips it); the roomy box lives in the unqualified
         # ::tab rule, so "roomy" simply matches nothing extra.
         self._tabs.setProperty("density", "roomy")
-        self._tabs.setProperty("paintedMarker", "false")
         self._tabs.currentChanged.connect(self._tabs.current_index_changed)
         self._tabs.currentChanged.connect(self._on_current_changed)
         self._tabs.tabBarDoubleClicked.connect(self._on_double_clicked)
@@ -636,7 +644,7 @@ class ViewTabBar(QWidget):
         self._overflow.setAccessibleName("管理全部 View")
         self._overflow.setVisible(True)
         overflow_font = self._overflow.font()
-        overflow_font.setPixelSize(10)
+        overflow_font.setPixelSize(11)
         self._overflow.setFont(overflow_font)
         self._overflow.clicked.connect(self._on_overflow_clicked)
         self._overflow.installEventFilter(self)
@@ -818,18 +826,12 @@ class ViewTabBar(QWidget):
 
     def set_motion_policy(self, policy: MotionPolicy | None) -> None:
         self._motion_policy = resolve_policy(policy)
-        self._sync_painted_marker_chrome()
         self._relocate_marker(interpolate=False)
 
-    def _sync_painted_marker_chrome(self) -> None:
-        flag = "true" if self._motion_policy.interpolates() else "false"
-        if self._tabs.property("paintedMarker") == flag:
-            return
-        self._tabs.setProperty("paintedMarker", flag)
-        style = self._tabs.style()
-        style.unpolish(self._tabs)
-        style.polish(self._tabs)
-        self._tabs.update()
+    def _marker_color(self) -> QColor:
+        if self._section_key is None:
+            return QColor(SURFACE_COLORS["VIEW_TAB_SELECTED_LINE"])
+        return QColor(page_ink(self._section_key))
 
     def _arm_user_marker_target(self, view_id: str) -> None:
         ident = str(view_id or "")
@@ -876,11 +878,13 @@ class ViewTabBar(QWidget):
         return tab_marker_rect(self._tabs.tabRect(idx))
 
     def _marker_display_rect(self) -> QRectF:
-        if not self._motion_policy.interpolates():
-            return QRectF()
         rect = QRectF(self._marker_rect)
         if not rect.isValid() or rect.width() <= 0 or rect.height() <= 0:
             return QRectF()
+        # QSS can give the selected tab 27px in a 26px strip. Keep both
+        # pixels of the line visible without changing the hit rectangle.
+        if rect.bottom() > self._tabs.height():
+            rect.moveBottom(self._tabs.height())
         return rect.intersected(QRectF(self._tabs.rect()))
 
     def _on_marker_value(self, value) -> None:
@@ -899,12 +903,10 @@ class ViewTabBar(QWidget):
         current_rect = QRectF(current) if current is not None else QRectF()
         self._marker_view_id = view_id
         self._marker_layout_key = layout_key
-        if not self._motion_policy.interpolates():
-            self._marker_driver.snap(QRectF())
-            return
         target = self._marker_rect_for_view_id(view_id)
         if (
             interpolate
+            and self._motion_policy.interpolates()
             and previous_key == layout_key
             and previous_id
             and previous_id != view_id
@@ -1916,10 +1918,6 @@ def _tab_spacer_icon() -> QIcon:
     pixmap = QPixmap(16, 16)
     pixmap.fill(Qt.transparent)
     return QIcon(pixmap)
-
-
-def _paint_tab_marker(painter: QPainter, rect: QRectF) -> None:
-    painter.fillRect(rect, _marker_color())
 
 
 def _paint_tab_swatch(

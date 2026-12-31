@@ -4,7 +4,7 @@ QPushButton[role="preset-load"] {
     min-width: 46px;
     min-height: 26px;
     padding: 3px 4px;
-    font-weight: 600;
+    font-weight: 400;
 }
 QPushButton[role="preset-load"][filled="true"] {
     background-color: {{SURFACE_PANEL_BG}};
@@ -15,7 +15,7 @@ QPushButton[role="preset-load"][applied="true"] {
     color: {{SURFACE_APPLIED_ACCENT}};
     background-color: {{SURFACE_SELECTED_BG}};
     border-color: {{SURFACE_APPLIED_ACCENT}};
-    font-weight: 700;
+    font-weight: 600;
 }
 QPushButton[role="preset-load"][applied="true"]:hover {
     background-color: {{WORKSPACE_PRESET_LOAD_APPLIED_BG_HOVER}};
@@ -35,13 +35,13 @@ QLabel#presetRecommendBadge {
     border: 1px solid {{WORKSPACE_PRESET_RECOMMEND_BADGE_EDGE}};
     border-radius: 7px;
     font-size: 9px;
-    font-weight: 800;
+    font-weight: 600;
 }
 QPushButton[role="preset-save"] {
     min-height: 22px;
     padding: 2px 6px;
     font-size: 11px;
-    font-weight: 500;
+    font-weight: 400;
     color: {{SURFACE_CAPTION_TEXT}};
     background-color: transparent;
     border-color: transparent;

@@ -43,6 +43,7 @@ EXPECTED_ATTRS = [
     "_copy_btn",
     "_tick_density_popover",
     "_tick_density_btn",
+    "_nav_sep",
     "_tick_density_sep",
     "_loc_action",
     "_hint_bar",
@@ -139,15 +140,16 @@ def test_toolbar_chrome_and_action_widgets(qapp, qtbot):
     assert card._toolbar_compact is None
     assert card._loc_action is None
 
-    # The leading spacer must be the FIRST toolbar widget: it is inserted before
-    # the first action, so any reordering of the build steps moves it.
+    # The spacer separates the optional provenance chip from the first group.
     actions = card.toolbar.actions()
-    assert actions[0] is card._toolbar_leading_spacer_action
+    assert card.toolbar.widgetForAction(actions[0]) is card._time_axis_chip
+    assert not actions[0].isVisible()
+    assert actions[1] is card._toolbar_leading_spacer_action
     assert card._toolbar_leading_spacer.width() == 4
 
     for btn in (card._options_btn, card._copy_btn, card._tick_density_btn):
         assert btn.parent() is card.toolbar
-        assert btn.size().width() == 32 and btn.size().height() == 32
+        assert btn.size().width() == btn.size().height() == 28
         assert btn.autoRaise() is True
 
     assert card._options_btn.objectName() == "chartOptionsButton"
@@ -158,6 +160,11 @@ def test_toolbar_chrome_and_action_widgets(qapp, qtbot):
 def test_chart_action_group_ends_with_copy(qapp, qtbot):
     card = _make_card(qtbot, _line_canvas(), chart_mode="fft")
     widgets = [card.toolbar.widgetForAction(act) for act in card.toolbar.actions()]
+    assert widgets[2:8] == [
+        *card._nav_buttons[:3], card._nav_sep, *card._nav_buttons[3:],
+    ]
+    assert card._nav_sep.objectName() == "chartNavSeparator"
+    assert card._nav_sep.width() == card._tick_density_sep.width() == card._copy_sep.width() == 9
     assert widgets[-5:] == [
         card._tick_density_sep, card._tick_density_btn, card._options_btn,
         card._copy_sep, card._copy_btn,

@@ -151,7 +151,7 @@ def test_surface_mode_buttons_use_readable_centered_type():
 
     assert "min-height: 24px;" in block
     assert "font-size: 13px;" in block
-    assert "font-weight: 700;" in block
+    assert "font-weight: 400;" in block
 
 
 def test_surface_mode_buttons_are_vertically_centered_in_topbar(qapp, qtbot):
@@ -242,11 +242,11 @@ def test_surface_qss_uses_compact_radius_scale():
     assert chart_match is not None
     chart_block = chart_match.group("body")
 
-    assert "border-radius: 8px;" in topbar_block
-    assert "border-radius: 8px;" in status_block
-    assert "border-radius: 7px;" in file_block
-    assert "border-radius: 7px;" in chart_block
-    assert "border-radius: 7px;" in inspector_block
+    assert "border-radius: 6px;" in topbar_block
+    assert "border-radius: 6px;" in status_block
+    assert "border-radius: 6px;" in file_block
+    assert "border-radius: 6px;" in chart_block
+    assert "border-radius: 6px;" in inspector_block
 
     assert "border-radius: 13px;" not in topbar_block
     assert "border-radius: 13px;" not in status_block
@@ -396,6 +396,24 @@ def test_batch_inline_file_manager_keeps_rounded_border_arcs_with_real_children(
         panel.setStyleSheet("")
 
 
+def test_view_selection_colors_do_not_recolor_template_and_table_selection():
+    # Shared template and table-header roles must keep their original contrast.
+    from mf4_analyzer.ui_kit.themes import precision_light, graphite
+
+    for theme, expected in (
+        (precision_light, ("#e8f0ff", "#a7bfea", "#173262")),
+        (graphite, ("#33383f", "#5d7290", "#e8ecf1")),
+    ):
+        colors = theme.SURFACE_COLORS
+        assert tuple(colors["SURFACE_ACTIVE_" + part].lower()
+                     for part in ("TINT_BG", "EDGE", "TEXT")) == expected
+    qss = load_rendered_light_qss()
+    for selector in ("QTabBar#viewTabs::tab:selected", "QLineEdit#viewTabRenameEditor"):
+        block = _qss_block(qss, "QWidget#viewTabBar " + selector)
+        for color in ("#ffffff", "#c3ccd6", "#1f2d3d"):
+            assert color in block.lower()
+
+
 def test_surface_version_affordance_is_compact_text(qapp, qtbot):
     win = _apply_widget_qss(MainWindow())
     try:
@@ -412,7 +430,10 @@ def test_surface_version_affordance_is_compact_text(qapp, qtbot):
 
         qss = _rendered_qss()
         block = _qss_block(qss, "QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton")
-        assert f"background-color: {CONTROL_QSS_TOKENS['CONTROL_ACCENT_WASH']};" in block
+        assert "background-color: transparent;" in block
+        assert f"color: {CONTROL_QSS_TOKENS['SURFACE_CAPTION_TEXT']};" in block
+        hover = _qss_block(qss, "QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:hover")
+        assert f"background-color: {CONTROL_QSS_TOKENS['CONTROL_ACCENT_WASH']};" in hover
         assert "border-radius: 4px;" in block
         assert btn.font().pixelSize() == 15
 

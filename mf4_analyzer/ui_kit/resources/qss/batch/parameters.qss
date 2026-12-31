@@ -8,13 +8,13 @@ QWidget#BatchParamCell { background-color: transparent; }
 QLabel#BatchParamLabel {
     color: {{BATCH_PARAM_LABEL_TEXT}};
     font-size: 10px;
-    font-weight: 600;
+    font-weight: 400;
     background-color: transparent;
 }
 QLabel#BatchParamColumnTitle {
     color: {{SURFACE_SECONDARY_TEXT}};
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
     background-color: transparent;
 }
 QPushButton#BatchAnalysisPresetCard {
@@ -26,13 +26,13 @@ QPushButton#BatchAnalysisPresetCard {
      * keeps its two-line content and 66px hit target, not a second visual
      * button family. */
     border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: qlineargradient(
         x1: 0, y1: 0, x2: 0, y2: 1,
         stop: 0 {{CONTROL_SURFACE_TOP}}, stop: 1 {{CONTROL_SURFACE_BOTTOM}}
     );
     color: {{CONTROL_TEXT}};
-    font-size: 10px;
+    font-size: 11px;
     font-weight: 600;
 }
 /* Compact cards retain a 40px outer surface under the shared card chrome. */
@@ -60,27 +60,27 @@ QPushButton#BatchAnalysisPresetCard:checked:disabled {
     color: {{CONTROL_TEXT_ON_SELECT}};
 }
 QLabel#BatchPresetSyncBadge {
-    padding: 3px 7px;
-    border-radius: 9px;
+    padding: 2px 7px;
+    border-radius: 10px;
     color: {{BATCH_PRESET_SYNC_BADGE_TEXT}};
     background-color: {{BATCH_PRESET_SYNC_BADGE_BG}};
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
 }
 QLabel#BatchPresetState {
     color: {{SURFACE_CAPTION_TEXT}};
-    font-size: 10px;
+    font-size: 11px;
 }
 QLabel#BatchPresetState[modified="true"] { color: {{SURFACE_WARNING_TEXT}}; }
 QPushButton#BatchGroupingCard {
     min-height: 132px;
     padding: 0;
     border: 1px solid {{SURFACE_GROUP_BORDER}};
-    border-radius: 9px;
+    border-radius: 10px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_SECONDARY_TEXT}};
-    font-size: 10px;
-    font-weight: 700;
+    font-size: 11px;
+    font-weight: 600;
     text-align: left;
 }
 QPushButton#BatchGroupingCard:hover {

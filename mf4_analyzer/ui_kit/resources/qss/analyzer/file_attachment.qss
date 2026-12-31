@@ -2,7 +2,7 @@
 FileNavigator QLabel#multirateHint {
     color: {{CONTROL_ACCENT}};
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
 }
 
 /* File-scope follow link: active = persistent wash; idle = icon only.

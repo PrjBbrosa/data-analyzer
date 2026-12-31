@@ -429,7 +429,7 @@ def test_state_border_shorthand_whitelist_is_honored():
 
 
 def test_channel_tree_selected_does_not_round_per_cell():
-    """Selected fill stays rectangular; the tree widget keeps the 9px frame.
+    """Selected fill stays rectangular; the tree widget keeps the 10px frame.
 
     E1 originally restated radius on ``::item:selected`` and
     ``::branch:selected`` so first/last rows would not square-over the
@@ -446,6 +446,7 @@ def test_channel_tree_selected_does_not_round_per_cell():
         for raw in sels.split(","):
             sel = _norm(raw)
             if sel == "QTreeWidget#channelTree":
+                assert "border: 1px solid transparent;" in body
                 m = re.search(r"(?<![\w-])border-radius\s*:\s*(\d+)px", body)
                 if m:
                     tree_radius = int(m.group(1))
@@ -455,8 +456,8 @@ def test_channel_tree_selected_does_not_round_per_cell():
             if sel == "QTreeWidget#channelTree::branch:selected":
                 m = re.search(r"(?<![\w-])border-radius\s*:\s*(\d+)px", body)
                 branch_radius = int(m.group(1)) if m else None
-    assert tree_radius == 9, (
-        f"channelTree must keep its 9px frame radius, got {tree_radius!r}"
+    assert tree_radius == 10, (
+        f"channelTree must keep its 10px frame radius, got {tree_radius!r}"
     )
     assert item_radius is None, (
         "channelTree::item:selected must not set per-cell border-radius "

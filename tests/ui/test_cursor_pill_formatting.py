@@ -73,7 +73,7 @@ SINGLE_ONE_MINI_DETAIL = (
     '<td style="padding-top:0; padding-right:5px; line-height:1.15;">'
     '<span style="color:#ef4444;">●</span></td>'
     '<td style="padding-top:0; color:#ef4444; line-height:1.15; '
-    f'{_MONO} font-weight:650;">-1.841 Nm</td>'
+    f'{_MONO} font-weight:600;">-1.841 Nm</td>'
     '</tr></table>'
 )
 
@@ -99,13 +99,13 @@ SINGLE_MULTI_MINI_DETAIL = (
     '<td style="padding-top:0; padding-right:5px; line-height:1.15;">'
     '<span style="color:#ef4444;">●</span></td>'
     '<td style="padding-top:0; color:#ef4444; line-height:1.15; '
-    f'{_MONO} font-weight:650;">0 Nm</td>'
+    f'{_MONO} font-weight:600;">0 Nm</td>'
     '</tr>'
     '<tr>'
     '<td style="padding-top:2px; padding-right:5px; line-height:1.15;">'
     '<span style="color:#1769e0;">●</span></td>'
     '<td style="padding-top:2px; color:#1769e0; line-height:1.15; '
-    f'{_MONO} font-weight:650;">1250 rpm</td>'
+    f'{_MONO} font-weight:600;">1250 rpm</td>'
     '</tr></table>'
 )
 
@@ -307,7 +307,7 @@ def test_mini_part_is_a_two_cell_row_with_frozen_styling(stack):
         '<td style="padding-top:0; padding-right:5px; line-height:1.15;">'
         '<span style="color:#ef4444;">●</span></td>'
         '<td style="padding-top:0; color:#ef4444; line-height:1.15; '
-        f'{_MONO} font-weight:650;">-1.841 Nm</td>'
+        f'{_MONO} font-weight:600;">-1.841 Nm</td>'
         '</tr>'
     )
 

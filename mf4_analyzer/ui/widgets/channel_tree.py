@@ -57,7 +57,7 @@ from ...ui_kit.widgets import SearchField
 from .. import hints
 from .._color_utils import DEFAULT_CHANNEL_COLOR, RECORD_CURVE_FALLBACK_COLOR
 from ..axis_group_palette import axis_group_color
-from ..data_color import display_data_color, file_palette_colors
+from ..data_color import FilePaletteColor, display_data_color, file_palette_colors
 from ...ui_kit.themes.active import SURFACE_COLORS
 from ..channel_drag import (
     INTERNAL_CHANNEL_MIME,
@@ -1141,7 +1141,7 @@ class MultiFileChannelWidget(QWidget):
         self.tree.setSelectionMode(QAbstractItemView.ExtendedSelection)
         self.tree._owner = self  # _CheckTolerantTree.drawBranches reads group state
         self.tree.setIndentation(16)  # 收窄默认~20；并复用为共轴徽标槽（Task 3）
-        self.tree.setHeaderLabels(['Channel', 'Pts', '显示']);
+        self.tree.setHeaderLabels(["通道", "点数", "显示"])
         header = self.tree.header()
         # Channel column owns all spare width so long names aren't elided when
         # the dock is widened. Pts stays Fixed: ResizeToContents remeasured on
@@ -1870,6 +1870,8 @@ class MultiFileChannelWidget(QWidget):
     def eventFilter(self, watched, event):
         if watched is self.tree.viewport():
             etype = event.type()
+            if etype == QEvent.Leave:
+                self._clear_detach_hover()
             if etype == QEvent.DragLeave:
                 self._clear_channel_insert_line()
                 self._clear_file_tree_insert_line()
@@ -2302,15 +2304,14 @@ class MultiFileChannelWidget(QWidget):
         attached = set(self._attached_file_ids)
         return tuple(fid for fid in fids if fid in attached)
 
-    def _on_item_entered(self, item, _column):
-        if item is self._hover_detach_item:
-            return
-        self._clear_detach_hover()
-        if not self._fids_for_node(item):
-            return
-        self._hover_detach_item = item
-        item.setIcon(2, Icons.close_file())
-        item.setToolTip(2, "从当前 View 移除")
+    def _on_item_entered(self, item, column):
+        if item is not self._hover_detach_item:
+            self._clear_detach_hover()
+            if not self._fids_for_node(item):
+                return
+            self._hover_detach_item = item
+            item.setToolTip(2, "从当前 View 移除")
+        item.setIcon(2, Icons.close_file(active=column == 2))
 
     def _clear_detach_hover(self):
         item = self._hover_detach_item
@@ -3777,12 +3778,11 @@ class MultiFileChannelWidget(QWidget):
         return defaults
 
     def get_channel_color_overrides(self):
-        """Return explicit colors that differ from the file palette default."""
-        defaults = self._palette_default_colors()
+        """Keep manual colors even when a new palette uses the same RGB."""
         return {
             key: color
             for key, color in self._colors.items()
-            if color != defaults.get(key)
+            if not isinstance(color, FilePaletteColor)
         }
 
     def set_channel_colors(self, colors):

@@ -8,7 +8,7 @@ QDoubleSpinBox {
     min-height: {{CONTROL_H_BASE_INPUT_CONTENT}};
     padding: 3px 8px;
     border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: {{SURFACE_INPUT_BG}};
     selection-background-color: {{CONTROL_TEXT_SELECTION_BG}};
     selection-color: {{CONTROL_TEXT_SELECTION_TEXT}};

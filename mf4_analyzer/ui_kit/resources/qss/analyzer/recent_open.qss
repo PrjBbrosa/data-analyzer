@@ -82,11 +82,11 @@ QPushButton#recentOpenClear {
     border-width: 1px;
     border-style: solid;
     border-color: transparent;
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: transparent;
     color: {{RECENT_CLEAR_TEXT}};
     font-size: 11px;
-    font-weight: 650;
+    font-weight: 400;
 }
 QPushButton#recentOpenClear:hover {
     border-color: {{RECENT_CLEAR_HOVER_BORDER}};
@@ -101,7 +101,8 @@ QPushButton#recentOpenClear:disabled {
 QLabel#recentOpenEmptyTitle {
     background-color: transparent;
     color: {{CONTROL_TEXT}};
-    font-size: 14px;
+    font-size: 13px;
+    font-weight: 600;
     min-height: 20px;
 }
 QLabel#recentOpenEmptyCopy {

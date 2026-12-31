@@ -4,7 +4,7 @@ Toolbar#surfaceTopBar,
 QWidget#surfaceTopBar {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
 }
 /* Left action group + logo group: transparent so they sit on the tray band
  * (no white box; lets the logo embed into the tray). */
@@ -25,6 +25,7 @@ Toolbar QPushButton {
 Toolbar QPushButton[role="primary"] {
     min-height: {{CONTROL_H_COMPACT_BUTTON_CONTENT}};
     padding: 2px 12px;
+    font-weight: 400;
 }
 /* Save + Save-As share one secondary chip. Inner controls keep the same
  * compact height as neighboring toolbar buttons; the caret is not a second
@@ -50,7 +51,7 @@ Toolbar QLabel#toolbarProjectSession {
     color: {{CONTROL_ACCENT_INK}};
     background-color: {{CONTROL_ACCENT_WASH}};
     border: 1px solid {{CONTROL_ACCENT_LINE_SOFT}};
-    border-radius: 8px;
+    border-radius: 6px;
     padding: 2px 9px;
     min-height: {{CONTROL_H_COMPACT_BUTTON_CONTENT}};
 }
@@ -99,7 +100,7 @@ Toolbar QPushButton[role="panel-toggle"] {
     min-height: 0;
     padding: 0;
     border: 1px solid transparent;
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: transparent;
 }
 Toolbar QPushButton[role="panel-toggle"]:hover {
@@ -125,11 +126,22 @@ Toolbar QPushButton[segment="order"] {
     background-color: transparent;
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 400;
 }
 Toolbar QPushButton[segment][compact="true"] {
     min-width: 28px;
     padding: 2px 6px;
+}
+/* Trade one pixel of padding on each side for the checked border.
+ * Keep the content width available to both font weights. */
+Toolbar QPushButton[segment][checked="true"] {
+    font-weight: 600;
+    padding-left: 9px;
+    padding-right: 9px;
+}
+Toolbar QPushButton[segment][compact="true"][checked="true"] {
+    padding-left: 5px;
+    padding-right: 5px;
 }
 Toolbar QPushButton[segment]:hover {
     background-color: {{SURFACE_SUBTLE_BG}};
@@ -148,27 +160,8 @@ Toolbar QPushButton[segment]:checked {
     border-color: {{CONTROL_ACCENT_HI}};
 }
 QWidget#modeSegment {
-    padding: 2px;
+    padding: 2px 3px;
     background-color: transparent;
-}
-/* The toolbar has three peer zones: file actions, analysis mode, and
- * brand/panel controls.  The mode zone is sized by its contents; its two
- * equal QHBoxLayout gaps place the boundary markers symmetrically rather than
- * relying on hand-tuned absolute offsets. */
-Toolbar QFrame#toolbarModeZone {
-    background-color: {{SURFACE_RAISED_TINT}};
-    border-radius: 7px;
-}
-Toolbar QFrame#modeZoneDivider {
-    background-color: {{SURFACE_RAISED_TINT}};
-    border-left: 1px solid {{SURFACE_SOFT_DIVIDER}};
-    border-right: 1px solid {{SURFACE_SOFT_DIVIDER}};
-    border-radius: 3px;
-}
-Toolbar QFrame#modeZoneDividerTick {
-    background-color: {{CONTROL_ACCENT_HI}};
-    border: none;
-    border-radius: 2px;
 }
 Toolbar QFrame#modeActiveDot {
     background-color: {{WORKSPACE_MODE_ACTIVE_DOT_BG}};

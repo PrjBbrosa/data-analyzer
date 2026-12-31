@@ -140,7 +140,7 @@ class _TemplateDelegate(QStyledItemDelegate):
         if current or option.state & (QStyle.State_Selected | QStyle.State_MouseOver):
             painter.setPen(QColor(colors["SURFACE_ACTIVE_EDGE"]) if current else Qt.NoPen)
             painter.setBrush(QColor(colors["SURFACE_SELECTED_BG" if current else "SURFACE_HOVER_TINT"]))
-            painter.drawRoundedRect(rect, 8, 8)
+            painter.drawRoundedRect(rect, 6, 6)
         if not index.flags() & Qt.ItemIsEnabled:
             painter.setOpacity(.56)
         if self._previews and template.id not in self._loaded:

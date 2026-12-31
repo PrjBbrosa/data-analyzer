@@ -1,0 +1,8 @@
+[
+  {"scene": "*/main-*", "path": "*/_FileRow#fileRow[1]*", "max": {"y": 4}, "reason": "第2张文件卡和内部控件随间距下移 4 px"},
+  {"scene": "*/main-*", "path": "*/_FileRow#fileRow[2]*", "max": {"y": 8}, "reason": "第3张文件卡和内部控件随间距下移 8 px"},
+  {"scene": "*-1100x760/main-*", "path": "*/QScrollArea#fileScroll[0]/QWidget#qt_scrollarea_viewport[0]/QWidget#[0]", "max": {"h": 8}, "reason": "原卡片高度和视口不变，内容增高 8 px"},
+  {"scene": "*-1440x900/main-*", "path": "*/QScrollArea#fileScroll[0]/QWidget#qt_scrollarea_viewport[0]/QWidget#[0]", "max": {"h": 1}, "reason": "卡片高度不变，内容与视口同步增高 1 px"},
+  {"scene": "*-1440x900/main-*", "path": "*/QScrollArea#fileScroll[0]", "max": {"h": 1}, "reason": "借底部留白 1 px，完整显示第三张卡片的下边框"},
+  {"scene": "*-1440x900/main-*", "path": "*/QScrollArea#fileScroll[0]/QWidget#qt_scrollarea_viewport[0]", "max": {"h": 1}, "reason": "借底部留白 1 px，完整显示第三张卡片的下边框"}
+]

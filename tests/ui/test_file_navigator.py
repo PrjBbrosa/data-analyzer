@@ -96,6 +96,161 @@ def test_file_row_added(qapp):
     assert nav.file_list_count() == 1
 
 
+def test_file_card_spacing_preserves_row_allocation_and_scroll_reach(qapp, qtbot):
+    from PyQt5.QtGui import QWheelEvent
+    from PyQt5.QtWidgets import QFrame, QScrollArea, QVBoxLayout, QWidget
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    nav = _shown_file_nav(qtbot, *((str(i), FakeFd()) for i in range(3)))
+    scroll = nav._file_scroll
+    # Recreate the previous allocator, including its trailing stretch. Row
+    # heights depend on font metrics and rounding, so don't pin them to macOS.
+    old = QScrollArea()
+    qtbot.addWidget(old)
+    old.setObjectName("fileScroll")
+    old.setFrameShape(QFrame.NoFrame)
+    old.setWidgetResizable(True)
+    holder = QWidget()
+    layout = QVBoxLayout(holder)
+    layout.setContentsMargins(0, 0, 0, 0)
+    layout.setSpacing(2)
+    reference = [_FileRow(str(i), FakeFd()) for i in range(3)]
+    for row in reference:
+        layout.addWidget(row)
+    layout.addStretch()
+    old.setWidget(holder)
+    old.show()
+    qapp.processEvents()
+
+    # Size the pane, not the scroll widget, so it can use the bottom padding.
+    nav.resize(320, 800)
+    qapp.processEvents()
+    area = scroll.parentWidget()
+    splitter = area.parentWidget()
+    critical = layout.sizeHint().height() + 7
+    for height in (174, critical - 1, critical, critical + 1, 321, critical, 174):
+        pane_height = scroll.y() + height + 8
+        splitter.setSizes([pane_height, sum(splitter.sizes()) - pane_height])
+        old.resize(scroll.width(), height)
+        for _ in range(4):
+            qapp.processEvents()
+        borrowed = int(height == critical)
+        assert area.layout().contentsMargins().bottom() == 8 - borrowed
+        assert scroll.viewport().width() == old.viewport().width()
+        assert scroll.viewport().height() == height + borrowed
+        rows = nav._ordered_file_rows()
+        for i, (row, before) in enumerate(zip(rows, reference)):
+            assert row.geometry() == before.geometry().translated(0, 4 * i)
+            assert row._btn_close.geometry() == before._btn_close.geometry()
+        bottom = rows[-1].geometry().bottom() + 1
+        assert nav._file_holder.height() == max(scroll.viewport().height(), bottom)
+        bar = scroll.verticalScrollBar()
+        viewport = scroll.viewport()
+        if height == critical:
+            assert bar.maximum() == 0
+        if height == critical - 1:
+            assert bar.maximum() == 2 and not bar.isVisible()
+            pos = viewport.rect().center()
+            qapp.sendEvent(viewport, QWheelEvent(
+                QPointF(pos), QPointF(viewport.mapToGlobal(pos)), QPoint(), QPoint(0, -120),
+                Qt.NoButton, Qt.NoModifier, Qt.NoScrollPhase, False,
+            ))
+            assert bar.value() == bar.maximum()
+            bar.setValue(0)
+        qtbot.keyClick(scroll, Qt.Key_PageDown)
+        assert viewport.rect().contains(rows[-1].mapTo(viewport, rows[-1].rect().bottomLeft()))
+        bar.setValue(0)
+
+    nav.remove_file("1")
+    for _ in range(4):
+        qapp.processEvents()
+    assert scroll.verticalScrollBar().maximum() == 0
+    nav.add_file("3", FakeFd())
+    for _ in range(4):
+        qapp.processEvents()
+    assert scroll.verticalScrollBar().isVisible()
+
+
+def test_file_card_edge_and_close_button_states(qapp, qtbot):
+    from PyQt5.QtCore import QEvent
+    from PyQt5.QtGui import QColor, QFocusEvent
+    from mf4_analyzer.ui_kit import load_stylesheet
+    from mf4_analyzer.ui_kit.control_style import CONTROL_QSS_TOKENS as colors
+
+    load_stylesheet(qapp)
+    nav = _shown_file_nav(qtbot, ("a", FakeFd()), ("b", FakeFd()))
+    nav.activateWindow()
+    row, other = nav._ordered_file_rows()
+    button = row._btn_close
+    other.setFocus(Qt.TabFocusReason)
+    qapp.processEvents()
+
+    def card_colors():
+        image = row.grab().toImage()
+        y = image.height() // 2
+        return image.pixelColor(0, y), image.pixelColor(round(4 * image.devicePixelRatio()), y)
+
+    def check_icon(key):
+        target = QColor(colors[key])
+        image = button.grab().toImage()
+        # Read the glyph itself, not the QIcon mode Qt might elect to use.
+        # At 1x the 1.7 px strokes blend slightly with the button background.
+        ink = target.getRgb()[:3]
+        closest = min(
+            max(abs(a - b) for a, b in zip(image.pixelColor(x, y).getRgb(), ink))
+            for y in range(image.height() // 3, 2 * image.height() // 3)
+            for x in range(image.width() // 3, 2 * image.width() // 3)
+        )
+        assert closest <= 10, (key, closest)
+
+    qapp.sendEvent(row, QEvent(QEvent.Leave))
+    assert card_colors()[0] == QColor(colors["FILE_CARD_EDGE"])
+    qapp.sendEvent(row, QEvent(QEvent.Enter))
+    hover = card_colors()[0]
+    assert hover == QColor(colors["FILE_CARD_HOVER_EDGE"])
+    qapp.sendEvent(row, QEvent(QEvent.Leave))
+    row.set_active(True)
+    selected, fill = card_colors()
+    assert selected == QColor(colors["FILE_CARD_SELECTED_EDGE"])
+    assert fill == QColor(colors["FILE_CARD_SELECTED_BG"])
+    row.setFocus(Qt.TabFocusReason)
+    focus = card_colors()[0]
+    assert focus == QColor(colors["CONTROL_ACCENT"])
+    assert len({c.name() for c in (selected, hover, focus)}) == 3
+
+    qapp.sendEvent(button, QEvent(QEvent.Leave))
+    check_icon("ICON_CLOSE_QUIET")
+    qapp.sendEvent(button, QEvent(QEvent.Enter))
+    check_icon("ICON_CLOSE_ACTIVE")
+    qapp.sendEvent(button, QEvent(QEvent.Leave))
+    check_icon("ICON_CLOSE_QUIET")
+    qtbot.mousePress(button, Qt.LeftButton)
+    assert button.isDown()
+    check_icon("ICON_CLOSE_ACTIVE")
+    qtbot.mouseRelease(button, Qt.LeftButton)
+    row.setFocus(Qt.TabFocusReason)
+    button.setFocus(Qt.TabFocusReason)
+    check_icon("ICON_CLOSE_ACTIVE")
+    row.setFocus(Qt.TabFocusReason)
+    check_icon("ICON_CLOSE_QUIET")
+
+    # Clicking × and cancelling the confirmation hands focus back to the
+    # button. Only a keyboard user still needs the red cue at that point.
+    qapp.sendEvent(button, QEvent(QEvent.Leave))
+    for reason, key in (
+        (Qt.MouseFocusReason, "ICON_CLOSE_QUIET"),
+        (Qt.TabFocusReason, "ICON_CLOSE_ACTIVE"),
+    ):
+        row.setFocus(Qt.TabFocusReason)
+        button.setFocus(reason)
+        check_icon(key)
+        qapp.sendEvent(button, QFocusEvent(QEvent.FocusOut, Qt.ActiveWindowFocusReason))
+        check_icon("ICON_CLOSE_QUIET")
+        qapp.sendEvent(button, QFocusEvent(QEvent.FocusIn, Qt.ActiveWindowFocusReason))
+        check_icon(key)
+
+
 def test_can_dbc_chip_keeps_file_rows_compact_and_actions_visible(qapp, qtbot, tmp_path):
     from PyQt5.QtCore import QPoint
     from mf4_analyzer.ui_kit import load_stylesheet
@@ -727,7 +882,9 @@ def test_detach_parent_bubbles_all_attached_group_fids_once(qapp, qtbot):
     nav.set_attached_file_ids(["f0", "f1"])
     parent = nav.channel_list._source_items[str(Path(source))]
 
-    with qtbot.waitSignal(nav.files_detach_requested, timeout=200) as emitted:
+    with (qtbot.waitSignal(nav.files_detach_requested, timeout=200) as emitted,
+          qtbot.assertNotEmitted(nav.file_close_requested),
+          qtbot.assertNotEmitted(nav.file_group_close_requested)):
         nav.channel_list._on_item_clicked(parent, 2)
 
     assert emitted.args == [("f0", "f1"), parent.text(0)]

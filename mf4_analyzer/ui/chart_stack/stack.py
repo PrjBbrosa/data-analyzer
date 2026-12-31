@@ -141,7 +141,7 @@ class ChartStack(QWidget):
         self._defer_analysis_charts = bool(defer_analysis_charts)
         self._analysis_page_bound = set()
         self._analysis_ready_hooks = []
-        # QSS (ChartStack { border-radius:10px; background:#fff }) only paints on
+        # QSS (ChartStack { border-radius:6px; background:#fff }) only paints on
         # a plain QWidget subclass once WA_StyledBackground is set; without it Qt
         # skips the styled fill/border and the rounded card never renders.
         self.setAttribute(Qt.WA_StyledBackground, True)
@@ -715,7 +715,7 @@ class ChartStack(QWidget):
         lay = bar.layout()
         if lay is None:
             return
-        # Left inset clears SurfaceStatusBar's 8px border-radius so the ``?``
+        # Left inset clears SurfaceStatusBar's 6px border-radius so the ``?``
         # circle is not clipped into a fake glyph remnant. Vertical padding
         # stays tight so a 26px strip plus the status bar's 1px border still
         # fits inside the 32px pill — a 28px strip painted over the bottom
@@ -1514,7 +1514,7 @@ class ChartStack(QWidget):
         host = QWidget(dock)
         host.setObjectName("timeViewRail")
         # Keep the rail transparent so #timeViewBottomDock's rounded fill
-        # remains the only bottom-corner paint (ChartStack radius 7px).
+        # remains the only bottom-corner paint (ChartStack radius 6px).
         host.setAttribute(Qt.WA_StyledBackground, True)
         host.setAttribute(Qt.WA_TranslucentBackground, True)
         host.setAutoFillBackground(False)

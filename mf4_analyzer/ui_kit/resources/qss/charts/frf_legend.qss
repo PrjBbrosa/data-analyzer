@@ -53,7 +53,7 @@ QFrame#frfOutputPanel QToolButton {
     min-height: 0;
     background-color: transparent;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: 4px;
     color: {{CONTROL_TEXT}};
     font-weight: 400;
     text-align: left;

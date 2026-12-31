@@ -26,18 +26,19 @@ from PyQt5.QtWidgets import (
 from PyQt5.QtCore import QRectF, QSizeF
 
 from ._helpers import _format_mini_html
+from .pill_shadow import PillShadow
 from mf4_analyzer.ui_kit.themes.active import PLOT_COLORS
 
 from .cursor_table_layout import _VALUE_CELL_PAD_RIGHT, choose_table_layout, compute_wcap
 from ..data_color import display_data_color
-from ...ui_kit.themes.active import QSS_ALPHA_COLORS, WORKSPACE_COLORS
+from ...ui_kit.themes.active import QSS_ALPHA_COLORS, WORKSPACE_COLORS, decorative_effects
 from ...ui_kit.theme_paint import theme_qcolor, theme_text, set_themed_style
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
 
-_CURSOR_PILL_RADIUS = 9.0
+_CURSOR_PILL_RADIUS = 10.0
 def _cursor_pill_bg():
     return QColor(PLOT_COLORS["PLOT_PILL_BG"])
 
@@ -72,8 +73,10 @@ QPushButton#cursorPillModeOption {{
     border-color: transparent;
     border-radius: 3px;
     color: {PLOT_COLORS["PLOT_PILL_MODE_TEXT"]};
-    font-size: 10px;
-    font-weight: 600;
+    font-size: 11px;
+    font-weight: 400;
+    /* Both labels are two full-width characters at 11px. */
+    min-width: 22px;
     padding-top: 1px;
     padding-bottom: 1px;
     padding-left: 6px;
@@ -82,6 +85,9 @@ QPushButton#cursorPillModeOption {{
 }}
 QPushButton#cursorPillModeOption:hover:!checked {{
     background-color: {QSS_ALPHA_COLORS['WORKSPACE_CURSOR_PILL_MODE_OPTION_HOVER_BG_TINT']};
+}}
+QPushButton#cursorPillModeOption[checked="true"] {{
+    font-weight: 600;
 }}
 QPushButton#cursorPillModeOption:checked {{
     background-color: {PLOT_COLORS["PLOT_PILL_MODE_CHECKED_BG"]};
@@ -112,8 +118,8 @@ def _pin_chrome_qss():
         border-color: {{WORKSPACE_CURSOR_PILL_PIN_EDGE_TINT}};
         border-radius: 3px;
         color: {{SURFACE_BADGE_TEXT}};
-        font-size: 10px;
-        font-weight: 700;
+        font-size: 11px;
+        font-weight: 400;
         padding: 0px;
         min-width: 16px;
         min-height: 16px;
@@ -129,6 +135,7 @@ def _pin_chrome_qss():
         background: {{WORKSPACE_CURSOR_PILL_PIN_FALSE_PRESSED_BG_TINT}};
     }
     QPushButton#cursorPillPin[pinned="true"] {
+        font-weight: 600;
         background: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_BG}};
         border-color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_EDGE}};
         color: {{WORKSPACE_CURSOR_PILL_PIN_TRUE_TEXT}};
@@ -215,7 +222,7 @@ def _format_frequency_dual_html(rows):
             f'<td style="{label_cell}; padding-left:8px;">B</td>'
             f'<td style="{cell}" align="right">{b_value:.4g}{unit_html}</td>'
             f'<td style="{label_cell}; padding-left:8px;">△</td>'
-            f'<td style="{cell} font-weight:700;" align="right">'
+            f'<td style="{cell} font-weight:600;" align="right">'
             f'{delta:+.4g}{unit_html}</td>'
             '</tr>'
         )
@@ -238,7 +245,7 @@ def _format_frequency_mini_html(rows):
             f'<td style="padding-left:4px; color:{color}; font-weight:600; '
             f'padding-top:{top_pad};">{name}</td>'
             f'<td style="padding-left:8px; color:{color}; {_MINI_VALUE_FONT} '
-            f'font-weight:700; padding-top:{top_pad};">△&nbsp;{delta:+.4g}{unit_html}</td>'
+            f'font-weight:600; padding-top:{top_pad};">△&nbsp;{delta:+.4g}{unit_html}</td>'
             '</tr>'
         )
     parts.append('</table>')
@@ -299,7 +306,7 @@ def mini_single_cursor_part(part, top_pad):
         'line-height:1.15;">'
         f'<span style="color:{color};">●</span></td>'
         f'<td style="padding-top:{top_pad}; color:{color}; '
-        f'line-height:1.15; {mono} font-weight:650;">{value_html}</td>'
+        f'line-height:1.15; {mono} font-weight:600;">{value_html}</td>'
         '</tr>'
     )
 
@@ -525,6 +532,11 @@ class _CursorDisplayModeControl(QFrame):
         self._mini_btn.setChecked(next_mode == "mini")
         self._full_btn.setChecked(next_mode == "full")
         self._group.blockSignals(blocked)
+        # Qt 5 can leave the previous :checked font on both buttons.
+        for button in (self._mini_btn, self._full_btn):
+            if button.font().bold() != button.isChecked():
+                button.style().unpolish(button)
+                button.style().polish(button)
         self._refresh_mode_copy()
         self.updateGeometry()
 
@@ -616,6 +628,7 @@ class CursorPill(QFrame):
 
     def __init__(self, parent=None):
         super().__init__(parent)
+        self._shadow: PillShadow | None = None
         self._space_hidden = False
         self._visibility_requested = False
         self._pin_role = "live"
@@ -728,6 +741,58 @@ class CursorPill(QFrame):
         self._update_toggle_button()
         self._sync_pin_chrome()
         self._position_title_actions()
+        self._refresh_shadow()
+
+    def _forget_shadow(self):
+        self._shadow = None
+
+    def _refresh_shadow(self):
+        # The shadow is a sibling so it cannot affect layout or pill captures.
+        parent = self.parentWidget()
+        shadow = self._shadow
+        if parent is None or not decorative_effects():
+            if shadow is not None and not sip.isdeleted(shadow):
+                self._shadow = None
+                shadow.destroyed.disconnect(self._forget_shadow)
+                shadow.hide()
+                shadow.setParent(None)
+                shadow.deleteLater()
+            return
+        if shadow is None or sip.isdeleted(shadow):
+            shadow = self._shadow = PillShadow(parent, radius=_CURSOR_PILL_RADIUS)
+            shadow.destroyed.connect(self._forget_shadow)
+            # A sibling is not owned by the pill. Retire its pixels immediately
+            # even when the pill is destroyed directly instead of detached.
+            self.destroyed.connect(shadow.hide)
+            self.destroyed.connect(shadow.deleteLater)
+        elif shadow.parentWidget() is not parent:
+            shadow.setParent(parent)
+        shadow.sync(self)
+        shadow.stackUnder(self)
+        shadow.setVisible(self.isVisible())
+
+    def stackUnder(self, sibling):
+        # Insert below the other pair, never between its card and shadow.
+        if isinstance(sibling, CursorPill) and sibling is not self:
+            shadow = sibling._shadow
+            if shadow is not None and not sip.isdeleted(shadow):
+                sibling = shadow
+        super().stackUnder(sibling)
+
+    def event(self, event):
+        kind = event.type()
+        if kind in (QEvent.ParentChange, QEvent.Show):
+            self._refresh_shadow()
+        elif kind in (QEvent.Move, QEvent.Resize, QEvent.Hide, QEvent.ZOrderChange):
+            shadow = self._shadow
+            if shadow is not None and not sip.isdeleted(shadow):
+                if kind == QEvent.Hide:
+                    shadow.hide()
+                elif kind == QEvent.ZOrderChange:
+                    shadow.stackUnder(self)
+                else:
+                    shadow.sync(self)
+        return super().event(event)
 
     def setVisible(self, visible):
         self._visibility_requested = bool(visible)
@@ -975,6 +1040,7 @@ class CursorPill(QFrame):
         self._sync_pin_hint_geometry(force=force)
 
     def refresh_theme(self):
+        self._refresh_shadow()
         self._refresh_pin_role_style(force=True)
         self.update()
 
@@ -1949,7 +2015,7 @@ class CursorPill(QFrame):
     def _measure_mono_text(self, text):
         # Delta is bold; reserve the wider variant for every shared column.
         return max(self._measure_span(text, _MINI_VALUE_FONT),
-                   self._measure_span(text, _MINI_VALUE_FONT + "font-weight:700;"))
+                   self._measure_span(text, _MINI_VALUE_FONT + "font-weight:600;"))
 
     def _measure_body_text(self, text):
         return self._measure_span(text, "font-weight:400;")

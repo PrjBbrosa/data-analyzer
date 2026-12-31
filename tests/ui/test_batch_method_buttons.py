@@ -484,6 +484,13 @@ def test_method_group_production_light_uses_navigation_slide_and_order_time_key(
         if child.objectName() == "selectionIndicatorPlate"
     ]
     assert plates == [pill]
+    from tests.ui_kit._qss_parse import iter_qss_rule_blocks
+
+    radius = group._indicator._style.radius
+    assert radius == 4
+    selector = "QWidget#BatchMethodGroup QPushButton[batchMethod]"
+    button_rule = dict(iter_qss_rule_blocks())[selector]
+    assert f"border-radius: {radius}px" in button_rule
     assert not hasattr(group, "_mode_active_dots")
     assert not hasattr(group, "_underlines")
     qss = group.styleSheet()
@@ -2046,3 +2053,30 @@ def test_batch_value_only_combos_skip_unused_popups(qapp, qtbot):
             form._w_window.showPopup()
             assert form._w_window.view().isVisible()
             form._w_window.hidePopup()
+
+
+def test_batch_method_weight_changes_without_shifting_other_tabs(qtbot, qapp):
+    from PyQt5.QtGui import QFont, QFontMetrics
+
+    from mf4_analyzer.ui.drawers.batch.method_buttons import MethodButtonGroup
+
+    load_stylesheet(qapp)
+    group = MethodButtonGroup()
+    qtbot.addWidget(group)
+    group.show()
+    qapp.processEvents()
+    buttons = tuple(group._buttons.values())
+    before = [button.geometry() for button in buttons]
+    for key, selected in group._buttons.items():
+        if key == "time":
+            group.set_method(key)
+        else:
+            selected.click()
+        qapp.processEvents()
+        assert [button.geometry() for button in buttons] == before
+        for button in buttons:
+            expected = QFont.Bold if button is selected else QFont.Normal
+            assert button.font().weight() == expected
+            font = button.font()
+            font.setBold(True)
+            assert QFontMetrics(font).horizontalAdvance(button.text()) + 22 <= button.width()

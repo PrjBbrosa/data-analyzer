@@ -3,7 +3,7 @@
 Inspector {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
-    border-radius: 7px;
+    border-radius: 6px;
 }
 QScrollArea#inspectorScroll {
     border: none;
@@ -179,7 +179,7 @@ Inspector QWidget#timeAlignPanel QPushButton {
     min-height: 26px;
     max-height: 26px;
     padding: 0 11px;
-    border-radius: 7px;
+    border-radius: 6px;
     font-size: 12px;
 }
 Inspector QWidget#timeAlignPanel QPushButton:disabled {
@@ -191,7 +191,7 @@ Inspector QWidget#timeAlignRow QToolButton {
     min-height: 0;
     padding: 0;
     border: none;
-    border-radius: 5px;
+    border-radius: 4px;
     background-color: transparent;
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 15px;
@@ -221,7 +221,7 @@ Inspector QLabel#timeAlignName {
 }
 Inspector QFrame#timeAlignSteps {
     border: none;
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: {{SURFACE_SUBTLE_BG}};
 }
 Inspector QWidget#timeAlignStep QLabel {
@@ -421,7 +421,7 @@ Inspector QLabel#frfDelayRetention {
 Inspector QLabel#frfSisoBadge {
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
     background: transparent;
 }
 Inspector QFrame#frfSignalRow,
@@ -432,7 +432,7 @@ Inspector QFrame#frfSystemFlow {
 Inspector QLabel#frfSignalRole {
     min-width: 44px;
     color: {{WORKSPACE_FRF_SIGNAL_ROLE_TEXT}};
-    font-weight: 700;
+    font-weight: 600;
     background: transparent;
 }
 Inspector QLabel#frfInputDot { color: {{WORKSPACE_FRF_INPUT_DOT_TEXT}}; background: transparent; }
@@ -446,7 +446,7 @@ Inspector QLabel#frfFlowOutput {
 Inspector QLabel#frfFlowArrow {
     color: {{CONTROL_ACCENT}};
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 600;
     background: transparent;
 }
 Inspector QLabel#frfFlowBlock {
@@ -457,7 +457,7 @@ Inspector QLabel#frfFlowBlock {
     background: {{SURFACE_HOVER_TINT}};
     color: {{WORKSPACE_FRF_FLOW_BLOCK_TEXT}};
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 600;
 }
 /* The mapping swap is a textual action, not icon-only toolbar chrome.
  * Its own height floor must win over the compact [role="tool"] rule. */
@@ -484,7 +484,7 @@ Inspector QWidget#axisHeaderRange {
 Inspector QLabel[axisHeader="true"] {
     color: {{WORKSPACE_INSPECTOR_AXIS_HEADER_TEXT}};
     font-size: 11px;
-    font-weight: 500;
+    font-weight: 600;
     background-color: transparent;
 }
 

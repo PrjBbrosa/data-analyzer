@@ -1,0 +1,6 @@
+[
+  {"scene": "*/main-*", "path": "*/QFrame#modeZoneDivider[0]", "change": "removed", "reason": "移除页签两侧蓝块，由等宽留白代替"},
+  {"scene": "*/main-*", "path": "*/QFrame#modeZoneDivider[0]/QFrame#modeZoneDividerTick[0]", "change": "removed", "reason": "移除页签两侧蓝块，由等宽留白代替"},
+  {"scene": "*/main-*", "path": "*/QFrame#modeZoneDivider[1]", "change": "removed", "reason": "移除页签两侧蓝块，由等宽留白代替"},
+  {"scene": "*/main-*", "path": "*/QFrame#modeZoneDivider[1]/QFrame#modeZoneDividerTick[0]", "change": "removed", "reason": "移除页签两侧蓝块，由等宽留白代替"}
+]

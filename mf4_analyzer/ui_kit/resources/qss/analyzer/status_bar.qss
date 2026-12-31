@@ -3,7 +3,7 @@ QStatusBar#surfaceStatusBar {
     background-color: {{SURFACE_PANEL_BG}};
     color: {{SURFACE_CAPTION_TEXT}};
     border: 1px solid {{SURFACE_PANEL_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
 }
 
 QStatusBar#surfaceStatusBar::item {
@@ -16,9 +16,9 @@ QStatusBar#surfaceStatusBar QLabel#plotRiskLabel {
     max-height: 22px;
     padding: 1px 8px;
     margin: 0 4px;
-    border-radius: 5px;
+    border-radius: 4px;
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     qproperty-alignment: AlignCenter;
 }
 
@@ -48,7 +48,7 @@ QStatusBar#surfaceStatusBar QWidget#computeProgressWidget {
 QStatusBar#surfaceStatusBar QLabel#computeProgressLabel {
     color: {{WORKSPACE_COMPUTE_PROGRESS_LABEL_TEXT}};
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
     /* Qt QSS: combined flag values in qproperty-* MUST be quoted. Unquoted
      * `A | B` fails the WHOLE application stylesheet parse (every widget
      * falls back to platform defaults) — guarded by
@@ -86,10 +86,10 @@ QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel {
     border-width: 1px;
     border-style: solid;
     border-color: {{WORKSPACE_COMPUTE_PROGRESS_CANCEL_EDGE}};
-    border-radius: 5px;
+    border-radius: 4px;
     color: {{WORKSPACE_COMPUTE_PROGRESS_CANCEL_TEXT}};
     font-size: 12px;
-    font-weight: 600;
+    font-weight: 400;
 }
 
 QStatusBar#surfaceStatusBar QPushButton#computeProgressCancel:disabled {
@@ -114,17 +114,17 @@ QProgressBar#importProgressBar::chunk {
 QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton {
     min-height: 24px;
     max-height: 24px;
-    padding: 0 7px;
-    background-color: {{CONTROL_ACCENT_WASH}};
+    padding: 0 7px 0 8px; /* Reserve the pixel released by the regular version label. */
+    background-color: transparent;
     border: 1px solid transparent;
     border-radius: 4px;
     color: {{WORKSPACE_VERSION_BUTTON_TEXT}};
     font-size: 15px;
-    font-weight: 600;
+    font-weight: 400;
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceVersionButton:hover {
-    background-color: {{CONTROL_SELECT_HOVER_BOTTOM}};
+    background-color: {{CONTROL_ACCENT_WASH}};
     color: {{CONTROL_ACCENT_INK}};
 }
 
@@ -145,7 +145,7 @@ QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton {
     padding: 0 5px;
     background-color: transparent;
     border: none;
-    border-radius: 5px;
+    border-radius: 4px;
 }
 
 QStatusBar#surfaceStatusBar QToolButton#surfaceHelpButton:hover {
@@ -171,13 +171,13 @@ QWidget#computeProgressPreview QTextEdit {
     background-color: transparent;
     border: none;
     padding: 0;
-    font-size: 14px;
+    font-size: 13px;
 }
 
 QWidget#computeProgressPreview QPushButton {
     min-height: 0;
     padding: 0 4px;
-    border-radius: 5px;
+    border-radius: 4px;
 }
 
 QWidget#computeProgressPreview QPushButton#computeProgressCopy {

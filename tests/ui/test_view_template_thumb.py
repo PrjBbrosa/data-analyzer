@@ -155,12 +155,20 @@ def test_long_legend_limits_wrapping_and_keeps_every_name_in_tooltip(qtbot):
 
 def test_subplots_follow_layout_and_share_axis_rows(qapp):
     template, preview = _data(7, bytes([0, 127, 254, 127]))
-    assert _runs(_ink(_paint(template, preview)).any(axis=1)) == 4
-    assert _runs(_ink(_paint(template, preview, 300, 168)).any(axis=1)) == 7
+
+    def painted_rows(layout, *size):
+        # Compare two renders with identical grid and caption. Antialiasing
+        # can push a visible muted line below the saturated-ink cutoff.
+        normal = _paint(layout, preview, *size)
+        recolored = _paint(layout, preview, *size, colors={c.name: "red" for c in layout.channels})
+        return _runs((normal != recolored).any(axis=(1, 2)))
+
+    assert painted_rows(template) == 4
+    assert painted_rows(template, 300, 168) == 7
     same_axis = replace(template, layout=TemplateLayout("subplot", (("0", "3"),)))
-    assert _runs(_ink(_paint(same_axis, preview, 300, 168)).any(axis=1)) == 6
+    assert painted_rows(same_axis, 300, 168) == 6
     overlay = replace(template, layout=TemplateLayout("overlay"))
-    assert _runs(_ink(_paint(overlay, preview, 300, 168)).any(axis=1)) == 1
+    assert painted_rows(overlay, 300, 168) == 1
 
 
 def test_color_assignment_reserves_current_curve_colors_first(qapp):

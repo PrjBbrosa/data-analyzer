@@ -2,7 +2,7 @@
 from functools import partial
 
 from PyQt5.QtCore import QEvent, QSettings, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QColor, QKeySequence
+from PyQt5.QtGui import QColor, QFontMetrics, QKeySequence
 from PyQt5.QtWidgets import (
     QAction, QApplication, QButtonGroup, QFrame, QHBoxLayout, QLabel, QMenu, QMessageBox,
     QPushButton, QSizePolicy,
@@ -60,8 +60,9 @@ from .cursor_display import (
 )
 from ...ui_kit.theme_paint import set_themed_style
 from ...ui_kit.themed_icon import themed_icon, themed_qta
-from ...ui_kit.themes.active import WORKSPACE_COLORS
+from ...ui_kit.themes.active import SURFACE_COLORS, WORKSPACE_COLORS
 
+_TOOL_BUTTON_SIZE = 28
 
 
 def _render_annotation_icon(compact: bool, enabled: bool):
@@ -89,10 +90,10 @@ class _TimePlotDiagnosticsPill(QFrame):
         self.setAttribute(Qt.WA_StyledBackground, True)
         set_themed_style(self, "QFrame#timePlotDiagnosticsPill {"
             "background:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_PILL_BG}};border:1px solid {{WORKSPACE_TIME_PLOT_DIAGNOSTICS_PILL_EDGE}};"
-            "border-radius:9px;}"
+            "border-radius:10px;}"
             "QToolButton#timePlotDiagnosticsButton {"
             "border:0;background:transparent;color:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_BUTTON_TEXT}};"
-            "font-weight:600;padding:3px 7px;text-align:left;}"
+            "font-weight:400;padding:3px 7px;text-align:left;}"
             "QLabel#timePlotDiagnosticsDetails {"
             "color:{{WORKSPACE_TIME_PLOT_DIAGNOSTICS_DETAILS_TEXT}};padding:0 8px 6px 8px;}")
         layout = QVBoxLayout(self)
@@ -293,7 +294,7 @@ class _ChartCard(QWidget):
             btn = self.toolbar.widgetForAction(act)
             if isinstance(btn, QToolButton):
                 self._nav_buttons.append(btn)
-                btn.setFixedSize(QSize(32, 32))
+                btn.setFixedSize(_TOOL_BUTTON_SIZE, _TOOL_BUTTON_SIZE)
         self._toolbar_compact = None
         _strip_subplots_action(self.toolbar)
         self._remove_toolbar_loc_label()
@@ -317,12 +318,11 @@ class _ChartCard(QWidget):
         self._time_axis_chip.setAlignment(Qt.AlignCenter)
         self._time_axis_chip.setSizePolicy(QSizePolicy.Maximum, QSizePolicy.Fixed)
         self._time_axis_chip.hide()
-        self._insert_toolbar_widget_after(
+        # Keep the spacer between the optional chip and the first group's border.
+        chip_action = self.toolbar.insertWidget(
             self._toolbar_leading_spacer_action, self._time_axis_chip
         )
-        chip_action = self._toolbar_action_for_widget(self._time_axis_chip)
-        if chip_action is not None:
-            chip_action.setVisible(False)
+        chip_action.setVisible(False)
         # TimeChartCard detaches this host onto a sibling row, so the card's
         # own resizeEvent can see a stale toolbar width. Sync off the host.
         self.toolbar.installEventFilter(self)
@@ -341,7 +341,7 @@ class _ChartCard(QWidget):
         self._options_btn.setIconSize(QSize(18, 18))
         if self._chart_mode:
             set_page_accent(self._options_btn, self._chart_mode, "icon")
-        self._options_btn.setFixedSize(QSize(32, 32))
+        self._options_btn.setFixedSize(_TOOL_BUTTON_SIZE, _TOOL_BUTTON_SIZE)
         self._options_btn.setToolTip("图表选项")
         self._options_btn.setAutoRaise(True)
         self._options_btn.clicked.connect(self.open_chart_options)
@@ -356,7 +356,7 @@ class _ChartCard(QWidget):
         self._copy_timer.timeout.connect(self.set_copy_feedback)
         self.set_copy_feedback()
         self._copy_btn.setIconSize(QSize(18, 18))
-        self._copy_btn.setFixedSize(QSize(32, 32))
+        self._copy_btn.setFixedSize(_TOOL_BUTTON_SIZE, _TOOL_BUTTON_SIZE)
         self._copy_btn.setToolTip("高清复制（含游标线和读数），右键选择清晰度")
         self._copy_btn.setAutoRaise(True)
         self._copy_btn.clicked.connect(self.copy_image_requested)
@@ -373,7 +373,7 @@ class _ChartCard(QWidget):
         self._tick_density_btn.setObjectName("chartTickDensityButton")
         self._tick_density_btn.setIcon(_tool_icon('ri.ruler-2-line'))
         self._tick_density_btn.setIconSize(QSize(18, 18))
-        self._tick_density_btn.setFixedSize(QSize(32, 32))
+        self._tick_density_btn.setFixedSize(_TOOL_BUTTON_SIZE, _TOOL_BUTTON_SIZE)
         default_x, default_y = self._tick_density_popover.density()
         self._tick_density_btn.setToolTip(
             f"刻度密度 X{int(default_x)} / Y{int(default_y)}"
@@ -381,10 +381,12 @@ class _ChartCard(QWidget):
         self._tick_density_btn.setFocusPolicy(Qt.NoFocus)
         self._tick_density_btn.setAutoRaise(True)
         self._tick_density_btn.clicked.connect(self._show_tick_density_popover)
+        self._nav_sep = _vline()
+        self._nav_sep.setObjectName("chartNavSeparator")
+        self.toolbar.insertWidget(self.toolbar._actions_by_key["pan"], self._nav_sep)
         self._tick_density_sep = _vline()
         self._copy_sep = _vline()
         self._copy_sep.setObjectName("chartCopySeparator")
-        self._copy_sep.setFixedWidth(13)
         self.toolbar.addWidget(self._tick_density_sep)
         self.toolbar.addWidget(self._tick_density_btn)
         self.toolbar.addWidget(self._options_btn)
@@ -401,6 +403,20 @@ class _ChartCard(QWidget):
                 self._annotation_btn
             )
             self._install_compact_clear_annotation_control_after(annotation_act)
+        self._set_tool_groups()
+
+    def _set_tool_groups(self, *right_groups):
+        home, back, forward, pan, zoom = self._nav_buttons
+        edit = [pan, zoom]
+        if hasattr(self, "_annotation_btn"):
+            edit.extend((self._annotation_btn, self._clear_annotation_btn))
+        self.toolbar.set_tool_groups([
+            [home, back, forward],
+            edit,
+            [self._tick_density_btn, self._options_btn],
+            [self._copy_btn],
+            *right_groups,
+        ])
 
     def _show_copy_menu(self, pos):
         menu = QMenu(self._copy_btn)
@@ -437,7 +453,7 @@ class _ChartCard(QWidget):
         if copied:
             icon = themed_qta("mdi.check", lambda: WORKSPACE_COLORS["WORKSPACE_ICON_OK"])
         else:
-            icon = themed_qta("mdi.content-copy", lambda: CONTROL_COLORS["CONTROL_ACCENT"])
+            icon = themed_qta("mdi.content-copy", lambda: SURFACE_COLORS["CHART_TOOL_COPY_INK"])
         button.setIcon(icon)
         button.style().unpolish(button)
         button.style().polish(button)
@@ -681,7 +697,7 @@ class _ChartCard(QWidget):
         if color:
             bar.setStyleSheet(
                 f"background-color:{display_data_color(color)};"
-                "border-top-left-radius:11px;border-top-right-radius:11px;"
+                "border-top-left-radius:1px;border-top-right-radius:1px;"
             )
             self._position_focus_bar()
             bar.raise_()
@@ -834,7 +850,7 @@ class _ChartCard(QWidget):
         self._annotation_btn.setObjectName("chartAnnotationButton")
         self._annotation_btn.setIcon(_annotation_icon(compact=True, enabled=False))
         self._annotation_btn.setIconSize(QSize(18, 18))
-        self._annotation_btn.setFixedSize(QSize(32, 32))
+        self._annotation_btn.setFixedSize(_TOOL_BUTTON_SIZE, _TOOL_BUTTON_SIZE)
         self._annotation_btn.setCheckable(True)
         if self._chart_mode:
             set_page_accent(self._annotation_btn, self._chart_mode, "selected")
@@ -851,7 +867,7 @@ class _ChartCard(QWidget):
         self._clear_annotation_btn.setObjectName("chartAnnotationClearButton")
         self._clear_annotation_btn.setIcon(_tool_icon('mdi.eraser'))
         self._clear_annotation_btn.setIconSize(QSize(18, 18))
-        self._clear_annotation_btn.setFixedSize(QSize(32, 32))
+        self._clear_annotation_btn.setFixedSize(_TOOL_BUTTON_SIZE, _TOOL_BUTTON_SIZE)
         self._clear_annotation_btn.setAutoRaise(True)
         self._clear_annotation_btn.setToolTip("清除当前焦点图表中的所有标注")
         self._clear_annotation_btn.clicked.connect(self.clear_annotations)
@@ -1381,7 +1397,21 @@ class _ChartChoiceMotionMixin:
         helper.set_motion_policy(self._motion_policy)
         return helper
 
+    @staticmethod
+    def _size_choice(button, compact):
+        # Reserve the wider checked label even while rendering the normal face.
+        font = button.font()
+        font.setBold(True)
+        width = QFontMetrics(font).horizontalAdvance(button.text())
+        button.setFixedWidth(max(46 if compact else 52, width + (16 if compact else 26)))
+
     def _snap_choice_indicator(self, name, button) -> None:
+        # Qt 5 does not reapply a font automatically for a checked-state change.
+        # Refresh both sides of the exclusive group, including blocked signals.
+        for choice in self._choice_motion_groups[name]:
+            if choice.font().bold() != choice.isChecked():
+                choice.style().unpolish(choice)
+                choice.style().polish(choice)
         policy = getattr(self, "_motion_policy", None)
         if policy is None or not policy.interpolates():
             self._teardown_choice_indicators()
@@ -1419,7 +1449,7 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
     cursor_display_popover_geometry_changed = pyqtSignal(object)
 
     def __init__(self, canvas, parent=None):
-        super().__init__(canvas, parent, chart_mode='time')
+        super().__init__(canvas, parent, annotations=True, chart_mode='time')
         self._xaxis_drop_overlay = None
         canvas.setAccessibleName("时域绘图区")
         glw = getattr(canvas, "_glw", None)
@@ -1433,10 +1463,6 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
             viewport.setAccessibleName("时域绘图区")
             viewport.setAcceptDrops(True)
         canvas.setAcceptDrops(True)
-        zoom_act = _find_action(self.toolbar, 'zoom')
-        self._install_compact_annotation_control_after(zoom_act)
-        annotation_act = self._toolbar_action_for_widget(self._annotation_btn)
-        self._install_compact_clear_annotation_control_after(annotation_act)
         # Right-align time-only controls with the same spacer pattern used by
         # annotation controls on analysis cards.
         loc_action = getattr(self, '_loc_action', None)
@@ -1516,7 +1542,7 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         self._cursor_display_settings_btn.setIcon(_tool_icon('mdi.format-list-checks'))
         self._cursor_display_settings_btn.setIconSize(QSize(15, 15))
         set_page_accent(self._cursor_display_settings_btn, self._chart_mode, "icon")
-        self._cursor_display_settings_btn.setFixedSize(28, 28)
+        self._cursor_display_settings_btn.setFixedSize(_TOOL_BUTTON_SIZE, _TOOL_BUTTON_SIZE)
         self._cursor_display_settings_btn.clicked.connect(
             self._toggle_cursor_display_popover
         )
@@ -1526,6 +1552,11 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         )
         self._insert_right_toolbar_widget(
             loc_action, self._cursor_display_settings_btn
+        )
+
+        self._set_tool_groups(
+            [self.btn_subplot, self.btn_overlay, self._rows_btn],
+            [*self._cursor_buttons.values(), self._cursor_display_settings_btn],
         )
 
         # Overlay-selection hook: when a single curve is selected in overlay
@@ -1615,12 +1646,7 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
             if style is not None:
                 style.unpolish(button)
                 style.polish(button)
-            text_width = button.fontMetrics().horizontalAdvance(full)
-            button_width = max(
-                46 if compact else 52,
-                text_width + (16 if compact else 24),
-            )
-            button.setFixedWidth(button_width)
+            self._size_choice(button, compact)
         # Keep the trailing spacer in the layout at every responsive density.
         # When the toolbar is narrower than its natural width it collapses to
         # zero and ToolbarScrollHost scrolls the controls; when spare width is
@@ -1666,7 +1692,7 @@ class TimeChartCard(_ChartChoiceMotionMixin, _ChartCard):
         button.setAutoRaise(True)
         button.setIcon(Icons.subplot_rows())
         button.setIconSize(QSize(20, 20))
-        button.setFixedSize(28, 28)
+        button.setFixedSize(_TOOL_BUTTON_SIZE, _TOOL_BUTTON_SIZE)
         set_page_accent(button, self._chart_mode, "icon")
         button.clicked.connect(self._show_rows)
         button.installEventFilter(self)
@@ -1970,6 +1996,8 @@ class FrequencyCursorCard(_ChartChoiceMotionMixin, _ChartCard):
             button.setFlat(True)
             button.setToolTip(tooltips[key])
             self._insert_right_toolbar_widget(loc_action, button)
+            button.ensurePolished()
+            self._size_choice(button, compact=False)
             self._cursor_buttons[key] = button
             button.clicked.connect(partial(self._on_cursor_mode_clicked, key))
         # Keep the same Ctrl+3/4/5 keyboard contract as the time card.  The
@@ -1998,6 +2026,7 @@ class FrequencyCursorCard(_ChartChoiceMotionMixin, _ChartCard):
             getattr(self.canvas, 'cursor_mode', lambda: 'off')(), notify=False
         )
         self._install_cursor_settings(self._popover_type(self))
+        self._set_tool_groups([*self._cursor_buttons.values(), self._frequency_settings_button])
 
     _popover_type = FftCursorPopover
 
@@ -2070,7 +2099,7 @@ class FrequencyCursorCard(_ChartChoiceMotionMixin, _ChartCard):
         button.setFocusPolicy(Qt.StrongFocus)
         button.setIcon(_tool_icon("mdi.format-list-checks"))
         button.setIconSize(QSize(15, 15))
-        button.setFixedSize(28, 28)
+        button.setFixedSize(_TOOL_BUTTON_SIZE, _TOOL_BUTTON_SIZE)
         button.clicked.connect(self._toggle_frequency_popover)
         bind_popup_trigger(self._frequency_popover, button)
         self._insert_right_toolbar_widget(self._loc_action, button)

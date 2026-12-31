@@ -2,7 +2,7 @@
 from functools import partial
 import logging
 
-from PyQt5.QtCore import QEvent, QPoint, Qt, QPropertyAnimation, QTimer
+from PyQt5.QtCore import QEvent, QPoint, QRect, Qt, QPropertyAnimation, QTimer
 from PyQt5.QtWidgets import QFrame, QGraphicsOpacityEffect, QHBoxLayout, QLabel, QPushButton, QWIDGETSIZE_MAX
 
 from ...ui_kit.qt_lifecycle import as_weak_callable
@@ -31,8 +31,12 @@ class Toast(QFrame):
     #: Fits the main window's 32 px bottom bar.
     COMPACT_HEIGHT = 30
 
+    _STATUS_HEIGHT = 23
+    _FLOAT_MARGINS = (14, 9, 14, 9)
+    _STATUS_MARGINS = (9, 0, 9, 0)
+
     def __init__(self, parent=None, *, bottom_margin=None, margin_provider=None,
-                 action_margin_provider=None):
+                 action_margin_provider=None, quiet_area_provider=None):
         super().__init__(parent)
         # Explicit pin (BatchSheet historically passed footer+gap once). ``None``
         # means "resolve via provider, else DEFAULT_BOTTOM_MARGIN".
@@ -45,12 +49,13 @@ class Toast(QFrame):
         # A host with a bottom bar can seat toasts with buttons inside it.
         self._action_margin_provider = as_weak_callable(action_margin_provider)
         self._compact = False
+        self._quiet_area_provider = as_weak_callable(quiet_area_provider)
         self.setObjectName("toast")
         self.setAttribute(Qt.WA_StyledBackground, True)
         self.setAttribute(Qt.WA_TransparentForMouseEvents, True)
         self.setFocusPolicy(Qt.NoFocus)
         lay = QHBoxLayout(self)
-        lay.setContentsMargins(14, 9, 14, 9)
+        lay.setContentsMargins(*self._FLOAT_MARGINS)
         lay.setSpacing(10)
         self._icon = QLabel(self)
         self._icon.setObjectName("toastIcon")
@@ -124,9 +129,9 @@ class Toast(QFrame):
     def show_message(self, text, level='info', actions=(), *, tooltip=""):
         """Show ``text``; ``actions`` are ``(label, callback)`` buttons.
 
-        A toast without actions lets clicks through to the window below; one
-        with actions takes clicks and stays longer. A clicked action runs its
-        callback once and fades the toast out.
+        A toast without actions lets clicks through unless its status-row
+        tooltip needs a mouse target. An action toast stays longer. A clicked
+        action runs its callback once and fades the toast out.
         """
         level = level if level in self._HOLD_MS else 'info'
         self._set_compact(bool(actions) and self._action_margin_provider is not None)
@@ -161,7 +166,7 @@ class Toast(QFrame):
             return
         self._compact = compact
         self.setProperty("compact", compact)
-        self.layout().setContentsMargins(*((8, 4, 8, 4) if compact else (14, 9, 14, 9)))
+        self.layout().setContentsMargins(*((8, 4, 8, 4) if compact else self._FLOAT_MARGINS))
         self.layout().setSpacing(8 if compact else 10)
         self.setMinimumHeight(self.COMPACT_HEIGHT if compact else 0)
         self.setMaximumHeight(self.COMPACT_HEIGHT if compact else QWIDGETSIZE_MAX)
@@ -215,8 +220,61 @@ class Toast(QFrame):
         self._anim.setEndValue(0.0)
         self._anim.start()
 
+    def refresh_placement(self):
+        """Follow a changed status-row budget without restarting the hold."""
+        if self.isVisible():
+            self._reposition()
+
+    def _set_placement(self, status):
+        placement = "status" if status else "floating"
+        if self.property("placement") == placement:
+            return
+        self.setProperty("placement", placement)
+        # An action toast has its own 30 px layout, even after a status hint.
+        if not self._compact:
+            layout = self.layout()
+            layout.setContentsMargins(*(self._STATUS_MARGINS if status else self._FLOAT_MARGINS))
+            layout.setSpacing(6 if status else 10)
+        self.style().unpolish(self)
+        self.style().polish(self)
+
+    def _place_in_status(self, area):
+        if area.height() < self._STATUS_HEIGHT or area.isEmpty():
+            return False
+        self._set_placement(True)
+        # QFrame's hint includes both border pixels omitted by layout.sizeHint().
+        # Keep one more pixel for QLabel's rounding at an elision boundary.
+        chrome = self.sizeHint().width() - self._msg.sizeHint().width()
+        width = area.width() - chrome - 1
+        if width <= 0:
+            return False
+        line = " ".join(self._full_message.splitlines())
+        text = self._msg.fontMetrics().elidedText(line, Qt.ElideMiddle, width)
+        if text != line and text.strip() in ("", "…"):
+            return False
+        self._msg.setText(text)
+        self.layout().activate()
+        hint = self.sizeHint()
+        if hint.height() > self._STATUS_HEIGHT or hint.width() > area.width():
+            return False
+        tooltip = self._msg.accessibleName() if text != self._full_message else self._detail_tooltip
+        self._msg.setToolTip(tooltip)
+        self.setAttribute(Qt.WA_TransparentForMouseEvents, not tooltip)
+        rect = QRect(0, 0, hint.width(), self._STATUS_HEIGHT)
+        rect.moveCenter(area.center())
+        self.setGeometry(rect)
+        return True
+
     def _reposition(self):
         parent = self.parentWidget()
+        if self._quiet_area_provider is not None:
+            if (parent is not None and self.property("level") == "info"
+                    and not self._action_buttons and not self._compact):
+                area = self._quiet_area_provider()
+                if area is not None and self._place_in_status(area.intersected(parent.rect())):
+                    return
+            self._set_placement(False)
+            self.setAttribute(Qt.WA_TransparentForMouseEvents, not self._action_buttons)
         text = self._full_message
         if parent is not None:
             bounds = parent.rect()

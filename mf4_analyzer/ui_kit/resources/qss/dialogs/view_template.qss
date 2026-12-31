@@ -23,7 +23,7 @@ QLineEdit#viewTemplateHtmlChannelSearch {
     padding-bottom: 0;
     padding-left: 4px;
     border: 1px solid {{DIALOG_CHANNEL_CONFIG_CONFIG_SEARCH_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{DIALOG_CHANNEL_CONFIG_CONFIG_SEARCH_TEXT}};
     font-size: 12px;
@@ -33,7 +33,7 @@ QDialog#viewTemplateHtmlImportDialog QComboBox {
     min-height: {{CONTROL_H_BASE_FLAT_CONTENT}};
     padding: 0 10px;
     border: 1px solid {{DIALOG_CHANNEL_CONFIG_RENAME_DIALOG_LINE_EDIT_EDGE}};
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{DIALOG_CHANNEL_CONFIG_RENAME_DIALOG_LINE_EDIT_TEXT}};
     font-size: 12px;
@@ -46,7 +46,7 @@ QWidget#viewTemplateHtmlConfigList { background-color: {{DIALOG_CHANNEL_CONFIG_C
 QWidget#viewTemplateHtmlConfigCopy { background-color: transparent; }
 QFrame#viewTemplateHtmlConfigRow {
     border: 1px solid transparent;
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: transparent;
 }
 QFrame#viewTemplateHtmlConfigRow:hover { background-color: {{DIALOG_CHANNEL_CONFIG_CONFIG_ROW_BG_HOVER}}; }
@@ -58,7 +58,7 @@ QFrame#viewTemplateHtmlConfigRow[active="true"] {
     border-color: {{DIALOG_CHANNEL_CONFIG_CONFIG_ROW_ACTIVE_EDGE}};
     background-color: {{DIALOG_CHANNEL_CONFIG_CONFIG_ROW_ACTIVE_BG}};
 }
-QLabel#viewTemplateHtmlConfigName { color: {{DIALOG_CHANNEL_CONFIG_CONFIG_NAME_TEXT}}; font-size: 12px; font-weight: 700; }
+QLabel#viewTemplateHtmlConfigName { color: {{DIALOG_CHANNEL_CONFIG_CONFIG_NAME_TEXT}}; font-size: 12px; font-weight: 600; }
 QLabel#viewTemplateHtmlConfigMeta { color: {{DIALOG_CHANNEL_CONFIG_CONFIG_META_TEXT}}; font-size: 11px; }
 QTableWidget#viewTemplateHtmlChannelTable {
     border: none;
@@ -84,11 +84,11 @@ QDialog#viewTemplateManagerHtml QToolButton {
     min-height: {{CONTROL_H_BASE_FLAT_CONTENT}};
     padding: 0 10px;
     border: 1px solid {{DIALOG_CHANNEL_CONFIG_BUTTON_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{DIALOG_CHANNEL_CONFIG_BUTTON_TEXT}};
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 400;
 }
 QDialog#viewTemplateManagerHtml QPushButton:hover,
 QDialog#viewTemplateManagerHtml QToolButton:hover {
@@ -97,7 +97,7 @@ QDialog#viewTemplateManagerHtml QToolButton:hover {
 }
 /* Dialog-wide QToolButton chrome is (1,0,2) and otherwise wins over
  * QToolButton#searchFieldIconButton, turning the magnifier into a white
- * 8px-radius chip inside the search field. Two IDs beat that rule. */
+ * 6px-radius chip inside the search field. Two IDs beat that rule. */
 QDialog#viewTemplateManagerHtml QToolButton#searchFieldIconButton {
     min-width: 0;
     max-width: 18px;
@@ -119,6 +119,7 @@ QDialog#viewTemplateManagerHtml QToolButton#searchFieldIconButton:disabled {
 }
 QDialog#viewTemplateManagerHtml QPushButton[role="primary"],
 QDialog#viewTemplateManagerHtml QToolButton[role="primary"] {
+    font-weight: 600;
     border-color: {{CONTROL_PRIMARY_BORDER}};
     background-color: {{CONTROL_PRIMARY_BG}};
     color: {{CONTROL_PRIMARY_TEXT}};
@@ -136,7 +137,7 @@ QDialog#viewTemplateManagerHtml QToolButton:disabled {
 }
 QFrame#viewTemplateHtmlToast {
     border: 1px solid {{DIALOG_CHANNEL_CONFIG_TOAST_EDGE}};
-    border-radius: 9px;
+    border-radius: 10px;
     background-color: {{DIALOG_CHANNEL_CONFIG_TOAST_BG}};
     color: {{DIALOG_CHANNEL_CONFIG_TOAST_TEXT}};
 }
@@ -161,25 +162,26 @@ QDialog#viewTemplateHtmlDiscardDialog QPushButton {
     min-height: {{CONTROL_H_BASE_FLAT_CONTENT}};
     padding: 0 10px;
     border: 1px solid {{DIALOG_CHANNEL_CONFIG_RENAME_BUTTON_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
     color: {{DIALOG_CHANNEL_CONFIG_RENAME_BUTTON_TEXT}};
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 400;
 }
 QDialog#viewTemplateHtmlImportDialog QPushButton[role="primary"],
 QDialog#viewTemplateHtmlDiscardDialog QPushButton[role="primary"] {
+    font-weight: 600;
     border-color: {{CONTROL_PRIMARY_BORDER}};
     background-color: {{CONTROL_PRIMARY_BG}};
     color: {{CONTROL_PRIMARY_TEXT}};
 }
-QLabel#viewTemplateHtmlPopoverTitle { color: {{DIALOG_CHANNEL_CONFIG_POPOVER_TITLE_TEXT}}; font-size: 15px; font-weight: 700; }
+QLabel#viewTemplateHtmlPopoverTitle { color: {{DIALOG_CHANNEL_CONFIG_POPOVER_TITLE_TEXT}}; font-size: 15px; font-weight: 600; }
 QLabel#viewTemplateHtmlPopoverCopy,
 QLabel#viewTemplateHtmlImportLabel { color: {{DIALOG_CHANNEL_CONFIG_POPOVER_COPY_TEXT}}; font-size: 11px; }
 QLabel#viewTemplateHtmlImportFile {
     padding: 10px;
     border: 1px solid {{DIALOG_CHANNEL_CONFIG_IMPORT_FILE_EDGE}};
-    border-radius: 9px;
+    border-radius: 10px;
     background-color: {{DIALOG_CHANNEL_CONFIG_IMPORT_FILE_BG}};
     color: {{DIALOG_CHANNEL_CONFIG_IMPORT_FILE_TEXT}};
     font-size: 11px;
@@ -187,16 +189,16 @@ QLabel#viewTemplateHtmlImportFile {
 QWidget#viewTemplateHtmlImportStats { background-color: transparent; }
 QFrame#viewTemplateHtmlImportStat {
     border: 1px solid {{DIALOG_CHANNEL_CONFIG_IMPORT_STAT_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
 }
 QLabel#viewTemplateHtmlImportStatValue {
     color: {{DIALOG_CHANNEL_CONFIG_IMPORT_STAT_VALUE_TEXT}};
     font-family: "SF Mono", "Menlo", monospace;
-    font-size: 17px;
-    font-weight: 700;
+    font-size: 15px;
+    font-weight: 600;
 }
-QLabel#viewTemplateHtmlImportStatLabel { color: {{DIALOG_CHANNEL_CONFIG_IMPORT_STAT_LABEL_TEXT}}; font-size: 10px; }
+QLabel#viewTemplateHtmlImportStatLabel { color: {{DIALOG_CHANNEL_CONFIG_IMPORT_STAT_LABEL_TEXT}}; font-size: 11px; }
 /* Must follow the generic dialog button rule above: the per-row removal
  * affordance is an icon-sized action, not a regular outlined button. */
 QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRemoveOne {
@@ -205,11 +207,11 @@ QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRemoveOne {
     max-height: 50px;
     padding: 0;
     border-color: transparent;
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: transparent;
     color: {{SURFACE_CAPTION_TEXT}};
-    font-size: 17px;
-    font-weight: 500;
+    font-size: 15px;
+    font-weight: 400;
 }
 QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRemoveOne:hover,
 QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRemoveOne:focus {
@@ -219,7 +221,7 @@ QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlRemoveOne:focus {
 }
 QFrame#viewTemplateMissing {
     background-color: {{SURFACE_WARNING_BG}};
-    border-radius: 8px;
+    border-radius: 6px;
 }
 QLabel#viewTemplateSource {
     color: {{SURFACE_WARNING_TEXT}};
@@ -272,7 +274,7 @@ QDialog#viewTemplateManagerHtml QPushButton#viewTemplateHtmlStatus {
     min-height: 0;
     padding: 0 20px 0 10px;
     border-color: transparent;
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_SECTION_BG}};
     color: {{SURFACE_BODY_TEXT}};
     font-weight: 600;
@@ -316,7 +318,7 @@ QDialog#viewTemplateManagerHtml QToolButton#viewTemplateHtmlAlias {
     min-height: 18px;
     padding: 0 3px;
     border-color: transparent;
-    border-radius: 5px;
+    border-radius: 4px;
     background-color: transparent;
     color: {{SURFACE_CAPTION_TEXT}};
     font-size: 11px;

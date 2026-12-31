@@ -6,7 +6,7 @@ QWidget#BatchCompactFooter QPushButton#BatchFooterLocate {
     background-color: transparent;
     color: {{BATCH_FOOTER_LINK}};
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 400;
 }
 QWidget#BatchCompactFooter QPushButton#BatchFooterLocate:hover {
     color: {{CONTROL_ACCENT}};
@@ -21,7 +21,7 @@ QLabel#BatchFooterStateDot[state="running"] { background-color: {{CONTROL_ACCENT
 QLabel#BatchFooterStateDot[state="cancelling"] { background-color: {{SURFACE_DANGER_ACTIVE}}; }
 QLabel#BatchFooterStateDot[state="partial"] { background-color: {{BATCH_FOOTER_STATE_DOT_PARTIAL_BG}}; }
 QLabel#BatchFooterStateDot[state="cancelled"] { background-color: {{BATCH_FOOTER_STATE_DOT_CANCELLED_BG}}; }
-QLabel#BatchFooterStatus { color: {{SURFACE_SECONDARY_TEXT}}; font-size: 11px; font-weight: 700; }
+QLabel#BatchFooterStatus { color: {{SURFACE_SECONDARY_TEXT}}; font-size: 11px; font-weight: 400; }
 QLabel#BatchFooterTaskSummary { color: {{SURFACE_CAPTION_TEXT}}; font-size: 11px; }
 QProgressBar#BatchFooterProgress {
     min-height: 7px;
@@ -42,7 +42,7 @@ QWidget#BatchCompactFooter QPushButton#BatchResultDetailsEntry {
     background-color: transparent;
     color: {{BATCH_FOOTER_LINK}};
     font-size: 12px;
-    font-weight: 500;
+    font-weight: 400;
 }
 QWidget#BatchCompactFooter QPushButton#BatchResultDetailsEntry:hover {
     color: {{CONTROL_ACCENT}};
@@ -61,7 +61,7 @@ QWidget#BatchResultDetails {
 QLabel#BatchResultDetailsTitle {
     color: {{SURFACE_EMPHASIS_TEXT}};
     font-size: 13px;
-    font-weight: 700;
+    font-weight: 600;
     background-color: transparent;
 }
 QLabel#BatchResultDetailsCaption {
@@ -94,7 +94,7 @@ QListWidget#BatchResultDetailsList::item:selected:active {
 }
 QLabel#BatchResultDetailsStatus {
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 400;
     background-color: transparent;
 }
 QLabel#BatchResultDetailsStatus[tone="error"] { color: {{BATCH_RESULT_ERROR}}; }

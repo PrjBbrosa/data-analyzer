@@ -1229,3 +1229,23 @@ def test_batch_output_data_only_note_wraps_in_288px_column(qtbot):
     )
     assert wrapped.height() > note.fontMetrics().lineSpacing()
     assert note.height() > note.fontMetrics().lineSpacing()
+
+
+def test_tick_preset_emphasizes_only_current_choice_without_moving(qtbot, qapp):
+    from mf4_analyzer.ui.drawers.batch.render_style_popover import RenderStylePopover
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    host = QWidget()
+    qtbot.addWidget(host)
+    popover = RenderStylePopover(host)
+    popover.show()
+    qapp.processEvents()
+    buttons = tuple(popover._preset_buttons.values())
+    before = [button.geometry() for button in buttons]
+    for selected in buttons:
+        selected.click()
+        qapp.processEvents()
+        assert [button.geometry() for button in buttons] == before
+        for button in buttons:
+            assert button.font().bold() == (button is selected)

@@ -1,8 +1,9 @@
 """PgNavigationToolbar, ToolbarScrollHost, and _TickDensityPopover."""
 import weakref
 
-from PyQt5.QtCore import QEvent, QPoint, QSize, Qt, QTimer, pyqtSignal
-from PyQt5.QtGui import QKeySequence
+from PyQt5 import sip
+from PyQt5.QtCore import QEvent, QPoint, QRect, QRectF, QSize, Qt, QTimer, pyqtSignal
+from PyQt5.QtGui import QColor, QKeySequence, QLinearGradient, QPainter, QPen
 from PyQt5.QtWidgets import (
     QAbstractButton, QAbstractSpinBox, QAction, QButtonGroup, QFileDialog,
     QFrame, QGridLayout, QHBoxLayout, QLabel, QMessageBox, QPushButton,
@@ -10,6 +11,7 @@ from PyQt5.QtWidgets import (
     QVBoxLayout, QWidget,
 )
 
+from ...ui_kit.themes.active import SURFACE_COLORS, decorative_effects
 from ..chart_defaults import DEFAULT_CHART_TICK_DENSITY
 from ._helpers import _grab_pixmap_hidpi
 
@@ -190,6 +192,7 @@ class ToolbarScrollHost(QScrollArea):
     dragging and horizontal wheel/trackpad deltas remain supported.
     """
 
+    HEIGHT = 34
     PAN_START_PX = 8
     EDGE_BUTTON_WIDTH = 28
     EDGE_SCROLL_STEP_PX = 128
@@ -197,6 +200,7 @@ class ToolbarScrollHost(QScrollArea):
     def __init__(self, toolbar, parent=None):
         super().__init__(parent)
         self.setObjectName("chartToolbarScrollHost")
+        self.setFixedHeight(self.HEIGHT)
         self.setFrameShape(QFrame.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
@@ -230,11 +234,7 @@ class ToolbarScrollHost(QScrollArea):
         self.horizontalScrollBar().valueChanged.connect(self._sync_edge_hints)
 
     def sizeHint(self):
-        bar = self.widget()
-        height = 32
-        if bar is not None:
-            height = max(bar.sizeHint().height(), height)
-        return QSize(0, height)
+        return QSize(0, self.HEIGHT)
 
     def minimumSizeHint(self):
         return self.sizeHint()
@@ -274,6 +274,8 @@ class ToolbarScrollHost(QScrollArea):
             return False
         if etype == QEvent.LayoutRequest and obj is self.widget():
             self.fit_inner_toolbar()
+            # A group may have moved even when the toolbar itself did not.
+            obj.update()
             return False
         if etype == QEvent.Wheel:
             if self._is_descended_from_toolbar(obj) or obj in (
@@ -506,6 +508,7 @@ class PgNavigationToolbar(QToolBar):
     def __init__(self, canvas, parent=None):
         super().__init__(parent)
         self._canvas = canvas
+        self._tool_groups = ()
         # The retired toolbar exposed `.mode` as a str-coercible empty value.
         # We mirror with a plain string; tests do
         # `str(toolbar.mode).lower()` so a bare str works without surprises.
@@ -595,6 +598,46 @@ class PgNavigationToolbar(QToolBar):
         # Do not add locLabel to the toolbar. The attribute is retained for
         # compatibility with old callers, but coordinates are no longer
         # rendered in the top action row.
+
+    def set_tool_groups(self, groups):
+        """Register button membership. The card owns the widgets and their layout."""
+        self._tool_groups = tuple(tuple(weakref.ref(w) for w in group) for group in groups)
+        self.update()
+
+    def _tool_group_rects(self):
+        rects = []
+        for group in self._tool_groups:
+            bounds = QRect()
+            for ref in group:
+                widget = ref()
+                if widget is not None and not sip.isdeleted(widget) and widget.isVisible():
+                    bounds = bounds.united(widget.geometry())
+            if bounds.isValid():
+                rects.append(QRect(bounds.left() - 2, (self.height() - 32) // 2,
+                                   bounds.width() + 4, 32))
+        return tuple(rects)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        # Paint behind the child widgets, including the moving selection plate.
+        if not self._tool_groups:
+            return
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.Antialiasing)
+            painter.setPen(QPen(QColor(SURFACE_COLORS["CHART_GROUP_EDGE"]), 1))
+            top = QColor(SURFACE_COLORS["CHART_GROUP_BG_TOP"])
+            if decorative_effects():
+                fill = QLinearGradient(0, 1, 0, self.height() - 1)
+                fill.setColorAt(0, top)
+                fill.setColorAt(1, QColor(SURFACE_COLORS["CHART_GROUP_BG_BOTTOM"]))
+                painter.setBrush(fill)
+            else:
+                painter.setBrush(top)
+            for rect in self._tool_group_rects():
+                painter.drawRoundedRect(QRectF(rect).adjusted(.5, .5, -.5, -.5), 8, 8)
+        finally:
+            painter.end()
 
     # ----- internal helpers ------------------------------------------------
     def _primary_view_box(self):

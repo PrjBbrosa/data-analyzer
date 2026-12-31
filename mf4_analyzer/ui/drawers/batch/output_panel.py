@@ -126,16 +126,16 @@ QWidget#BatchOutputPanel {
 QLabel#BatchSectionTitle {
     color: {{BATCH_SECTION_TITLE_TEXT}};
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
 }
 QLabel#BatchSectionNote {
     color: {{SURFACE_DISABLED_TEXT}};
-    font-size: 10px;
+    font-size: 11px;
 }
 QWidget#BatchExportCard {
     background-color: {{SURFACE_PANEL_BG}};
     border: 1px solid {{BATCH_EXPORT_CARD_EDGE}};
-    border-radius: 9px;
+    border-radius: 10px;
 }
 QWidget#BatchExportCard QLabel#batchOutputSettingsSummary {
     border-top: 1px solid {{BATCH_OUTPUT_SETTINGS_SUMMARY_EDGE}};
@@ -143,7 +143,7 @@ QWidget#BatchExportCard QLabel#batchOutputSettingsSummary {
 }
 QWidget#BatchExportCard QLabel#batchOutputDataOnlyNote {
     color: {{SURFACE_CAPTION_TEXT}};
-    font-size: 10px;
+    font-size: 11px;
     padding: 1px 0;
 }
 """)
@@ -184,13 +184,11 @@ QPushButton#batchOutputRestoreDefaults {
     border: none;
     background: transparent;
     color: {{SURFACE_DISABLED_TEXT}};
-    font-size: 10px;
-    /* style.qss's global QPushButton rule sets font-weight: 600 and a
-       26px min-height; both have to be answered here or this reads as a
-       primary action instead of the section-note aside it sits next to. */
+    font-size: 11px;
+    /* Match the section note without increasing the header height. */
     font-weight: 400;
     min-height: 0;
-    padding: 1px 2px;
+    padding: 0 2px;
 }
 QPushButton#batchOutputRestoreDefaults:hover {
     color: {{BATCH_OUTPUT_RESTORE_DEFAULTS_HOVER_TEXT}};
@@ -294,6 +292,7 @@ QPushButton#batchOutputSettingsButton:checked {
         self._output_summary.setSizePolicy(
             QSizePolicy.Ignored, QSizePolicy.Preferred,
         )
+        # At the minimum pane width 11px wraps the one-line summary.
         set_themed_style(self._output_summary, "color:{{SURFACE_CAPTION_TEXT}};font-size:10px;padding:1px 0;")
         export_lay.addWidget(self._output_summary)
 
@@ -306,7 +305,7 @@ QPushButton#batchOutputSettingsButton:checked {
         self._data_only_note.setSizePolicy(
             QSizePolicy.Ignored, QSizePolicy.Preferred,
         )
-        set_themed_style(self._data_only_note, "color:{{SURFACE_CAPTION_TEXT}};font-size:10px;padding:1px 0;")
+        set_themed_style(self._data_only_note, "color:{{SURFACE_CAPTION_TEXT}};font-size:11px;padding:1px 0;")
         self._data_only_note.hide()
         export_lay.addWidget(self._data_only_note)
         self._xlsx_warning = QLabel(export_host)
@@ -329,7 +328,7 @@ QPushButton#batchOutputSettingsButton:checked {
 QFrame#batchOutputSettings {
     background-color: {{BATCH_OUTPUT_SETTINGS_BG}};
     border: 1px solid {{BATCH_OUTPUT_SETTINGS_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
 }
 QPushButton#batchOutputSettingsButton:checked {
     color: {{BATCH_OUTPUT_SETTINGS_BUTTON_CHECKED_TEXT}};
@@ -587,7 +586,7 @@ QPushButton#batchOutputSettingsButton:checked {
         self._render_style_summary.setSizePolicy(
             QSizePolicy.Ignored, QSizePolicy.Preferred,
         )
-        set_themed_style(self._render_style_summary, "color:{{SURFACE_CAPTION_TEXT}};font-size:10px;padding:1px 0;")
+        set_themed_style(self._render_style_summary, "color:{{SURFACE_CAPTION_TEXT}};font-size:11px;padding:1px 0;")
         layout.addWidget(self._render_style_summary, 1)
 
         self._btn_render_style = QPushButton("刻度与字体", row)
@@ -950,7 +949,7 @@ QGroupBox#axisSettingsGroup {
     margin-top: 14px;
     padding: 17px 9px 9px 9px;
     border: 1px solid {{BATCH_AXIS_SETTINGS_GROUP_EDGE}};
-    border-radius: 9px;
+    border-radius: 10px;
     background-color: {{SURFACE_PANEL_BG}};
 }
 QGroupBox#axisSettingsGroup::title {
@@ -960,7 +959,7 @@ QGroupBox#axisSettingsGroup::title {
     padding: 2px 6px;
     color: {{BATCH_AXIS_SETTINGS_GROUP_TITLE_TEXT}};
     font-size: 12px;
-    font-weight: 700;
+    font-weight: 600;
     background-color: {{SURFACE_PANEL_BG}};
 }
 QGroupBox#axisSettingsGroup QWidget#axisRow,
@@ -978,7 +977,7 @@ QGroupBox#axisSettingsGroup QWidget#axisHeaderRange {
 QGroupBox#axisSettingsGroup QLabel[axisHeader="true"] {
     color: {{BATCH_AXIS_SETTINGS_GROUP_TRUE_TEXT}};
     font-size: 11px;
-    font-weight: 500;
+    font-weight: 600;
     background-color: transparent;
 }
 QGroupBox#axisSettingsGroup QWidget#axisRow {

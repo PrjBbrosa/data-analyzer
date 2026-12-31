@@ -44,6 +44,7 @@ from mf4_analyzer.ui._axis_handle import (
 from mf4_analyzer.ui.analysis_view_state import normalize_pane_chart_appearances
 from mf4_analyzer.ui.chart_appearance_model import appearance_channel_key
 from mf4_analyzer.ui.data_color import (
+    FilePaletteColor,
     display_data_color,
     remember_stored_color,
     stored_curve_color,
@@ -3128,6 +3129,9 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 color = colors.get(self._curve_appearance_key(curve))
                 if isinstance(color, str) and color:
                     self._recolor_curve(curve, color)
+        if role == "preview":
+            for axis, curve in zip(self._time_overlay_axes, self._time_curves[1:]):
+                axis.setTextPen(pg.mkPen(display_data_color(self._curve_color(curve))))
         # A partial spec (title only) must not reset scale. Only keys that
         # are present change that axis; a missing key keeps the current flag.
         if "x_scale" in cleaned or "y_scale" in cleaned:
@@ -3187,17 +3191,28 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
                 spec["y_scale"] = "log"
         except (AttributeError, RuntimeError):
             pass
-        colors = {}
+        # The handle lists only visible lines on this axis. Keep other axes'
+        # overrides and existing manual colors that now match a palette slot.
+        colors = dict(previous.get("line_colors") or {})
         for line in handle.get_lines():
             item = getattr(line, "plot_data_item", None)
             key = self._curve_appearance_key(item) if item is not None else ""
-            source = str(getattr(item, "_source_color", "") or "").lower()
             try:
                 color = str(line.get_color() or "")
             except (AttributeError, RuntimeError, TypeError, ValueError):
-                color = ""
-            if key and color and color.lower() != source:
+                continue
+            if not key or not color or color.lower() == colors.get(key, "").lower():
+                continue
+            source = getattr(item, "_source_color", "") or ""
+            if color.lower() != str(source).lower():
                 colors[key] = color
+                continue
+            colors.pop(key, None)
+            # The editor writes plain RGB. Returning to a file default also
+            # restores its calibrated display color, including after Apply.
+            if isinstance(source, FilePaletteColor) and stored_curve_color(item) is not source:
+                line.set_color(source)
+                handle.sync_line_axis_color(line, source)
         if colors:
             spec["line_colors"] = colors
         spec = normalize_pane_chart_appearances({role: spec}).get(role, {})
@@ -5811,21 +5826,18 @@ class PgLineCanvas(_StackedSplitMixin, QWidget):
             "曲线颜色")
         # The modal dialog pumps events. A refresh can retire the curve
         # and replace its right axis while the picker is open.
-        if (not color.isValid() or idx >= len(self._time_curves)
-                or self._time_curves[idx] is not curve or sip.isdeleted(curve)):
+        if (not color.isValid() or color.name() == current.name()
+                or idx >= len(self._time_curves) or self._time_curves[idx] is not curve
+                or sip.isdeleted(curve)):
             return
-        try:
-            pen = curve.opts.get("pen")
-            if pen is not None:
-                remember_stored_color(curve, color.name())
-                pen.setColor(QColor(display_data_color(color.name())))
-                curve.setPen(pen)
-            axis = self._time_overlay_axes[idx - 1]
-            axis.setTextPen(pg.mkPen(color=display_data_color(color.name())))
-        except Exception:
-            pass
-        curve._preview_entry['color'] = color.name()
-        self._commit_preview_curve_color(curve, color.name())
+        source = curve._source_color
+        effective = source if color.name() == str(source).lower() else color.name()
+        self._recolor_curve(curve, effective)
+        axis = self._time_overlay_axes[idx - 1]
+        axis.setTextPen(pg.mkPen(display_data_color(effective)))
+        # The preview entry can be shared with the spectrum. Keep its source
+        # intact so a replot can still reset this role to the file default.
+        self._commit_preview_curve_color(curve, effective)
         self.layout_geometry_changed.emit()
 
     def _on_click(self, ev) -> None:

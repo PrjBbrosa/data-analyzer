@@ -71,7 +71,7 @@ RECENT_POPUP_FOOTER_HEIGHT = 36
 RECENT_NAME_COLUMN_RATIO = 0.46
 _ANCHOR_GAP = 4
 _FRAME_GUARD = 1
-_SURFACE_RADIUS = 12.0
+_SURFACE_RADIUS = 10.0
 _FALLBACK_AVAILABLE_GEOMETRY = QRect(0, 0, 1920, 1080)
 
 def _surface_bg():
@@ -931,10 +931,10 @@ class _RecentRowDelegate(QStyledItemDelegate):
             badge = QRect(rect.right() - 8 - 32, rect.center().y() - 10, 32, 20)
             painter.setPen(Qt.NoPen)
             painter.setBrush(_missing_bg() if missing else _badge_bg())
-            painter.drawRoundedRect(QRectF(badge), 5, 5)
+            painter.drawRoundedRect(QRectF(badge), 4, 4)
             painter.setPen(_missing_fg() if missing else _badge_fg())
             font = QFont(painter.font())
-            font.setPixelSize(10)
+            font.setPixelSize(11)
             font.setBold(True)
             painter.setFont(font)
             painter.drawText(badge, Qt.AlignCenter, "项目")
@@ -945,10 +945,10 @@ class _RecentRowDelegate(QStyledItemDelegate):
             badge = QRect(rect.right() - 8 - 44, rect.center().y() - 10, 44, 20)
             painter.setPen(Qt.NoPen)
             painter.setBrush(_missing_bg())
-            painter.drawRoundedRect(QRectF(badge), 5, 5)
+            painter.drawRoundedRect(QRectF(badge), 4, 4)
             painter.setPen(_missing_fg())
             font = QFont(painter.font())
-            font.setPixelSize(10)
+            font.setPixelSize(11)
             font.setBold(True)
             painter.setFont(font)
             painter.drawText(badge, Qt.AlignCenter, "未找到")

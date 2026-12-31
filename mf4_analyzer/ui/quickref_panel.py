@@ -49,7 +49,7 @@ from ..ui_kit.widgets import SearchField
 
 
 # The card fills the transparent shell; no outer shadow gutter.
-_CARD_RADIUS = 14
+_CARD_RADIUS = 10
 _SHELL_MARGIN = 0
 
 
@@ -60,11 +60,11 @@ _QSS = """
     QFrame#quickrefCard {
         background-color: {{QUICKREF_CARD_BG}};
         border: 1px solid {{QUICKREF_CARD_EDGE}};
-        border-radius: 14px;
+        border-radius: 10px;
     }
     QWidget#quickrefHeader { background-color: transparent; }
     QLabel#quickrefTitle {
-        color: {{QUICKREF_TITLE_TEXT}}; font-size: 18px; font-weight: 700;
+        color: {{QUICKREF_TITLE_TEXT}}; font-size: 15px; font-weight: 600;
         background: transparent;
     }
     QLabel#quickrefSubtitle {
@@ -74,7 +74,7 @@ _QSS = """
         min-height: 22px;
         padding: 4px 10px;
         border: 1px solid {{QUICKREF_SEARCH_EDGE}};
-        border-radius: 9px;
+        border-radius: 10px;
         background-color: {{QUICKREF_SEARCH_BG}};
         color: {{QUICKREF_TITLE_TEXT}};
         selection-background-color: {{QUICKREF_ACCENT}};
@@ -88,7 +88,7 @@ _QSS = """
         min-width: 28px; max-width: 28px; min-height: 28px; max-height: 28px;
         padding: 0;
         border: 1px solid transparent;
-        border-radius: 7px;
+        border-radius: 6px;
         background-color: transparent;
     }
     QToolButton#quickrefPin:hover, QToolButton#quickrefClose:hover {
@@ -103,7 +103,7 @@ _QSS = """
         min-height: 28px;
         padding: 0 9px;
         border: 1px solid {{QUICKREF_CHIP_EDGE}};
-        border-radius: 7px;
+        border-radius: 6px;
         background-color: {{QUICKREF_TOGGLE_BG}};
         color: {{QUICKREF_CAPTION_TEXT}};
         font-size: 11px;
@@ -132,10 +132,10 @@ _QSS = """
     QFrame#quickrefGroup {
         background-color: {{QUICKREF_GROUP_BG}};
         border: 1px solid {{QUICKREF_GROUP_EDGE}};
-        border-radius: 11px;
+        border-radius: 10px;
     }
     QLabel#quickrefGroupTitle {
-        color: {{QUICKREF_GROUP_TITLE_TEXT}}; font-size: 13px; font-weight: 700;
+        color: {{QUICKREF_GROUP_TITLE_TEXT}}; font-size: 13px; font-weight: 600;
         background: transparent;
     }
     QLabel#quickrefGroupNote {
@@ -149,7 +149,7 @@ _QSS = """
         color: {{QUICKREF_BODY_TEXT}}; font-size: 13px; background: transparent;
     }
     QLabel#quickrefDesc[mode="true"] {
-        color: {{QUICKREF_TITLE_TEXT}}; font-weight: 700;
+        color: {{QUICKREF_TITLE_TEXT}}; font-weight: 600;
     }
     QLabel#quickrefSub {
         color: {{QUICKREF_CAPTION_TEXT}}; font-size: 11px; background: transparent;
@@ -173,10 +173,10 @@ _QSS = """
     QLabel#quickrefSoon {
         background-color: {{QUICKREF_SOON_BG}};
         color: {{QUICKREF_SOON_TEXT}};
-        border-radius: 5px;
+        border-radius: 4px;
         padding: 0px 6px;
-        font-size: 10px;
-        font-weight: 700;
+        font-size: 11px;
+        font-weight: 600;
     }
     QLabel#quickrefPlus {
         color: {{QUICKREF_CAPTION_TEXT}}; font-size: 11px; background: transparent;
@@ -193,8 +193,8 @@ _QSS = """
         background-color: {{QUICKREF_FOOT_BG}};
         border: none;
         border-top: 1px solid {{QUICKREF_HAIRLINE}};
-        border-bottom-left-radius: 14px;
-        border-bottom-right-radius: 14px;
+        border-bottom-left-radius: 10px;
+        border-bottom-right-radius: 10px;
     }
     QLabel#quickrefFootText {
         color: {{QUICKREF_CAPTION_TEXT}}; font-size: 12px; background: transparent;

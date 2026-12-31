@@ -429,7 +429,7 @@ def _compact_block_html(
                 '<tr>'
                 f'<td style="padding-right:5px;line-height:1.15;">{_dot_html(color)}</td>'
                 f'<td style="color:{color};line-height:1.15;'
-                'font-family:Consolas,monospace;font-weight:650;">'
+                'font-family:Consolas,monospace;font-weight:600;">'
                 f'{escape(row.value)}</td>'
                 '</tr>'
             )
@@ -445,7 +445,7 @@ def _compact_block_html(
             for extra in rows[1:]:
                 if extra.role == "detail":
                     out.append(
-                        f'<tr><td colspan="2" style="color:{_plot_readout_muted()};font-size:10px;">'
+                        f'<tr><td colspan="2" style="color:{_plot_readout_muted()};font-size:11px;">'
                         f'{escape(extra.value)}</td></tr>'
                     )
         out.append('</table>')
@@ -622,7 +622,7 @@ def _table_secondary_color():
 
 
 def _shared_value_cell(width, value, *, color, bold=False, top_pad="0"):
-    weight = "font-weight:700;" if bold else ""
+    weight = "font-weight:600;" if bold else ""
     value_html = escape(value)
     if value.startswith(f"{_NEAR} "):
         value_html = (
@@ -726,7 +726,7 @@ def _render_shared_table(projection, plan, shown_blocks, header_overrides, heade
                 # Small print spans the whole table: squeezed into the value
                 # slot it wraps per word (seen on Cocoa, 2026-12-04).
                 rows.append(f'<tr><td colspan="{columns}" style="padding-top:{cell_pad};'
-                            f'color:{_table_secondary_color()};font-size:10px;">'
+                            f'color:{_table_secondary_color()};font-size:11px;">'
                             f'{escape(row.detail)}</td></tr>')
             elif row.diagnostic:
                 rows.append('<tr>' + leading +
@@ -1193,7 +1193,7 @@ def _frf_title_sep():
     return f'<span style="color:{_plot_readout_sep()};">  &nbsp;│&nbsp;  </span>'
 
 def _frf_delta_style():
-    return theme_text("color:{{WORKSPACE_CURSOR_FRF_DELTA_TEXT}}; background-color:{{WORKSPACE_CURSOR_FRF_DELTA_BG}}; font-weight:700;")
+    return theme_text("color:{{WORKSPACE_CURSOR_FRF_DELTA_TEXT}}; background-color:{{WORKSPACE_CURSOR_FRF_DELTA_BG}}; font-weight:600;")
 
 
 

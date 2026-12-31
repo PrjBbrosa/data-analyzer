@@ -17,7 +17,7 @@ from mf4_analyzer.data_display_color import (
     display_color, file_palette_pairs, oklab, parse_hex,
 )
 from scripts.report_graphite_data_colors import (
-    PLOT_BG, all_defaults, build_report, contrast, distance,
+    PLOT_BG, all_defaults, build_report, contrast, distance, palette_metrics,
 )
 
 REPO = Path(__file__).resolve().parents[1]
@@ -96,10 +96,38 @@ def test_default_colors_never_merge_and_read_on_the_plot():
 
 
 def test_palette_calibration_requires_explicit_provenance():
-    color = "#ef4444"
-    assert display_color("graphite", color, file_palette_default=True) == "#ffaf9d"
-    assert display_color("graphite", color) == "#ffada5"
+    color = "#1064b1"
+    assert display_color("graphite", color, file_palette_default=True) == "#67acf9"
+    assert display_color("graphite", color) == "#64aeff"
     assert display_color("precision_light", color, file_palette_default=True) is color
+
+
+def test_file_palette_search_reproduces_the_installed_defaults():
+    from scripts.search_file_palettes import search
+
+    pairs = search()
+    assert len(pairs) == len(FILE_PALETTES) == 5
+    for row, palette in zip(pairs, FILE_PALETTES):
+        assert len(row) == len(palette) == 8
+        assert [light for light, _ in row] == palette
+        assert tuple(row) == file_palette_pairs(tuple(palette))[:8]
+
+
+def test_default_palette_meets_ui_polish_targets():
+    assert FILE_PALETTES[0][:3] == ["#1064b1", "#cd771e", "#26a681"]
+    assert FILE_PALETTES[1][:3] == ["#832f73", "#4e5d0a", "#a878c5"]
+    metrics = palette_metrics()
+    # Validate the scale and simulation against the approved six-color example.
+    six = metrics["precision_light"]["first_three"]["1+2"]
+    assert round(100 * six["normal"][0], 1) == 19.6
+    assert round(100 * six["cvd"][0], 1) == 10.3
+    for theme in ("precision_light", "graphite"):
+        data = metrics[theme]
+        assert len(data["first_three"]) == 10  # Report all pairs, including best-effort files 3–5.
+        assert data["first_three"]["1+2"]["normal"][0] >= .15
+        assert data["first_three"]["1+2"]["cvd"][0] >= .08
+        assert min(data["first_eight"])[0] >= .10
+    assert metrics["precision_light"]["contrast"]["#ffffff"][0] >= 3
 
 
 def test_paired_palette_keeps_50_slots_distinct_in_both_themes():
@@ -115,8 +143,8 @@ def test_paired_palette_keeps_50_slots_distinct_in_both_themes():
         for background in (PLOT_BG, "#2d2e31"):
             assert min(contrast(color, background) for color in dark) >= 4.5
 
-        # Both variants of each extension slot are generated from one hue.
-        for light_color, dark_color in pairs[len(original):]:
+        # All default and extension slots use matching hues.
+        for light_color, dark_color in pairs:
             _, a1, b1 = oklab(parse_hex(light_color))
             _, a2, b2 = oklab(parse_hex(dark_color))
             delta = abs(math.atan2(b1, a1) - math.atan2(b2, a2))

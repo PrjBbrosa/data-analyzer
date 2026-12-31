@@ -4,13 +4,13 @@
  * window (spec §17.2). */
 QDialog#DbReferenceDefaultsDialog {
     border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 12px;
+    border-radius: 10px;
     background-color: {{SURFACE_MUTED_FILL}};
 }
 QDialog#DbReferenceDefaultsDialog QLabel#dbReferenceDialogTitle {
     color: {{SURFACE_BODY_TEXT}};
     font-size: 15px;
-    font-weight: 700;
+    font-weight: 600;
     background-color: transparent;
 }
 QDialog#DbReferenceDefaultsDialog QLabel#dbReferenceDialogSubtitle {
@@ -20,7 +20,7 @@ QDialog#DbReferenceDefaultsDialog QLabel#dbReferenceDialogSubtitle {
 }
 QDialog#DbReferenceDefaultsDialog QToolButton#dbReferenceDialogClose {
     border: none;
-    border-radius: 7px;
+    border-radius: 6px;
     background-color: transparent;
 }
 QDialog#DbReferenceDefaultsDialog QToolButton#dbReferenceDialogClose:hover {
@@ -28,7 +28,7 @@ QDialog#DbReferenceDefaultsDialog QToolButton#dbReferenceDialogClose:hover {
 }
 QDialog#DbReferenceDefaultsDialog QWidget#dbReferenceDialogToggleRow {
     border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
     /* The widget layout owns the real content inset; stylesheet padding alone
        does not move QLayout children away from this card's border. */
@@ -36,7 +36,7 @@ QDialog#DbReferenceDefaultsDialog QWidget#dbReferenceDialogToggleRow {
 }
 QDialog#DbReferenceDefaultsDialog QLabel#dbReferenceDialogToggleTitle {
     color: {{SURFACE_BODY_TEXT}};
-    font-weight: 700;
+    font-weight: 600;
     background-color: transparent;
 }
 QDialog#DbReferenceDefaultsDialog QLabel#dbReferenceDialogToggleDesc {
@@ -52,7 +52,7 @@ QDialog#DbReferenceDefaultsDialog QLabel#dbReferenceDialogEffective {
 }
 QDialog#DbReferenceDefaultsDialog QTableWidget#dbReferenceDialogTable {
     border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{SURFACE_PANEL_BG}};
     gridline-color: {{DIALOG_DB_REFERENCE_DIALOG_TABLE_GRID}};
 }

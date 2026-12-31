@@ -4,8 +4,8 @@
  * insets from visualRect. Non-zero QSS padding made macOS selected
  * checkable rows shift relative to siblings. */
 QTreeWidget#channelTree {
-    border: 1px solid {{SURFACE_HAIRLINE}};
-    border-radius: 9px;
+    border: 1px solid transparent;
+    border-radius: 10px;
     background-color: {{SURFACE_PANEL_BG}};
     alternate-background-color: {{SURFACE_PANEL_BG}};
     outline: none;
@@ -24,7 +24,7 @@ QTreeWidget#channelTree::item:selected {
      * Qt rounds each cell and the branch slot independently, so a selected
      * file row became a circle around the expander and a pill around the
      * display-column close/eye. Keep the fill rectangular; the tree widget
-     * still owns the 9px outer radius. */
+     * still owns the 10px outer radius. */
 }
 QTreeWidget#channelTree::branch:selected {
     background-color: {{CHANNEL_ROW_SELECTED_BG}};

@@ -11,9 +11,13 @@ from __future__ import annotations
 import numpy as np
 import pyqtgraph as pg
 import pytest
+from PyQt5.QtGui import QColor
+from PyQt5.QtWidgets import QColorDialog
 
+from mf4_analyzer._palette import FILE_PALETTES
 from mf4_analyzer.ui import _axis_interaction
 from mf4_analyzer.ui.chart_appearance_model import appearance_channel_key
+from mf4_analyzer.ui.data_color import file_palette_colors
 from mf4_analyzer.ui.pg_canvas.line_canvas import PgLineCanvas
 
 STORED = "#2563eb"
@@ -180,11 +184,97 @@ def test_light_graphite_light_round_trip_keeps_only_the_users_edit(operation):
 
 
 @pytest.mark.parametrize("theme,expected", [
-    ("precision_light", ["#ef4444", "#ef4444"]),
-    ("graphite", ["#ffaf9d", "#ffada5"]),
+    ("precision_light", ["#1064b1", "#1064b1"]),
+    ("graphite", ["#67acf9", "#64aeff"]),
 ])
 def test_same_hex_paints_as_default_or_override_by_source_identity(theme, expected):
     report = _theme_process(theme, {}, "file_palette")
-    assert report["stored"] == ["#ef4444", "#ef4444"]
-    assert report["overrides"] == [["f2", "torque", "#ef4444"]]
+    assert report["stored"] == ["#1064b1", "#1064b1"]
+    assert report["overrides"] == [["f2", "torque", "#1064b1"]]
     assert report["time"] == report["spectrum"] == report["preview"] == expected
+
+
+@pytest.fixture
+def graphite_slot(monkeypatch):
+    monkeypatch.setattr("mf4_analyzer.ui.data_color.theme_id", lambda: "graphite")
+    return file_palette_colors(FILE_PALETTES[0])[0]
+
+
+@pytest.mark.parametrize("role", ["spectrum", "preview"])
+@pytest.mark.parametrize("operation", ["noop", "title", "grid"])
+def test_same_rgb_chart_override_survives_options_and_replot(
+        canvas, monkeypatch, graphite_slot, role, operation):
+    # An old manual choice now matches the file default. Only the default
+    # should get the palette's calibrated Graphite color.
+    colors = {_F1: "#1064b1"}
+    canvas.set_user_appearances({role: {"line_colors": colors}})
+    entries = [_entry(fid, color=graphite_slot) for fid in ("f1", "f2")]
+
+    def plot():
+        if role == "spectrum":
+            canvas.plot_spectra(entries, xlim=(0, 500), amp_label="Amplitude", title="FFT")
+            return canvas._amp_curves
+        canvas.plot_time_preview(entries, title="Time preview")
+        return canvas._time_curves
+
+    def edit(dialog):
+        if operation == "title":
+            _set_title(dialog)
+        elif operation == "grid":
+            dialog.chk_grid.toggle()
+
+    assert [c.opts["pen"].color().name() for c in plot()] == ["#64aeff", "#67acf9"]
+    commits = _commits(canvas)
+    _run_real_dialog(monkeypatch, edit)
+    if role == "spectrum":
+        canvas.open_chart_options_dialog(parent=canvas)
+    else:
+        canvas._edit_time_curve_appearance(0)
+    saved_role, spec = commits[-1]
+    assert saved_role == role
+    if operation == "title":
+        assert spec["title"] == "New title"
+    elif operation == "grid":
+        assert spec["grid"] is False
+    assert spec.get("line_colors") == colors
+    canvas.set_user_appearances({role: spec})
+    assert [c.opts["pen"].color().name() for c in plot()] == ["#64aeff", "#67acf9"]
+
+
+def test_preview_right_axis_keeps_its_override_until_explicit_reset(
+        canvas, monkeypatch, graphite_slot):
+    entries = [_entry(fid, color=graphite_slot) for fid in ("f1", "f2")]
+    colors = {_F2: "#1064b1"}
+    canvas.set_user_appearances({"preview": {"line_colors": colors}})
+    canvas.plot_time_preview(entries, title="Time preview")
+    commits = _commits(canvas)
+    monkeypatch.setattr(QColorDialog, "getColor", lambda current, *_: current)
+    canvas._edit_time_curve_appearance(1)
+    assert not commits
+    _run_real_dialog(monkeypatch, _set_title)
+    canvas._edit_time_curve_appearance(0)
+    assert commits[-1][1].get("line_colors") == colors
+    assert canvas._time_overlay_axes[0].textPen().color().name() == "#64aeff"
+
+    monkeypatch.setattr(QColorDialog, "getColor", lambda *_: QColor("#d97706"))
+    canvas._edit_time_curve_appearance(1)
+    assert commits[-1][1]["line_colors"] == {_F2: "#d97706"}
+    canvas.plot_time_preview(entries, title="Time preview")
+    monkeypatch.setattr(QColorDialog, "getColor", lambda *_: QColor(graphite_slot))
+    canvas._edit_time_curve_appearance(1)
+    assert "line_colors" not in commits[-1][1]
+    assert entries[1]["color"] is graphite_slot
+    assert canvas._time_curves[1].opts["pen"].color().name() == "#67acf9"
+    assert canvas._time_overlay_axes[0].textPen().color().name() == "#67acf9"
+
+
+def test_spectrum_return_to_palette_restores_calibrated_pen(canvas, monkeypatch, graphite_slot):
+    canvas.set_user_appearances({"spectrum": {"line_colors": {_F1: "#d97706"}}})
+    canvas.plot_spectra(
+        [_entry(color=graphite_slot)], xlim=(0, 500), amp_label="Amplitude", title="FFT",
+    )
+    commits = _commits(canvas)
+    _run_real_dialog(monkeypatch, lambda dialog: dialog.edit_curve_color.setText(str(graphite_slot)))
+    canvas.open_chart_options_dialog(parent=canvas)
+    assert "line_colors" not in commits[-1][1]
+    assert canvas._amp_curves[0].opts["pen"].color().name() == "#67acf9"

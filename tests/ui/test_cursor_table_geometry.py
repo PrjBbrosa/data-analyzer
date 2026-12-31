@@ -11,7 +11,7 @@ from dataclasses import replace
 import pytest
 
 from PyQt5.QtCore import QRect, QSettings
-from PyQt5.QtGui import QTextDocument
+from PyQt5.QtGui import QFont, QTextDocument
 from PyQt5.QtWidgets import QWidget
 
 from mf4_analyzer.ui.chart_stack.cursor_display import build_cursor_presentation
@@ -523,6 +523,41 @@ def assert_painted_glyphs_contained(pill):
                 assert bounds.bottom() <= pill._detail.height() + 1, (
                     block.text(), bounds, pill._detail.height())
         block = block.next()
+
+
+@pytest.mark.parametrize('width', [360, 1200])
+def test_scientific_values_and_mode_buttons_fit_both_modes(qapp, qtbot, production_style, width):
+    parent, pill = make_pill(qtbot, width)
+    channel = replace(CHANNELS[0], min_value=-1.234e-208, max_value=4.567e107,
+                      avg_value=5.678e-132, delta=-9.876e-208)
+    buttons = [pill._mode_control.button_for(mode) for mode in ('mini', 'full')]
+    positions = []
+    pill.set_primary('t=29.2437s')
+    for mode in ('full', 'mini', 'full'):
+        pill.set_display_mode(mode, emit_signal=False)
+        projected = build_cursor_presentation(
+            (channel,), CursorDisplayOptions(), cursor_mode='dual',
+            x_mode='time', mini=mode == 'mini',
+        )
+        pill.set_display_projection(projected)
+        pill.show()
+        qapp.processEvents()
+        doc = painted_document(pill)
+        values = projected.blocks[0].metric_texts
+        for value in values:
+            block = doc.find(value).block()
+            assert block.isValid() and block.text() == value
+            font = block.begin().fragment().charFormat().font()
+            assert font.weight() == (QFont.Bold if value == values[-1] else QFont.Normal)
+            assert block.layout().lineAt(0).naturalTextWidth() <= pill._measure_mono_text(value) + 1
+        assert_painted_glyphs_contained(pill)
+        assert_title_actions_fit_without_overlap(pill)
+        for button in buttons:
+            assert button.font().pixelSize() == 11
+            assert button.font().bold() == button.isChecked()
+            assert button.fontMetrics().horizontalAdvance(button.text()) + 14 <= button.width()
+        positions.append([button.geometry() for button in buttons])
+    assert positions[0] == positions[1] == positions[2]
 
 
 def test_production_long_name_and_unit_have_no_clipped_glyphs(qapp, qtbot, production_style):

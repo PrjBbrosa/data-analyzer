@@ -89,8 +89,8 @@ def _compare_row_qss():
          * child of the ChartStack card and spans its full width, so an opaque
          * fill with square corners would overpaint the card's rounded bottom
          * corners. Radii track ChartStack's border-radius (7px). */
-        border-bottom-left-radius: 7px;
-        border-bottom-right-radius: 7px;
+        border-bottom-left-radius: 6px;
+        border-bottom-right-radius: 6px;
     }
     QToolButton#analysisCompareToggle {
         min-height: 22px;

@@ -7,5 +7,4 @@ QDialog#BatchPreviewDialog QPushButton {
     min-height: {{CONTROL_H_CTA_BUTTON_CONTENT}};
     min-width: 76px;
     padding: 4px 14px;
-    font-weight: 700;
 }

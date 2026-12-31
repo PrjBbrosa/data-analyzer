@@ -555,8 +555,53 @@ def test_channel_tree_has_compact_time_visibility_column(qapp, qtbot):
     qtbot.addWidget(widget)
 
     assert widget.tree.columnCount() == 3
-    assert widget.tree.headerItem().text(2) == "显示"
+    assert [widget.tree.headerItem().text(i) for i in range(3)] == ["通道", "点数", "显示"]
+    assert widget.tree.header().sectionSize(1) == widget._pts_section_width()
     assert widget.tree.header().sectionSize(2) == 42
+
+
+def test_detach_icon_tracks_action_cell_and_clears_on_leave(qapp, qtbot):
+    from mf4_analyzer.ui_kit.themes.active import CONTROL_ICON_COLORS
+
+    widget = MultiFileChannelWidget()
+    qtbot.addWidget(widget)
+    _add_attached_file(widget, "f0", _FakeFileData())
+    widget.resize(520, 360)
+    widget.tree.expandAll()
+    widget.show()
+    qapp.processEvents()
+    tree = widget.tree
+    parent = widget._file_items["f0"]
+
+    def move(item, column):
+        point = tree.visualRect(tree.indexFromItem(item, column)).center()
+        assert tree.itemAt(point) is item
+        qapp.sendEvent(tree.viewport(), QMouseEvent(
+            QEvent.MouseMove, point, Qt.NoButton, Qt.NoButton, Qt.NoModifier,
+        ))
+        return point
+
+    def icon_ink():
+        image = parent.icon(2).pixmap(32, 32).toImage()
+        pixels = (image.pixelColor(x, y) for x in range(image.width()) for y in range(image.height()))
+        return max(pixels, key=lambda c: c.alpha()).name()
+
+    with qtbot.assertNotEmitted(widget.channels_changed):
+        move(parent, 0)
+        assert icon_ink() == QColor(CONTROL_ICON_COLORS["ICON_CLOSE_QUIET"]).name()
+        move(parent, 2)
+        assert icon_ink() == QColor(CONTROL_ICON_COLORS["ICON_CLOSE_ACTIVE"]).name()
+        move(parent, 1)
+        assert icon_ink() == QColor(CONTROL_ICON_COLORS["ICON_CLOSE_QUIET"]).name()
+        move(parent.child(0), 0)
+        assert parent.icon(2).isNull()
+        point = move(parent, 2)
+        with qtbot.waitSignal(widget.files_detach_requested, timeout=200) as detach:
+            QTest.mouseClick(tree.viewport(), Qt.LeftButton, Qt.NoModifier, point)
+        assert detach.args == [("f0",), parent.text(0)]
+        qapp.sendEvent(tree.viewport(), QEvent(QEvent.Leave))
+        assert parent.icon(2).isNull()
+        assert not parent.toolTip(2)
 
 
 def test_projection_role_updates_header_and_checkable_flags(qapp, qtbot):

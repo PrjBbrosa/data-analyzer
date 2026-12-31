@@ -395,6 +395,25 @@ def test_time_overlay_uses_one_palette_across_dual_y_and_distinct_styles(qapp):
         scene.close()
 
 
+@pytest.mark.parametrize("background", ["white", "transparent", "dark"])
+def test_batch_series_follow_export_background_not_desktop_theme(qapp, background):
+    from mf4_analyzer.data_display_color import file_palette_pairs
+
+    palette = FILE_PALETTES[0]
+    scene = _open_scene(
+        qapp, ("time", _time_spec(count=len(palette))),
+        options=BatchRenderOptions(width_px=960, height_px=640, background=background),
+    )
+    try:
+        pairs = file_palette_pairs(tuple(palette))
+        variant = 1 if background == "dark" else 0
+        assert [_pen_signature(curve)[0] for curve in scene.curves] == [
+            pair[variant] for pair in pairs[:len(palette)]
+        ]
+    finally:
+        scene.close()
+
+
 def test_time_overlay_duplicate_labels_still_get_distinct_visual_signatures(qapp):
     _, BatchSeries, BatchTimeFigureSpec, *_ = _qt_api()
     x = np.linspace(0.0, 1.0, 101)

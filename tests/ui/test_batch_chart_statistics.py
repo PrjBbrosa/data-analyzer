@@ -9,6 +9,29 @@ from PyQt5.QtTest import QSignalSpy, QTest
 from PyQt5.QtWidgets import QAbstractSpinBox, QCheckBox
 
 
+def test_chart_statistics_metrics_have_round_ends(qtbot, qapp):
+    from PyQt5.QtGui import QColor
+    from mf4_analyzer.ui.drawers.batch.chart_statistics_panel import ChartStatisticsPanel
+    from mf4_analyzer.ui_kit import load_stylesheet
+    from mf4_analyzer.ui_kit.themes.active import SURFACE_COLORS
+
+    load_stylesheet(qapp)
+    panel = ChartStatisticsPanel()
+    qtbot.addWidget(panel)
+    panel.enabled.setChecked(True)
+    panel.resize(480, 328)
+    panel.show()
+    qapp.processEvents()
+    for metric in (panel.maximum, panel.minimum, panel.mean):
+        assert metric.height() == 28  # 26px content + 1px border on each side
+        image = metric.grab().toImage()
+        scale = image.devicePixelRatio()
+        fill = QColor(SURFACE_COLORS["SURFACE_ACCENT_TINT_BG"])
+        # With an oversized radius Qt paints a square corner at (2, 2).
+        assert image.pixelColor(QPoint(2, 2) * scale) != fill
+        assert image.pixelColor(QPoint(3, 13) * scale) == fill
+
+
 def test_chart_statistics_panel_round_trips_only_when_enabled(qtbot):
     from mf4_analyzer.ui.drawers.batch.chart_statistics_panel import (
         ChartStatisticsPanel,
@@ -409,3 +432,25 @@ def test_max_marker_survives_the_export_downscale_at_report_size(qapp):
         )
     finally:
         scene.close()
+
+
+def test_statistics_metric_emphasis_tracks_click_and_preset(qtbot, qapp):
+    from mf4_analyzer.ui.drawers.batch.chart_statistics_panel import ChartStatisticsPanel
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    load_stylesheet(qapp)
+    panel = ChartStatisticsPanel()
+    qtbot.addWidget(panel)
+    panel.enabled.setChecked(True)
+    panel.resize(480, 328)
+    panel.show()
+    qapp.processEvents()
+    metrics = panel.maximum, panel.minimum, panel.mean
+    before = [b.geometry() for b in metrics]
+    for metric in metrics:
+        metric.click()
+        qapp.processEvents()
+        assert [b.geometry() for b in metrics] == before
+        assert all(b.font().bold() == b.isChecked() for b in metrics)
+    panel.apply_params({"chart_statistics": {"enabled": True, "metrics": ["min"]}})
+    assert [b.font().bold() for b in metrics] == [False, True, False]

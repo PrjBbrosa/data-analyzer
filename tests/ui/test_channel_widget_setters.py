@@ -132,6 +132,28 @@ def test_set_channel_colors_skips_unknown_channels(qtbot):
     assert ("f1", "missing") not in colors
 
 
+def test_manual_color_equal_to_palette_stays_explicit_until_reset(qtbot, monkeypatch):
+    from mf4_analyzer.ui.data_color import FilePaletteColor
+
+    source = _FakeFileData()
+    color = "#1064b1"
+    monkeypatch.setattr(source, "get_color_palette", lambda: [color, "#222222"])
+    widget = MultiFileChannelWidget()
+    qtbot.addWidget(widget)
+    widget.add_file("f1", source)
+    key = ("f1", "rpm")
+    assert isinstance(widget.get_channel_colors()[key], FilePaletteColor)
+    assert widget.get_channel_color_overrides() == {}
+
+    widget.set_channel_colors({key: color})
+    assert widget.get_channel_color_overrides() == {key: color}
+    assert type(widget.get_channel_colors()[key]) is str
+
+    widget.restore_channel_color_overrides({})
+    assert widget.get_channel_color_overrides() == {}
+    assert isinstance(widget.get_channel_colors()[key], FilePaletteColor)
+
+
 def test_restore_channel_color_overrides_does_not_keep_previous_view(qtbot):
     widget = MultiFileChannelWidget()
     qtbot.addWidget(widget)

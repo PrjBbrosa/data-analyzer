@@ -8,6 +8,7 @@ QToolButton[role="primary"] {
     );
     border-color: {{CONTROL_PRIMARY_BORDER}};
     color: {{CONTROL_PRIMARY_TEXT}};
+    font-weight: 600;
 }
 QPushButton[role="primary"]:hover,
 QToolButton[role="primary"]:hover {

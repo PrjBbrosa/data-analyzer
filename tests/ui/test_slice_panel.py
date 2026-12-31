@@ -59,6 +59,27 @@ def test_no_slice_row_without_with_slice(qapp):
     c.deleteLater()
 
 
+def test_slice_selection_keeps_button_geometry(qapp, sliced):
+    from mf4_analyzer.ui_kit import load_stylesheet
+
+    previous = qapp.styleSheet()
+    try:
+        load_stylesheet(qapp)
+        qapp.processEvents()
+        toggle = sliced._slice_toggle
+        buttons = (toggle._btn_x, toggle._btn_y)
+        before = [button.geometry() for button in buttons]
+        for direction in ('y', 'x'):
+            toggle.set_direction(direction)
+            qapp.processEvents()
+            assert [button.geometry() for button in buttons] == before
+            for button in buttons:
+                assert button.font().bold() == button.isChecked()
+                assert button.fontMetrics().horizontalAdvance(button.text()) + 8 <= button.width()
+    finally:
+        qapp.setStyleSheet(previous)
+
+
 def test_with_slice_builds_plot_curve_marker_and_panel(sliced):
     assert sliced._slice_plot is not None
     assert sliced._slice_curve is not None

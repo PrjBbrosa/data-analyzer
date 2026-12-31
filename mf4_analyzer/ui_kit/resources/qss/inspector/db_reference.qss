@@ -14,7 +14,7 @@
 }
 #dbReferenceManageButton {
     border: 1px solid {{SURFACE_FIELD_EDGE}};
-    border-radius: 8px;
+    border-radius: 6px;
     background-color: {{WORKSPACE_DB_REFERENCE_MANAGE_BUTTON_BG}};
     color: {{WORKSPACE_DB_REFERENCE_MANAGE_BUTTON_TEXT}};
 }
@@ -35,7 +35,7 @@
     background-color: {{WORKSPACE_DB_REFERENCE_MODE_BADGE_AUTO_BG}};
     color: {{WORKSPACE_DB_REFERENCE_MODE_BADGE_TEXT}};
     font-size: 9px;
-    font-weight: 800;
+    font-weight: 600;
 }
 #dbReferenceModeBadge[mode="manual"] {
     background-color: {{WORKSPACE_DB_REFERENCE_MODE_BADGE_MANUAL_BG}};

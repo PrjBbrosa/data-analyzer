@@ -8,7 +8,7 @@ QWidget#chartToolbar QPushButton[role="chart-choice"] {
     border-radius: 6px;
     background-color: transparent;
     color: {{CONTROL_TEXT_MUTED}};
-    font-weight: 600;
+    font-weight: 400;
 }
 QWidget#chartToolbar QPushButton[role="chart-choice"][timeControlDensity="compact"] {
     margin-top: 0;
@@ -24,6 +24,9 @@ QWidget#chartToolbar QPushButton[role="chart-choice"]:hover {
     background-color: transparent;
     color: {{CONTROL_TEXT}};
 }
+QWidget#chartToolbar QPushButton[role="chart-choice"][checked="true"] {
+    font-weight: 600;
+}
 QWidget#chartToolbar QPushButton[role="chart-choice"]:checked {
     background-color: {{CONTROL_SURFACE_TOP}};
     border-color: {{CONTROL_SEGMENT_LINE}};
@@ -36,13 +39,4 @@ QWidget#chartToolbar QWidget#chartTimeControlsSpacer {
 
 QWidget#chartToolbar QWidget#chartFrequencyControlsSpacer {
     background-color: transparent;
-}
-
-QFrame#chartToolbarSep {
-    margin-top: 6px;
-    margin-bottom: 6px;
-    margin-left: 12px;
-    margin-right: 12px;
-    background-color: {{CHART_TOOLBAR_SEP}};
-    border: none;
 }

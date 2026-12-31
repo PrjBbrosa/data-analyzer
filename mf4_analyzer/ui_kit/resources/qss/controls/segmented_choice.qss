@@ -5,8 +5,8 @@
  * intentionally placed after Inspector-local rules so a SegmentedChoice used
  * in that panel cannot fall back to the historic solid-blue choice styling. */
 QFrame#segmentedChoice {
-    border: 1px solid {{CONTROL_TRACK_LINE}};
-    border-radius: 7px;
+    border: 1px solid transparent;
+    border-radius: 6px;
     background-color: {{CONTROL_TRACK}};
 }
 QFrame#segmentedChoice QPushButton[role="choice"] {
@@ -14,10 +14,13 @@ QFrame#segmentedChoice QPushButton[role="choice"] {
     min-height: 20px;
     padding: 2px 5px;
     border: 1px solid transparent;
-    border-radius: 5px;
+    border-radius: 4px;
     background-color: transparent;
     color: {{CONTROL_TEXT_MUTED}};
-    font-weight: 700;
+    font-weight: 400;
+}
+QFrame#segmentedChoice QPushButton[role="choice"][checked="true"] {
+    font-weight: 600;
 }
 QFrame#segmentedChoice QPushButton[role="choice"]:hover {
     background-color: transparent;

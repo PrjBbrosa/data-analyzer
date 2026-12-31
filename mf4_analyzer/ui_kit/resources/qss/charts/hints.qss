@@ -33,7 +33,7 @@ QFrame#chartHintBar QToolButton#chartHintQuickrefButton {
     border-radius: 8px;
     color: {{CONTROL_ACCENT}};
     font-size: 11px;
-    font-weight: 800;
+    font-weight: 600;
 }
 QFrame#chartHintBar QToolButton#chartHintQuickrefButton:hover {
     background-color: {{WORKSPACE_CHART_HINT_QUICKREF_BUTTON_BG_HOVER}};
@@ -45,14 +45,14 @@ QFrame#chartHintBar QToolButton#chartHintQuickrefButton:pressed {
 QFrame#chartHintBar QLabel#chartHintContext {
     color: {{WORKSPACE_CHART_HINT_CONTEXT_TEXT}};
     font-size: 11px;
-    font-weight: 500;
+    font-weight: 400;
     padding: 2px 8px;
     background-color: transparent;
 }
 QFrame#chartHintBar QLabel#chartHintDiscovery {
     color: {{WORKSPACE_CHART_HINT_DISCOVERY_TEXT}};
     font-size: 11px;
-    font-weight: 600;
+    font-weight: 400;
     padding: 2px 8px;
     background-color: transparent;
 }

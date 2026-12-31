@@ -449,6 +449,8 @@ lesson by default.
 | [平移曲线时分别保留指定范围和相机范围](time-alignment-redraw-preserves-range-and-camera.md) | 时域图因对齐、微调或撤销而重建坐标轴。 | See lesson |
 | [撤销提示条要随下一步操作收起](undo-toast-must-end-with-the-next-operation.md) | 用提示条提供撤销，或照 HTML 原型实现界面。 | `.venv/bin/python -m pytest tests/ui/test_time_align_flow.py -q -k "undo_offer or newer_message or bottom_bar"` |
 | [ASC 兼容要核对原始字节和尾字段](asc-frame-boundaries.md) | 调整 ASC 报文字段顺序、长度、截断、事件判定或兼容性时。 | See lesson |
+| [Qt 5 选中态要核对实际字重和相邻按钮位置](qt5-checked-font-and-geometry.md) | 分段按钮选中后加粗，或为工具栏添加分组背景。 | See lesson |
+| [相同色值也要保留手动配色记录](chart-color-override-provenance.md) | 修改文件默认色、FFT 图表选项、预览右轴选色或主题配色。 | See lesson |
 
 ## Selection Rules
 
