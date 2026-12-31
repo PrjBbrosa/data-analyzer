@@ -235,6 +235,7 @@ class HeatmapColorCoordinator:
                 if self.is_focused(section, canvas):
                     self._context.section_ctx(section).project_color_levels(
                         row.policy.z_auto, *levels, requested=dict(self._state(row.target).params),
+                        binding=(row.target, row.source),
                     )
 
     def _clear_override(self, pane):
@@ -362,7 +363,7 @@ class HeatmapColorCoordinator:
                 and not any(record.target == target for _, record in self._visible_records(section))):
             self._context.section_ctx(section).project_color_levels(
                 values["z_auto"], values["z_floor"], values["z_ceiling"],
-                requested=dict(state.params),
+                requested=dict(state.params), binding=(target, None),
             )
         return True
 

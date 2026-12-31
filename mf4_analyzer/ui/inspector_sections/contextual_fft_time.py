@@ -251,8 +251,6 @@ class FFTTimeContextual(HeatmapSelectionMixin, AxisCardMixin, QWidget):
         )
         # Tooltips for widgets created inside _make_axis_settings_group.
         self.combo_amp_unit.setToolTip('dB 看宽动态，Linear 看绝对幅值。')
-        self.spin_z_floor.setToolTip('颜色映射区间(dB)：缩小区间增强弱信号对比。')
-        self.spin_z_ceiling.setToolTip('颜色映射区间(dB)：缩小区间增强弱信号对比。')
         # Backward-compat aliases (per plan): downstream main_window callers
         # still read chk_freq_auto / spin_freq_min / spin_freq_max.
         # MUST be set inside __init__ so test_fft_time_contextual_has_axis_
@@ -687,9 +685,11 @@ class FFTTimeContextual(HeatmapSelectionMixin, AxisCardMixin, QWidget):
         """Compatibility name for the complete, View-persistent payload."""
         return self.current_params()
 
-    def project_color_levels(self, auto, lo, hi, *, requested=None):
+    def project_color_levels(self, auto, lo, hi, *, requested=None, binding=None):
         """Show resolved levels, keeping the owner request for preset comparison."""
-        projected = self._color_projection.project(auto, lo, hi, requested=requested)
+        projected = self._color_projection.project(
+            auto, lo, hi, requested=requested, binding=binding,
+        )
         if projected:
             self.preset_bar.sync_match()
         return projected

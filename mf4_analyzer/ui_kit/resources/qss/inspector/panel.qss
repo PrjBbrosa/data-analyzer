@@ -497,6 +497,11 @@ Inspector QSpinBox[compact="true"],
 Inspector QDoubleSpinBox[compact="true"] {
     padding-right: 8px;
 }
+/* Two bounds share one row. Leave room for a six-decimal amplitude. */
+Inspector QWidget#axisManualRangePage QDoubleSpinBox[compact="true"] {
+    padding-left: 3px;
+    padding-right: 3px;
+}
 Inspector QSpinBox[compact="true"]::up-button,
 Inspector QDoubleSpinBox[compact="true"]::up-button,
 Inspector QSpinBox[compact="true"]::down-button,

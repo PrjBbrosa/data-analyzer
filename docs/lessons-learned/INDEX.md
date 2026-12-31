@@ -451,6 +451,7 @@ lesson by default.
 | [ASC 兼容要核对原始字节和尾字段](asc-frame-boundaries.md) | 调整 ASC 报文字段顺序、长度、截断、事件判定或兼容性时。 | See lesson |
 | [Qt 5 选中态要核对实际字重和相邻按钮位置](qt5-checked-font-and-geometry.md) | 分段按钮选中后加粗，或为工具栏添加分组背景。 | See lesson |
 | [相同色值也要保留手动配色记录](chart-color-override-provenance.md) | 修改文件默认色、FFT 图表选项、预览右轴选色或主题配色。 | See lesson |
+| [数值编辑要验证主窗口逐键回填](inspector-spinbox-draft-and-projection.md) | 数字控件触发重绘且绘制结果会写回输入框。 | See lesson |
 
 ## Selection Rules
 

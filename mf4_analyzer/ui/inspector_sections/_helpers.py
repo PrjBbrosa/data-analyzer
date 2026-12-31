@@ -63,6 +63,7 @@ class _HeatmapColorProjection:
 
     def clear(self):
         self._levels = None
+        self._binding = None
         self._projected = False
         self._pending = None
         self._requested = None
@@ -131,24 +132,38 @@ class _HeatmapColorProjection:
                 params[key] = value
         self._levels = (params['z_floor'], params['z_ceiling'])
 
-    def project(self, auto, lo, hi, *, requested=None):
+    def project(self, auto, lo, hi, *, requested=None, binding=None):
         lo, hi = float(lo), float(hi)
         if not (math.isfinite(lo) and math.isfinite(hi) and lo < hi):
             return False
         owner = self.owner
         digits = _projected_level_decimals(lo, hi)
+        same_window = (
+            self._binding == binding and self._levels == (lo, hi)
+            and owner.chk_z_auto.isChecked() == bool(auto)
+        )
         widgets = (owner.chk_z_auto, owner.spin_z_floor, owner.spin_z_ceiling)
         blocked = [widget.blockSignals(True) for widget in widgets]
         try:
             owner.chk_z_auto.setChecked(bool(auto))
-            for spin, value in ((owner.spin_z_floor, lo), (owner.spin_z_ceiling, hi)):
+            for key, spin, value in (('z_floor', owner.spin_z_floor, lo),
+                                     ('z_ceiling', owner.spin_z_ceiling, hi)):
+                # Even setValue(currentValue) erases a pending keyboard draft.
+                # A different pane/source must replace it even at equal levels.
+                if same_window and spin.hasFocus() and spin.lineEdit().isModified():
+                    continue
                 spin.setRange(min(spin.minimum(), value - 1),
                               max(spin.maximum(), value + 1))
-                spin.setValue(round(value, digits))
+                # Keep a directly requested, typeable bound intact. Derived
+                # levels and long float tails retain the compact display.
+                exact = (not auto and requested is not None and requested.get(key) == value
+                         and round(value, spin.decimals()) == value)
+                spin.setValue(value if exact else round(value, digits))
         finally:
             for widget, previous in zip(widgets, blocked):
                 widget.blockSignals(previous)
         self._levels = (lo, hi)
+        self._binding = binding
         self._projected = True
         self._pending = None
         self._requested = (

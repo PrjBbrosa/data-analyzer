@@ -866,6 +866,13 @@ _HINTS = (
         dwell_ms=8000,
     ),
     Hint(
+        id="analysis.manual_axis_commit",
+        text="手动轴范围按回车或移开焦点生效",
+        surface="context",
+        modes=frozenset({"fft", "fft_time", "order"}),
+        priority=55,
+    ),
+    Hint(
         id="analysis.color_scale_scope",
         text="自动色阶仅调对比度，不裁数据",
         surface="context",

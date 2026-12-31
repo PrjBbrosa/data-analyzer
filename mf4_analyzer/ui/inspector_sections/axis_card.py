@@ -29,6 +29,11 @@ class AxisCardMixin:
 
     def _build_axis_card(self, group, object_name, *, page_mode, unit_combo):
         card, layout = _make_params_card(self, object_name)
+        # A display change can redraw the plot and project its bounds back
+        # into these editors. Keep typed drafts local until Enter or focus-out.
+        for parts in self._axis_row_parts.values():
+            parts["spin_min"].setKeyboardTracking(False)
+            parts["spin_max"].setKeyboardTracking(False)
         # The section header is the title now; its card supplies the margins.
         group.setTitle("")
         group.layout().setContentsMargins(0, 0, 0, 0)
@@ -64,6 +69,9 @@ class AxisCardMixin:
             name = _AXIS_NAMES[key]
             manual.append(name)
             low, high = parts["spin_min"], parts["spin_max"]
+            if key == "z":
+                for spin, label in ((low, "下限"), (high, "上限")):
+                    spin.setToolTip(f"色阶{label} {_bound_text(spin)}\n缩小区间可增强弱信号对比。")
             zero_top = self._AXIS_ZERO_TOP.get(key) if high.value() == 0 else None
             if zero_top is not None:
                 single = f"{name} {_bound_text(low)}–{zero_top}"

@@ -869,9 +869,11 @@ class OrderContextual(HeatmapSelectionMixin, AxisCardMixin, QWidget):
         if display != before_display:
             self.display_params_changed.emit(display)
 
-    def project_color_levels(self, auto, lo, hi, *, requested=None):
+    def project_color_levels(self, auto, lo, hi, *, requested=None, binding=None):
         """Show resolved levels, keeping the owner request for preset comparison."""
-        projected = self._color_projection.project(auto, lo, hi, requested=requested)
+        projected = self._color_projection.project(
+            auto, lo, hi, requested=requested, binding=binding,
+        )
         if projected:
             self.preset_bar.sync_match()
         return projected

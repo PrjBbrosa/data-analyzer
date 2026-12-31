@@ -5,7 +5,7 @@
 from dataclasses import replace
 
 import pytest
-from PyQt5.QtCore import QPoint, QRect
+from PyQt5.QtCore import QPoint, QRect, Qt
 from PyQt5.QtWidgets import QFormLayout, QFrame, QGroupBox, QLabel, QWidget
 
 from mf4_analyzer.ui.inspector_sections import (
@@ -99,6 +99,35 @@ def test_batch_axis_group_keeps_its_own_look(qtbot):
     assert panel._axis_group.title() == "坐标范围"
     assert panel._axis_group.objectName() == "axisSettingsGroup"
     assert not hasattr(panel, "_axis_section")
+    for spin in (panel.spin_x_min, panel.spin_y_max, panel.spin_z_ceiling):
+        assert spin.keyboardTracking()
+
+
+@pytest.mark.parametrize("mode", AXIS_PAGES)
+@pytest.mark.parametrize("axis", ["x", "y"])
+def test_axis_bounds_commit_keyboard_input_once_but_step_immediately(qtbot, mode, axis):
+    ctx = _make(qtbot, mode)
+    ctx._axis_section.set_expanded(True)
+    parts = ctx._axis_row_parts[axis]
+    parts["checkbox"].setChecked(False)
+    low, high = parts["spin_min"], parts["spin_max"]
+    low.setValue(0)
+    high.setValue(5)
+    changes = []
+    ctx.display_params_changed.connect(changes.append)
+    for spin, key, text in ((low, "min", "0.25"), (high, "max", "1.75")):
+        before = spin.value()
+        spin.selectAll()
+        qtbot.keyClicks(spin, text)
+        assert not changes
+        assert spin.value() == before
+        qtbot.keyClick(spin, Qt.Key_Return)
+        qtbot.keyClick(spin, Qt.Key_Return)
+        assert [change[f"{axis}_{key}"] for change in changes] == [float(text)]
+        changes.clear()
+
+    qtbot.keyClick(high, Qt.Key_Up)
+    assert [change[f"{axis}_max"] for change in changes] == [1.75 + high.singleStep()]
 
 
 def test_user_edits_refresh_the_axis_summary(qtbot):

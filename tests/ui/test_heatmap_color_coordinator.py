@@ -34,7 +34,7 @@ class Ctx:
     def __init__(self):
         self.projection = None
 
-    def project_color_levels(self, auto, lo, hi, *, requested=None):
+    def project_color_levels(self, auto, lo, hi, *, requested=None, binding=None):
         self.projection = (auto, lo, hi)
         self.requested = requested
 

@@ -46,6 +46,36 @@ def test_linear_milli_window_is_typeable_and_dragged_levels_stay_short(controls,
     assert controls.current_params()['z_floor'] == -65.123456
 
 
+def test_requested_bounds_keep_editor_precision_but_derived_bounds_stay_compact(controls):
+    requested = dict(z_auto=False, z_floor=-65.123456, z_ceiling=0.123456)
+    controls.project_color_levels(False, -65.123456, 0.123456, requested=requested)
+    assert controls.spin_z_floor.text() == "-65.123456"
+    assert controls.spin_z_ceiling.text() == "0.123456"
+    assert "-65.123456" in controls.spin_z_floor.toolTip()
+    controls.project_color_levels(False, -85.123456, -19.876544, requested=requested)
+    assert controls.spin_z_floor.text() == "-85.12"
+    assert "-85.12" in controls.spin_z_floor.toolTip()
+    assert controls.current_params()["z_floor"] == -85.123456
+
+
+def test_repeated_projection_preserves_draft_only_for_the_same_binding(controls, qtbot):
+    controls._axis_section.set_expanded(True)
+    controls.show()
+    controls.activateWindow()
+    controls.project_color_levels(False, 0, 0.12, binding="first")
+    spin = controls.spin_z_ceiling
+    spin.setFocus()
+    qtbot.waitUntil(spin.hasFocus)
+    spin.selectAll()
+    qtbot.keyClicks(spin, "0.0")
+    controls.project_color_levels(False, 0, 0.12, binding="first")
+    assert spin.text() == "0.0"
+    assert spin.lineEdit().cursorPosition() == 3
+    controls.project_color_levels(False, 0, 0.12, binding="second")
+    assert spin.text() == "0.12"
+    assert controls.consume_color_policy_edit() is None
+
+
 def test_automatic_to_manual_uses_exact_projected_window(controls):
     lo, hi = -65.123456789, 0.876543219
     controls.project_color_levels(True, lo, hi)
