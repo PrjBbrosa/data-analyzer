@@ -4462,3 +4462,170 @@ def test_project_restore_reestimates_a_time_column_rate(qapp, qtbot, tmp_path, m
     manual_fd = next(iter(manual.files.values()))
     assert manual_fd.fs == pytest.approx(250.0)
     assert manual_fd._time_source == "manual"
+
+
+def test_multi_expression_format_cancel_copy_and_reopen(qtbot, tmp_path, monkeypatch):
+    import numpy as np
+    from PyQt5.QtWidgets import QFileDialog, QMessageBox
+    from mf4_analyzer.io.channel_edit_log import build_multi_entry
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    source = tmp_path / "bench.csv"
+    _write_eps_csv(source, extra=("third",))
+    win._load_one(str(source))
+    qtbot.waitUntil(lambda: not win._imports.busy, timeout=15000)
+    fid, fd = next(iter(win.files.items()))
+    path = tmp_path / "original.tlproj"
+    copy = tmp_path / "new.tlproj"
+    assert win.save_project(path)
+    original = path.read_bytes()
+    entry = build_multi_entry(fd, "merged", "Nm", "(A+B+C)/3",
+                              {"A": "rpm", "B": "torque", "C": "third"}, {"mode": "direct"})
+    expected = (fd.data.rpm + fd.data.torque + fd.data.third).to_numpy()/3
+    win._apply_channel_edits(fid, {"merged": (expected, "Nm")}, set(), [entry])
+    np.testing.assert_allclose(fd.data["merged"], expected)
+    win.navigator.set_checked_channels([(fid, "merged")])
+    win.plot_time()
+    win.analysis_managers["fft"].get(0).panes[0].sources = [(fid, "merged")]
+    assert win._project_session_is_dirty()
+
+    def check_choices(box):
+        assert "12" in box.text()
+        assert box.defaultButton().text() == "取消"
+        next(b for b in box.buttons() if b.text() == "另存副本…").click()
+        return 0
+
+    with monkeypatch.context() as patch:
+        patch.setattr(QMessageBox, "exec_", check_choices)
+        assert win._confirm_multi_output_project_save(copy, None) == "copy"
+        assert win._confirm_multi_output_project_save(path, 11) == "copy"
+    asked = []
+    answers = iter(["cancel", "copy"])
+    def answer(target, existing):
+        asked.append((target, existing))
+        return next(answers)
+    monkeypatch.setattr(win, "_confirm_multi_output_project_save", answer)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(copy.with_suffix("")), ""))
+    assert not win._save_project_from_ui(path)
+    assert path.read_bytes() == original and win._project_session_is_dirty()
+    assert win._save_project_from_ui(path)
+    assert path.read_bytes() == original
+    assert win._project_path == copy and not win._project_session_is_dirty()
+    payload = json.loads(copy.read_text())
+    assert payload["schema_version"] == 12
+    assert payload["files"][0]["channel_edits"] == [entry.to_dict()]
+    assert win._save_project_from_ui(copy) and len(asked) == 2
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    restored.open_project(copy)
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    fid2, fd2 = next(iter(restored.files.items()))
+    np.testing.assert_allclose(fd2.data["merged"], expected)
+    assert fd2.channel_units["merged"] == "Nm"
+    assert (fid2, "merged") in restored.view_manager.get(0).checked
+    assert restored.analysis_managers["fft"].get(0).panes[0].sources == [(fid2, "merged")]
+    assert restored.save_project(copy)
+    assert json.loads(copy.read_text())["files"][0]["channel_edits"] == [entry.to_dict()]
+
+
+def test_multi_expression_moved_project_replays_mixed_clocks(qtbot, tmp_path):
+    import numpy as np
+    from mf4_analyzer.io.channel_edit_log import build_multi_entry
+    from mf4_analyzer.signal.channel_recipe import CrossClockIntent, make_dual
+    from mf4_analyzer.ui.main_window import MainWindow
+    from tests._helpers.mf4_factory import write_signal_groups_mf4
+
+    folder = tmp_path / "old"
+    folder.mkdir()
+    source = write_signal_groups_mf4(folder / "drive.mf4", [
+        [("x", [0., 5., 10.], [0., .5, 1.])], [("y", [2., 6.], [0., 1.])],
+    ])
+    win = MainWindow()
+    qtbot.addWidget(win)
+    win.request_explicit_native_import(source)
+    qtbot.waitUntil(lambda: not win._imports.busy, timeout=15000)
+    fid, fd = next(iter(win.files.items()))
+    store = fd.native_store
+    y_axis = store.channel("y").axis_id
+
+    def add_y(name, parent, axis):
+        return make_dual(name, "Nm", "add", parent, "y", source_revision=store.revision,
+                         cross_clock=CrossClockIntent("a", ("linear", "zoh"), (axis, y_axis)))
+
+    win._apply_channel_edits(fid, {}, set(), [add_y("pair", "x", store.channel("x").axis_id)])
+    double = build_multi_entry(fd, "double", "Nm", "C*2", {"C": "pair"}, {"mode": "direct"})
+    old_axis = fd.logical_channels["pair"]["axis_id"]
+    win._apply_channel_edits(fid, {}, set(), [double, add_y("final", "double", old_axis)])
+    win.navigator.set_checked_channels([(fid, "final")])
+    win.plot_time()
+    assert win.save_project(folder / "drive.tlproj")
+    win.close()
+
+    moved = folder.rename(tmp_path / "new")
+    restored = MainWindow()
+    qtbot.addWidget(restored)
+    restored.open_project(moved / "drive.tlproj")
+    qtbot.waitUntil(lambda: not restored._imports.busy, timeout=15000)
+    fid, fd = next(iter(restored.files.items()))
+    np.testing.assert_array_equal(fd.logical_channels["final"]["values"], [6., 16., 38.])
+    assert (fid, "final") in restored.view_manager.get(0).checked
+    assert restored.save_project(moved / "again.tlproj")
+    saved = json.loads((moved / "again.tlproj").read_text())
+    edits = saved["files"][0]["channel_edits"]
+    assert len(edits) == 3
+    assert edits[-1]["cross_clock"]["input_axes"][0] == fd.logical_channels["double"]["axis_id"]
+    assert edits[-1]["cross_clock"]["input_axes"][0] != old_axis
+
+
+@pytest.mark.parametrize("choice", ["original", "no_extension", "hardlink", "first_target"])
+def test_multi_expression_save_as_copy_protects_open_project(qtbot, tmp_path, monkeypatch, choice):
+    from PyQt5.QtWidgets import QFileDialog, QMessageBox
+    from mf4_analyzer.io.channel_edit_log import build_multi_entry
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    win = MainWindow()
+    qtbot.addWidget(win)
+    source = tmp_path / "bench.csv"
+    _write_eps_csv(source)
+    win._load_one(str(source))
+    qtbot.waitUntil(lambda: not win._imports.busy, timeout=15000)
+    original = tmp_path / "original.tlproj"
+    assert win.save_project(original)
+    before = original.read_bytes()
+    assert json.loads(before)["schema_version"] < 12
+    fid, fd = next(iter(win.files.items()))
+    entry = build_multi_entry(fd, "twice", "Nm", "C*2", {"C": "torque"}, {"mode": "direct"})
+    win._apply_channel_edits(fid, {"twice": (fd.data.torque.to_numpy() * 2, "Nm")}, set(), [entry])
+    assert win._project_session_is_dirty()
+    revision = win._project_dirty.revision
+
+    target = tmp_path / "new.tlproj"
+    copy = original
+    if choice == "no_extension":
+        copy = original.with_suffix("")
+    elif choice == "hardlink":
+        copy = tmp_path / "alias.tlproj"
+        copy.hardlink_to(original)
+    elif choice == "first_target":
+        copy = target
+    paths = [target, copy]
+    notices = []
+
+    def choose_copy(box):
+        assert "12" in box.text()
+        next(b for b in box.buttons() if b.text() == "另存副本…").click()
+        return 0
+
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *args: (str(paths.pop(0)), ""))
+    monkeypatch.setattr(QMessageBox, "exec_", choose_copy)
+    monkeypatch.setattr(QMessageBox, "information", lambda *args: notices.append(args))
+    saved = win.save_project_as_via_dialog()
+    assert not paths and not target.exists()
+    assert original.read_bytes() == before
+    if choice == "hardlink":
+        assert copy.samefile(original)
+    assert not saved and notices
+    assert win._project_path == original
+    assert win._project_dirty.revision == revision and win._project_session_is_dirty()

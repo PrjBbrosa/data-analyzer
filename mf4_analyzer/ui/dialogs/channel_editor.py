@@ -33,21 +33,24 @@ from PyQt5.QtGui import QColor, QPainter, QPalette
 from ...io.channel_edit_log import (
     REASON_TEXT,
     ChannelEditLog,
+    build_multi_entry,
     evaluate_native_channel,
+    multi_result_record,
+    prepare_multi_inputs,
     prepare_native_cross_clock,
-    read_derive_input,
+    prepare_direct_inputs,
 )
 from ...signal.channel_recipe import (
     CrossClockIntent,
     RecipeError,
     evaluate_derive,
+    expand_multi_expression,
     make_dual,
     make_expression,
     make_single,
 )
-from ...signal.expression import ExpressionError
+from ...signal.expression import CHANNEL_VARIABLES, ExpressionError, channel_variables
 from ...signal.expression import normalize as normalize_expression
-from ...signal.expression import referenced_names as expression_names
 from ...ui_kit.control_style import CONTROL_COLORS
 from ...ui_kit.dialog_button_defaults import set_unique_default_button
 from ...ui_kit.themed_icon import themed_qta
@@ -63,6 +66,7 @@ from ..expression_help import (
 from ..widgets.compact_spinbox import CompactDoubleSpinBox
 from ..widgets.elided_label import ElidedLabel
 from ..widgets.expression_check_tip import ExpressionCheckTip
+from ._channel_variables import ChannelVariables, MultiClockSettings
 from ._expression_check import ExpressionCheckRunner
 
 # Hover text for the help buttons — same reference the pinnable help card renders,
@@ -76,7 +80,7 @@ _DUAL_FNS = ("add", "sub", "mul", "div", "max", "min")
 
 
 def _recipe_error_text(exc):
-    if exc.code == "expression_error" and str(exc) not in {"", exc.code}:
+    if exc.code in {"expression_error", "multi_input"} and str(exc) not in {"", exc.code}:
         return str(exc)
     return REASON_TEXT.get(exc.code, str(exc))
 
@@ -149,7 +153,7 @@ class ChannelEditorDialog(QDialog):
     INPUT_WIDTH = 178
     PANEL_WIDTH = 1000
     PANEL_HEIGHT = 680
-    # Last entry of the 双通道运算 op combo — free-form expression over A/B/t.
+    # Keep the established operation indices for existing callers.
     CUSTOM_OP_INDEX = 6
 
     def __init__(self, parent, files, active_fid):
@@ -171,7 +175,10 @@ class ChannelEditorDialog(QDialog):
         self._expr_check_token = 0
         self._expr_check_context = None
         self._expr_check_message = None
-        self._expr_create_pending = False
+        self._pending_output = None
+        self._checked_grid = ""
+        self._unit_manual = False
+        self._custom_draft = None
         self._expr_check_tip = None
         self._expr_check_runner = ExpressionCheckRunner(self)
         self._expr_check_runner.completed.connect(self._expression_check_finished)
@@ -222,7 +229,7 @@ class ChannelEditorDialog(QDialog):
         self.btn_param_help = self._help_button("参数说明", PARAM_TOOLTIP)
         self.btn_param_help.toggled.connect(self._toggle_param_help)
         self._param_help_popup = None
-        gl = self._card("单通道运算", "mdi6.pulse", "fft", self.btn_param_help)
+        gl = self._card("单通道运算", "mdi6.pulse", "fft", self.btn_param_help, stretch=11)
         self.combo_src = SearchableComboBox()
         self._expand_input(self.combo_src)
         self.combo_src.currentTextChanged.connect(self.combo_src.setToolTip)
@@ -267,33 +274,42 @@ class ChannelEditorDialog(QDialog):
         gl.addWidget(btn)
         self._sync_single_param_row()
 
-        # 双通道运算
+        # 多通道运算
         self.btn_expr_help = self._help_button("表达式说明", EXPR_TOOLTIP)
         self.btn_expr_help.toggled.connect(self._toggle_expr_help)
         self._expr_help_popup = None
-        gl2 = self._card("双通道运算", "mdi6.waveform", "frf", self.btn_expr_help)
-        self.combo_a = SearchableComboBox()
-        self._expand_input(self.combo_a)
-        self.combo_a.currentTextChanged.connect(self.combo_a.setToolTip)
-        self._field(gl2, "通道 A", self.combo_a)
+        gl2 = self._card("多通道运算", "mdi6.waveform", "frf", self.btn_expr_help, stretch=12)
         self.combo_op2 = QComboBox()
-        self.combo_op2.addItems(
-            ["A + B", "A - B", "A × B", "A ÷ B", "max(A,B)", "min(A,B)", "自定义表达式…"]
-        )
+        self.combo_op2.addItems([
+            "A + B", "A - B", "A × B", "A ÷ B", "max(A,B)", "min(A,B)",
+            "自定义表达式…", "逐点平均", "极差", "平方和开方",
+        ])
         self.combo_op2.currentIndexChanged.connect(self._sync_expr_row)
         self._expand_input(self.combo_op2)
         self._field(gl2, "运算", self.combo_op2)
-        self.combo_b = SearchableComboBox()
-        self._expand_input(self.combo_b)
-        self.combo_b.currentTextChanged.connect(self.combo_b.setToolTip)
-        self._field(gl2, "通道 B", self.combo_b)
+        self.variables = ChannelVariables()
+        self.combo_a = self.variables.combos["A"]
+        self.combo_b = self.variables.combos["B"]
+        gl2.addWidget(self.variables)
+        add_row = QHBoxLayout()
+        self.btn_add_channel = QToolButton()
+        self.btn_add_channel.setText("＋ 添加通道")
+        self.btn_add_channel.setObjectName("channelExprHelp")
+        self.btn_add_channel.setCursor(Qt.PointingHandCursor)
+        self.btn_add_channel.clicked.connect(self.variables.add)
+        add_row.addWidget(self.btn_add_channel)
+        self.variable_count = ElidedLabel()
+        self.variable_count.setObjectName("channelEditorCount")
+        self.variable_count.setAlignment(Qt.AlignRight | Qt.AlignVCenter)
+        add_row.addWidget(self.variable_count, 1)
+        gl2.addLayout(add_row)
         self._expr_row = QWidget()
         erl = QHBoxLayout(self._expr_row)
         erl.setContentsMargins(0, 0, 0, 0)
         erl.setSpacing(6)
         self.edit_expr = QLineEdit()
         self.edit_expr.setObjectName("channelExprEdit")
-        self.edit_expr.setPlaceholderText("例: sqrt(A^2 + B^2) * 0.5")
+        self.edit_expr.setPlaceholderText("例: sqrt(A^2 + B^2 + C^2)")
         self.edit_expr.setToolTip(EXPR_TOOLTIP)
         self.edit_expr.setMinimumWidth(100)
         self.edit_expr.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Fixed)
@@ -312,7 +328,7 @@ class ChannelEditorDialog(QDialog):
         self.lbl_expr.setBuddy(self.edit_expr)
         erl.insertWidget(0, self.lbl_expr)
         gl2.addWidget(self._expr_row)
-        self.lbl_expr_hint = QLabel("A、B 为通道，t 为时间，^ 为幂")
+        self.lbl_expr_hint = QLabel("A–Z 跳过 E、T，t 为时间，^ 为幂")
         self.lbl_expr_hint.setObjectName("channelExprHint")
         self.lbl_expr_hint.setWordWrap(True)
         self.lbl_expr_hint.setToolTip(EXPR_TOOLTIP)
@@ -321,6 +337,7 @@ class ChannelEditorDialog(QDialog):
         alignment = self._alignment_dialog.fields
         self.combo_grid = QComboBox()
         self.combo_grid.setAccessibleName("计算栅格")
+        self.combo_grid.setPlaceholderText("请重新选择计算栅格")
         for label, choice in (
             ("最快输入", "fastest"), ("A 的时钟", "a"),
             ("B 的时钟", "b"), ("固定步长", "fixed"),
@@ -348,27 +365,37 @@ class ChannelEditorDialog(QDialog):
         alignment.addWidget(self.edit_grid_step, 2, 1)
         self._alignment_controls = self._settings_button("计算栅格与对齐方法")
         self._alignment_controls.clicked.connect(self._edit_alignment)
-        self._alignment_inputs = ()
+        self._alignment_inputs = {}
+        self._multi_settings = MultiClockSettings(self)
+        self._multi_settings.changed.connect(self._sync_fixed_step)
         self.combo_grid.currentIndexChanged.connect(self._sync_fixed_step)
         self.combo_alignment.currentIndexChanged.connect(self._sync_fixed_step)
         self.edit_grid_step.textChanged.connect(self._sync_fixed_step)
-        self.combo_a.currentTextChanged.connect(self._sync_cross_clock_options)
-        self.combo_b.currentTextChanged.connect(self._sync_cross_clock_options)
-        self.edit_expr.textChanged.connect(self._sync_cross_clock_options)
+        self.variables.changed.connect(self._sync_cross_clock_options)
+        self.variables.rows_changed.connect(self._sync_expr_row)
+        self.edit_expr.textChanged.connect(self._expression_edited)
+        output = QHBoxLayout()
         self.edit_name2 = QLineEdit()
         self.edit_name2.setPlaceholderText("留空自动生成")
-        self._expand_input(self.edit_name2)
-        self._field(gl2, "名称", self.edit_name2)
+        self.edit_name2.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.edit_unit2 = QLineEdit()
+        self.edit_unit2.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Fixed)
+        self.edit_unit2.setPlaceholderText("选填")
+        self.edit_unit2.textChanged.connect(self._mark_unit_manual)
+        self._field(output, "名称", self.edit_name2)
+        self._field(output, "单位", self.edit_unit2)
+        output.setStretch(0, 2)
+        output.setStretch(1, 1)
+        gl2.addLayout(output)
         gl2.addStretch()
         gl2.addWidget(self._alignment_controls)
         btn2 = QPushButton("✚ 创建通道")
         btn2.setObjectName("channelCreateBtn")
         btn2.setProperty("role", "secondary")
-        btn2.setToolTip("用通道 A / B 与运算生成一条派生通道")
+        btn2.setToolTip("用所选通道生成一条派生通道")
         btn2.clicked.connect(self._create_dual)
         self.btn_create_dual = btn2
         gl2.addWidget(btn2)
-        self._sync_expr_row()
 
         # 导出 / 删除
         self.selection_count = QLabel()
@@ -587,6 +614,7 @@ class ChannelEditorDialog(QDialog):
         self._cards.setDirection(QBoxLayout.TopToBottom if stacked else QBoxLayout.LeftToRight)
         compact = self.height() < 675 or self.width() < 1120
         self._short = self.height() < 610
+        self.variables.set_compact(self._short)
         self.lbl_expr_hint.setVisible(not self._short and self.combo_op2.currentIndex() == self.CUSTOM_OP_INDEX)
         gap = 12 if compact else 18
         vertical = 8 if self._short else gap
@@ -603,6 +631,9 @@ class ChannelEditorDialog(QDialog):
             card.setSpacing(spacing)
 
     def _edit_alignment(self):
+        if self._multi_settings.methods:
+            self._multi_settings.edit()
+            return
         grid = self.combo_grid.currentIndex()
         method = self.combo_alignment.currentIndex()
         step = self.edit_grid_step.text()
@@ -643,6 +674,9 @@ class ChannelEditorDialog(QDialog):
         if fid is None or fid == self.current_fid:
             return
         # Switching files discards the in-flight edit (one file at a time).
+        for dialog in (self._alignment_dialog, self._multi_settings):
+            if dialog.isVisible():
+                dialog.reject()
         self.current_fid = fid
         self.fd = self._files.get(fid)
         self.new_channels = {}
@@ -655,6 +689,13 @@ class ChannelEditorDialog(QDialog):
         """Refill source/A/B combos + delete list from the current fd, and
         reset the title and 新增 count. Called at construction and on every
         file switch."""
+        self.variables.reset()
+        self._multi_settings.configure({})
+        self._unit_manual = False
+        self._custom_draft = None
+        self.edit_name2.clear()
+        with QSignalBlocker(self.combo_op2):
+            self.combo_op2.setCurrentIndex(0)
         chs = self.fd.get_signal_channels() if self.fd is not None else []
         title = self._file_label(self.fd) if self.fd is not None else ""
         self.setWindowTitle(f"通道编辑 - {title}" if title else "通道编辑")
@@ -679,11 +720,10 @@ class ChannelEditorDialog(QDialog):
             self._append_export_item(ch, checked=True)
         self._sync_export_format_ui()
         self._sync_edit_summary()
-        self._alignment_inputs = ()
+        self._alignment_inputs = {}
         self.combo_grid.setCurrentIndex(0)
         self.edit_grid_step.clear()
-        self._sync_cross_clock_options()
-        self._invalidate_expression_check()
+        self._sync_expr_row()
 
     def refresh_theme(self):
         self._paint_export_list_on_white(self.list_export)
@@ -817,16 +857,17 @@ class ChannelEditorDialog(QDialog):
         if not channels:
             QMessageBox.information(self, "导出", "请先勾选要导出的通道。")
             return
-        if self._exports_independent_time(channels):
-            staged = {name: self._native_staged.get(name, self.new_channels[name])
-                      for name in channels if name in self.new_channels}
+        independent = self._exports_independent_time(channels)
+        if self._is_native_file() and not independent:
+            self._export_native_channels(channels)
+            return
+        staged = {name: self._native_staged.get(name, self.new_channels[name])
+                  for name in channels if name in self.new_channels}
+        if independent or staged:
             self.staged_export_requested.emit(
                 self.current_fid, channels, self.chk_export_time.isChecked(),
                 self.chk_export_range.isChecked(), self._export_format(), staged,
             )
-            return
-        if self._is_native_file():
-            self._export_native_channels(channels)
             return
         self.export_requested.emit(
             self.current_fid, channels,
@@ -919,7 +960,7 @@ class ChannelEditorDialog(QDialog):
         The file itself is unchanged until the dialog is confirmed, so a
         column check alone still sees a channel marked for deletion.
         """
-        if name in self.removed_channels:
+        if name in self.removed_channels and name not in self.new_channels:
             QMessageBox.warning(
                 self,
                 "无法创建",
@@ -943,13 +984,16 @@ class ChannelEditorDialog(QDialog):
     def _column_exists(self, name) -> bool:
         if name in self.new_channels:
             return True
+        if name in self.removed_channels:
+            return False
         if self._is_native_file():
             return name in set(self.fd.get_signal_channels())
         return name in self.fd.data.columns or name in self.fd.logical_channels
 
     def _drop_combo_names(self, names):
         drop = {str(name) for name in names}
-        for combo in (self.combo_src, self.combo_a, self.combo_b):
+        for combo in (self.combo_src, *self.variables.combos.values()):
+            selected = combo.currentText()
             kept = [
                 combo.itemText(index)
                 for index in range(combo.count())
@@ -961,6 +1005,7 @@ class ChannelEditorDialog(QDialog):
             combo.clear()
             if kept:
                 combo.addItems(kept)
+            combo.setCurrentIndex(combo.findText(selected) if selected not in drop else -1)
             combo.blockSignals(False)
             combo.setToolTip(combo.currentText())
 
@@ -996,16 +1041,76 @@ class ChannelEditorDialog(QDialog):
         self._register_new(name, values, entry.unit)
 
     def _sync_expr_row(self, *_):
-        """Show the 表达式 row only for the 自定义 operation."""
-        custom = self.combo_op2.currentIndex() == self.CUSTOM_OP_INDEX
-        for w in (self.lbl_expr, self._expr_row, self.edit_expr,
-                  self.btn_expr_check):
-            w.setVisible(custom)
+        keys = self.variables.keys()
+        op = self.combo_op2.currentIndex()
+        custom = op == self.CUSTOM_OP_INDEX
+        binary = op in (1, 2, 3)
+        full = len(keys) == len(CHANNEL_VARIABLES)
+        self.btn_add_channel.setEnabled(not binary and not full)
+        self.btn_add_channel.setToolTip(
+            "多路减、乘、除请使用自定义表达式" if binary else
+            "已达 24 路上限" if full else "添加下一路输入通道"
+        )
+        self.variable_count.setText("仅限两路，可改用自定义" if binary else f"{len(keys)} / 24 路")
+        with QSignalBlocker(self.combo_op2):
+            for index in (1, 2, 3):
+                self.combo_op2.model().item(index).setEnabled(len(keys) == 2)
+            for index, dual, multi in ((0, "A + B", "求和"), (4, "max(A,B)", "最大值"),
+                                       (5, "min(A,B)", "最小值")):
+                self.combo_op2.setItemText(index, dual if len(keys) == 2 else multi)
+        self.edit_expr.setReadOnly(not custom)
         self.lbl_expr_hint.setVisible(custom and not self._short)
+        with QSignalBlocker(self.edit_expr):
+            if custom:
+                if self._custom_draft is not None:
+                    self.edit_expr.setText(self._custom_draft)
+            else:
+                self.btn_expr_help.setChecked(False)
+                if binary:
+                    formula = ("A-B", "A*B", "A/B")[op - 1]
+                else:
+                    fn = (_DUAL_FNS + (None, "avg", "range", "norm"))[op]
+                    formula = expand_multi_expression(fn, keys)
+                self.edit_expr.setText(formula)
+                self.edit_expr.setCursorPosition(0)
+        previous = self.combo_op2
+        for key in keys:
+            combo = self.variables.combos[key]
+            self.setTabOrder(previous, combo)
+            previous = combo
+            if key in self.variables.remove_buttons:
+                previous = self.variables.remove_buttons[key]
+                self.setTabOrder(combo, previous)
+        self.setTabOrder(previous, self.btn_add_channel)
+        self.setTabOrder(self.btn_add_channel, self.edit_expr)
         self._sync_cross_clock_options()
-        if not custom:
-            # Leaving 自定义 takes the help card with it.
-            self.btn_expr_help.setChecked(False)
+
+    def _expression_edited(self, text):
+        if self.combo_op2.currentIndex() == self.CUSTOM_OP_INDEX:
+            self._custom_draft = text
+        self._sync_cross_clock_options()
+
+    def _mark_unit_manual(self):
+        self._unit_manual = True
+
+    def _sync_unit(self):
+        if self._unit_manual:
+            return
+        op = self.combo_op2.currentIndex()
+        unit = ""
+        if self.fd is not None and op != self.CUSTOM_OP_INDEX:
+            units = [self._unit_of(c.currentText()) for c in self.variables.combos.values()]
+            if len(set(units)) == 1:
+                unit = units[0]
+            elif op == 3:
+                unit = "/".join(units)
+        with QSignalBlocker(self.edit_unit2):
+            self.edit_unit2.setText(unit)
+
+    def _reset_output(self):
+        self.edit_name2.clear()
+        self._unit_manual = False
+        self._sync_unit()
 
     def _toggle_expr_help(self, checked):
         """Open / close the pinnable, draggable expression help card."""
@@ -1027,7 +1132,7 @@ class ChannelEditorDialog(QDialog):
         self._expr_help_popup.show_beside(self.btn_expr_help)
 
     def hideEvent(self, event):
-        for settings in (self._alignment_dialog, self._export_dialog):
+        for settings in (self._alignment_dialog, self._multi_settings, self._export_dialog):
             if not sip.isdeleted(settings) and settings.isVisible():
                 settings.reject()
         self._invalidate_expression_check()
@@ -1083,7 +1188,9 @@ class ChannelEditorDialog(QDialog):
     def _independent_record(self, name):
         if self.fd is None:
             return None
-        return self._native_staged.get(name) or self.fd.logical_channels.get(name)
+        if name in self.new_channels:
+            return self._native_staged.get(name)
+        return self.fd.logical_channels.get(name)
 
     def _evaluate_entry(self, entry):
         if (self._is_native_file() or entry.fn == "time_shift" or
@@ -1104,53 +1211,128 @@ class ChannelEditorDialog(QDialog):
         if record is not None:
             return None, record["representation"]
         channel = self.fd.native_store.channel(name)
-        if channel.support_status == "enum":
+        if channel.support_status == "enum" or channel.conversion == "enum":
             return "zoh", "raw"
         kind = getattr(getattr(channel.physical, "dtype", None), "kind", None)
         if kind == "b":
             return "zoh", "physical"
         return ("linear" if kind == "f" else None), "physical"
 
+    def _input_facts(self, name):
+        record = self._independent_record(name)
+        if record is not None or self._is_native_file():
+            facts = (record["sampling"] if record is not None
+                     else self.fd.native_store.axis(self._staged_axis(name)).sampling)
+            hz, estimated = facts.fs_hz, facts.status == "estimated"
+        else:
+            source = getattr(self.fd, "_time_source", "")
+            hz = getattr(self.fd, "fs", None) if source not in ("", "generated") else None
+            estimated = getattr(self.fd, "sampling_estimate", None) is not None
+        rate = "未知"
+        if hz and np.isfinite(hz) and hz > 0:
+            rate = ("约 " if estimated else "") + f"{hz:.5g} Hz"
+        return " · ".join(filter(None, (self._unit_of(name), rate)))
+
     def _sync_cross_clock_options(self, *_):
-        inputs = ()
-        if self._is_native_file():
-            a, b = self.combo_a.currentText(), self.combo_b.currentText()
-            if (
-                a != b
-                and self.combo_a.findText(a) >= 0 and self.combo_b.findText(b) >= 0
-                and self._staged_axis(a) != self._staged_axis(b)
-            ):
-                inputs = (a, b)
-        if inputs != self._alignment_inputs:
-            self._alignment_inputs = inputs
-            defaults = tuple(self._method_default(name)[0] for name in inputs)
+        self._sync_unit()
+        try:
+            keys = channel_variables(self.edit_expr.text())
+        except ExpressionError:
+            keys = None
+        bindings = {}
+        details = {}
+        selected = {}
+        for key, combo in self.variables.combos.items():
+            name = combo.currentText()
+            if self.fd is None or not name or combo.findText(name) < 0:
+                self.variables.describe(key, "", "请从列表中选择通道")
+                continue
+            facts = self._input_facts(name)
+            selected[key] = name
+            self.variables.describe(key, facts, f"{name}\n{self._file_label(self.fd)} · {facts}")
+            if keys and key in keys:
+                bindings[key] = name
+                if self._is_native_file():
+                    details[key] = (name, facts, *self._method_default(name))
+        complete = keys is not None and len(keys) == len(bindings)
+        if not complete:
+            # Discard a detached binding now. A later row/channel generation
+            # may have the same letter and name as the one just deleted.
+            active = selected if keys is None else bindings
+            self._multi_settings.discard_unbound(active)
+            for key, (name, _) in self._alignment_inputs.items():
+                if active.get(key) != name:
+                    self._alignment_inputs[key] = (None, None)
+                    if self.combo_grid.currentData() == key.lower():
+                        self.combo_grid.setCurrentIndex(-1)
+            self._alignment_controls.hide()
+            self._invalidate_expression_check()
+            return
+        cross = len({self._staged_axis(name) for name in bindings.values()}) > 1
+        multi = cross and any(k not in "AB" for k in keys)
+        inputs = bindings if cross and not multi else {}
+        # A formula may temporarily stop referencing C. Preserve the settings
+        # for unchanged bindings when switching to/from the legacy A/B form.
+        inherited = None
+        if inputs != {k: name for k, (name, _) in self._alignment_inputs.items()}:
+            target, step, carried = self._multi_settings.selections()
+            if self._alignment_inputs:
+                target = self.combo_grid.currentData()
+                target = target.upper() if target in ("a", "b") else target
+                step = self.edit_grid_step.text()
+                # The legacy combo cannot display a partial method pair.
+                # Keep the untouched method for a later switch to multi.
+                methods = self.combo_alignment.currentData()
+                carried = self._alignment_inputs.copy()
+                if methods:
+                    for key, method in zip("AB", methods):
+                        carried[key] = (carried[key][0], method)
+                inherited = (target, step, carried)
+            self._alignment_inputs = {}
+            for key, name in inputs.items():
+                old, method = carried.get(key, (None, None))
+                chosen = method if old == name and method else details[key][2]
+                self._alignment_inputs[key] = (name, chosen)
+            defaults = tuple(method for _, method in self._alignment_inputs.values())
+            if not inputs or not carried:
+                target, step = "fastest", ""
+            elif target in carried:
+                target = target.lower() if bindings.get(target) == carried[target][0] else None
+            for i in range(1, self.combo_alignment.count()):
+                pair = self.combo_alignment.itemData(i)
+                enabled = all(details[k][3] != "raw" or method == "zoh"
+                              for k, method in zip("AB", pair) if k in details)
+                self.combo_alignment.model().item(i).setEnabled(enabled)
             index = next(
                 (i for i in range(1, self.combo_alignment.count())
                  if self.combo_alignment.itemData(i) == defaults), 0,
             )
             self.combo_alignment.setCurrentIndex(index)
-        show = bool(inputs)
-        if show and self.combo_op2.currentIndex() == self.CUSTOM_OP_INDEX:
-            try:
-                used = {name.lower() for name in expression_names(self.edit_expr.text())}
-            except ExpressionError:
-                used = set()
-            show = {"a", "b"} <= used
-        self._alignment_controls.setVisible(show)
+            self.combo_grid.setCurrentIndex(self.combo_grid.findData(target))
+            self.edit_grid_step.setText(step)
+        self._multi_settings.configure({k: details[k] for k in keys} if multi else {},
+                                       inherited=inherited)
+        self._alignment_controls.setVisible(cross)
         self._sync_fixed_step()
 
     def _sync_fixed_step(self, *_):
-        fixed = self.combo_grid.currentData() == "fixed"
-        grid = self.combo_grid.currentText()
-        if fixed and self.edit_grid_step.text().strip():
-            grid = f"{self.edit_grid_step.text().strip()} s"
-        method = self.combo_alignment.currentText() if self.combo_alignment.currentData() else "请选择对齐方法"
-        self._alignment_controls.setText(f"{grid} · {method.removeprefix('A、B ')}")
-        self._alignment_dialog.ok.setEnabled(
-            bool(self.combo_alignment.currentData()) and (not fixed or self._grid_step() is not None)
-        )
-        self.lbl_grid_step.setVisible(fixed)
-        self.edit_grid_step.setVisible(fixed)
+        if self._multi_settings.methods:
+            summary = self._multi_settings.summary()
+        else:
+            fixed = self.combo_grid.currentData() == "fixed"
+            grid = self.combo_grid.currentText() or "请重新选择计算栅格"
+            if fixed and self.edit_grid_step.text().strip():
+                grid = f"{grid} {self.edit_grid_step.text().strip()} s"
+            method = self.combo_alignment.currentText() if self.combo_alignment.currentData() else "请选择对齐方法"
+            summary = f"{grid} · {method.removeprefix('A、B ')}"
+            self._alignment_dialog.ok.setEnabled(
+                bool(self.combo_grid.currentData() and self.combo_alignment.currentData())
+                and (not fixed or self._grid_step() is not None)
+            )
+            self.lbl_grid_step.setVisible(fixed)
+            self.edit_grid_step.setVisible(fixed)
+        self._alignment_controls.setText(summary)
+        self._alignment_controls.setToolTip(f"计算栅格与对齐方法\n{summary}")
         self._invalidate_expression_check()
 
     def _grid_step(self):
@@ -1169,6 +1351,8 @@ class ChannelEditorDialog(QDialog):
         if not methods:
             raise RecipeError("cross_clock_method")
         grid = self.combo_grid.currentData()
+        if not grid:
+            raise RecipeError("expression_error", "请重新选择计算栅格")
         step = None
         if grid == "fixed":
             step = self._grid_step()
@@ -1225,9 +1409,12 @@ class ChannelEditorDialog(QDialog):
     def _register_new(self, name, values, unit):
         self.new_channels[name] = (values, unit)
         self._sync_edit_summary(name)
-        self.combo_src.addItem(name)
-        self.combo_a.addItem(name)
-        self.combo_b.addItem(name)
+        for combo in (self.combo_src, *self.variables.combos.values()):
+            with QSignalBlocker(combo):
+                empty = not combo.currentText()
+                combo.addItem(name)
+                if empty:
+                    combo.setCurrentIndex(-1)
         self._append_export_item(name, checked=True)
         self._apply_export_filters()
         self._sync_export_format_ui()
@@ -1273,10 +1460,16 @@ class ChannelEditorDialog(QDialog):
         self._expr_check_runner.invalidate()
         self._expr_check_context = None
         self._expr_check_message = None
-        self._expr_create_pending = False
+        self._set_pending_output(None)
+        self._checked_grid = ""
         self._hide_expression_tip()
         self._set_expression_check_state("")
         self.btn_create_dual.setEnabled(True)
+
+    def _set_pending_output(self, output):
+        self._pending_output = output
+        for control in (self.btn_ok, self.edit_name2, self.edit_unit2, self.btn_create_single):
+            control.setEnabled(output is None)
 
     def _expression_context(self):
         fd = self.fd
@@ -1291,7 +1484,11 @@ class ChannelEditorDialog(QDialog):
             revision = fd.time_axis_revision
         return (
             self.current_fid, id(fd) if fd is not None else None, data_id, revision,
-            self.edit_expr.text(), self.combo_a.currentText(), self.combo_b.currentText(),
+            self.combo_op2.currentIndex(), self.edit_expr.text(),
+            tuple((k, c.currentText(), id(self.new_channels.get(c.currentText())),
+                   id(self._independent_record(c.currentText())))
+                  for k, c in self.variables.combos.items()),
+            self._multi_settings.context(),
             self.combo_grid.currentData(), self.combo_alignment.currentData(), self.edit_grid_step.text(),
         )
 
@@ -1305,71 +1502,104 @@ class ChannelEditorDialog(QDialog):
         self._start_expression_check(create=False)
 
     def _start_expression_check(self, *, create):
+        if self._pending_output is not None:
+            return
         self._invalidate_expression_check()
         self.btn_expr_help.setChecked(False)
         token = self._expr_check_token
         self._expr_check_context = self._expression_context()
-        self._expr_create_pending = create
         self._set_expression_check_state("busy", "正在检查表达式", "使用当前文件全量数据")
         self.btn_create_dual.setEnabled(False)
         expr = self.edit_expr.text().strip()
         try:
-            used = {name.lower() for name in expression_names(expr)}
             if self.fd is None:
                 raise ExpressionError("请先选择源文件")
-            a = self.combo_a.currentText() if "a" in used else None
-            b = self.combo_b.currentText() if "b" in used else None
-            for key, name in (("A", a), ("B", b)):
-                if key.lower() in used and (
-                    name in self.removed_channels or not self._column_exists(name)
-                ):
-                    raise ExpressionError(f"通道{key} 不存在")
-            # Workers only see owned snapshots, never a live dataframe or
-            # staged array that can disappear on a file change.
-            if self._is_native_file():
-                options = self._native_binary_options(a, b)
-                if options.get("cross_clock") is not None:
-                    entry = make_expression("预览", "", expr, a, b, **options)
-                    aligned, _revisions = prepare_native_cross_clock(self.fd, entry, self._native_staged)
-                    self._expr_check_runner.submit(
-                        token, expr, aligned.time, {"A": aligned.a, "B": aligned.b},
-                    )
-                    return
-                from ...io.signal_access import read_logical_channel, read_signal
-                name = a or b or self.combo_a.currentText() or self.combo_b.currentText()
-                series = (read_logical_channel(self._native_staged[name])
-                          if name in self._native_staged else read_signal(self.fd, name))
-                if len(series.segments) > 1:
-                    raise ExpressionError("已知缺口不能跨接。请选择段后再计算")
-                t = np.array(series.time, copy=True)
-            elif any(self._independent_record(name) is not None for name in (a, b)):
-                inputs = [read_derive_input(self.fd, name, staged=self._native_staged,
-                                           table_staged=self.new_channels)
-                          for name in (a, b) if name is not None]
-                first = inputs[0]
-                if any(not np.array_equal(first.time, item.time) for item in inputs[1:]):
-                    raise RecipeError("independent_clock")
-                if len(first.segments) > 1:
-                    raise RecipeError("known_gap")
-                t = np.array(first.time, copy=True)
+            bindings = {}
+            for key in channel_variables(expr):
+                combo = self.variables.combos.get(key)
+                if combo is None:
+                    raise ExpressionError(f"缺少变量 {key}，请添加并选择通道或修改表达式")
+                name = combo.currentText()
+                if (not name or combo.findText(name) < 0
+                        or not self._column_exists(name)):
+                    raise ExpressionError(f"通道{key} 不存在，请从列表中选择")
+                bindings[key] = name
+            if self._is_native_file() and not bindings:
+                raise ExpressionError("请引用至少一个输入通道以确定计算时间轴")
+            op = self.combo_op2.currentIndex()
+            shortcut = len(self.variables.combos) == 2 and 0 <= op < len(_DUAL_FNS)
+            default_name = (f"{_DUAL_FNS[op]}_{bindings['A']}_{bindings['B']}"
+                            if shortcut else self._auto_expr_name(expr))
+            name = self._unique_name(self.edit_name2.text().strip() or default_name)
+            unit = self.edit_unit2.text().strip()
+            if any(k not in "AB" for k in bindings):
+                alignment = (self._multi_settings.alignment()
+                             if self._multi_settings.methods else {"mode": "direct"})
+                entry = build_multi_entry(
+                    self.fd, name, unit, expr, bindings, alignment,
+                    staged=self._native_staged, table_staged=self.new_channels,
+                )
+                prepared = prepare_multi_inputs(
+                    self.fd, entry, self._native_staged, table_staged=self.new_channels,
+                    reserved_bytes=self._expr_check_runner.reserved_bytes,
+                )
+                if create:
+                    self._set_pending_output((entry, prepared))
+                self._checked_grid = (f"{prepared.grid_var} 的时钟" if prepared.grid_var
+                                      else "固定步长" if alignment["mode"] == "cross_clock" else "同一时间轴")
+                self._expr_check_runner.submit(
+                    token, expr, prepared.time, prepared.channels, multi=True,
+                    reserved_bytes=prepared.reserved_bytes,
+                )
+                return
+            a, b = bindings.get("A"), bindings.get("B")
+            options = self._native_binary_options(a, b) if self._is_native_file() else {}
+            entry = (make_dual(name, unit, _DUAL_FNS[op], a, b, **options) if shortcut
+                     else make_expression(name, unit, expr, a, b, **options))
+            if create:
+                self._set_pending_output((entry, None))
+            dual = make_dual("预览", unit, entry.fn, "A", "B") if shortcut else None
+            preserve_gaps = False
+            self._checked_grid = "同一时间轴"
+            if entry.cross_clock is not None:
+                aligned, _revisions = prepare_native_cross_clock(self.fd, entry, self._native_staged)
+                self._checked_grid = self.combo_grid.currentText()
+                t = aligned.time
+                channels = {"A": aligned.a, "B": aligned.b}
             else:
-                t = np.array(self.fd.time_array, copy=True)
-            channels = {}
-            for key, name in (("A", a), ("B", b)):
-                if name is None:
-                    continue
-                try:
-                    raw = self._channel_signal(name)
-                    channels[key] = np.array(raw, copy=True)
-                except (TypeError, ValueError, OverflowError) as exc:
-                    raise ExpressionError(f"通道{key} 必须是数值信号") from exc
+                t, channels, preserve_gaps = self._direct_expression_snapshot(entry, bindings)
         except RecipeError as exc:
             self._expression_check_finished(token, None, ExpressionError(_recipe_error_text(exc)))
             return
         except (ExpressionError, MemoryError) as exc:
             self._expression_check_finished(token, None, exc)
             return
-        self._expr_check_runner.submit(token, expr, t, channels)
+        self._expr_check_runner.submit(token, expr, t, channels, dual=dual, preserve_gaps=preserve_gaps)
+
+    def _direct_expression_snapshot(self, entry, bindings):
+        if self._is_native_file() or any(
+            self._independent_record(name) is not None for name in bindings.values()
+        ):
+            inputs, invalid = prepare_direct_inputs(
+                self.fd, entry, self._native_staged, table_staged=self.new_channels,
+            )
+            first = next(iter(inputs.values()))
+            if len(first.segments) > 1:
+                raise RecipeError("known_gap")
+            channels = {}
+            for key, name in bindings.items():
+                values = np.array(inputs[name].values, dtype=float, copy=True)
+                values[invalid] = np.nan
+                channels[key] = values
+            return np.array(first.time, copy=True), channels, True
+        t = np.array(self.fd.time_array, copy=True)
+        channels = {}
+        for key, name in bindings.items():
+            try:
+                channels[key] = np.array(self._channel_signal(name), copy=True)
+            except (TypeError, ValueError, OverflowError) as exc:
+                raise ExpressionError(f"通道{key} 必须是数值信号") from exc
+        return t, channels, False
 
     def _expression_check_finished(self, token, result, error):
         if token != self._expr_check_token:
@@ -1377,7 +1607,10 @@ class ChannelEditorDialog(QDialog):
         if self._expr_check_context != self._expression_context():
             self._invalidate_expression_check()
             return
-        create, self._expr_create_pending = self._expr_create_pending, False
+        pending = self._pending_output
+        self._set_pending_output(None)
+        if isinstance(error, RecipeError):
+            error = ExpressionError(_recipe_error_text(error))
         if error is not None:
             if isinstance(error, ExpressionError):
                 self._expr_check_message = ("检查未通过", str(error), "error")
@@ -1397,40 +1630,36 @@ class ChannelEditorDialog(QDialog):
         n = result.values.size
         if result.ok:
             title, state = "检查通过", "ok"
-            body = f"当前文件全量试算，{n:,} / {n:,} 点有效。"
+            keys = channel_variables(self.edit_expr.text())
+            body = f"{'、'.join(keys) or '时间轴'} · {self._checked_grid} · {n:,} 点有效。"
             if np.all(result.values == result.values[0]):
                 body += "结果为常量通道。"
-            used = {name.lower() for name in expression_names(self.edit_expr.text())}
-            if {"a", "b"} <= used and self.combo_a.currentText() == self.combo_b.currentText():
-                body += "A、B 绑定同一通道。"
         else:
             title, state = "检查发现无效点" if result.can_create else "检查未通过", "error"
             body = (f"{result.invalid_count:,} / {n:,} 点为 NaN/Inf，"
                     f"首个在第 {result.first_invalid_index + 1:,} 点，t = {result.first_invalid_time:.9g} s。")
             body += "仍可创建，曲线在无效点处断开。" if result.can_create else "结果全部无效，无法创建。"
+        names = [self.variables.combos[k].currentText() for k in channel_variables(self.edit_expr.text())]
+        if len(names) != len(set(names)):
+            body += "多个变量绑定同一通道。"
+        if len({self._unit_of(name) for name in names}) > 1:
+            body += "输入单位不一致，请核对结果单位。"
         if result.input_invalid_counts:
             body += "输入无效点：" + "、".join(f"{key}={count:,}" for key, count in result.input_invalid_counts.items()) + "。"
         self._expr_check_message = (title, body, state)
         self._set_expression_check_state(state, title, body)
         self.btn_create_dual.setEnabled(result.can_create)
         self._show_expression_tip()
-        if create and result.can_create:
-            expr = self.edit_expr.text().strip()
-            used = {item.lower() for item in expression_names(expr)}
-            name = self._unique_name(
-                self.edit_name2.text().strip() or self._auto_expr_name(expr)
-            )
+        if pending and result.can_create:
+            entry, prepared = pending
+            name = entry.name
             try:
-                left = self.combo_a.currentText() if "a" in used else None
-                right = self.combo_b.currentText() if "b" in used else None
-                if self._is_native_file():
-                    entry = make_expression(
-                        name, "", expr, left, right,
-                        **self._native_binary_options(left, right),
-                    )
+                if prepared is None:
+                    values = self._evaluate_entry(entry)
                 else:
-                    entry = make_expression(name, "", expr, left, right)
-                values = self._evaluate_entry(entry)
+                    values = result.values
+                    if prepared.independent:
+                        self._native_staged[name] = multi_result_record(entry, prepared, values)
             except RecipeError as exc:
                 self._expr_check_message = ("检查未通过", _recipe_error_text(exc), "error")
                 title, body, state = self._expr_check_message
@@ -1439,8 +1668,8 @@ class ChannelEditorDialog(QDialog):
                 self._show_expression_tip()
                 return
             self._edit_log.record_derive(entry)
-            self._register_new(name, values, "")
-            self.edit_name2.clear()
+            self._register_new(name, values, entry.unit)
+            self._reset_output()
 
     @staticmethod
     def _auto_expr_name(expr):
@@ -1452,39 +1681,15 @@ class ChannelEditorDialog(QDialog):
         ch_a = self.combo_a.currentText()
         ch_b = self.combo_b.currentText()
         op = self.combo_op2.currentIndex()
-        if op == self.CUSTOM_OP_INDEX:
-            self._create_expression(ch_a, ch_b)
+        if not self.btn_create_dual.isEnabled():
             return
-        if self._warn_if_source_unavailable(ch_a) or self._warn_if_source_unavailable(ch_b):
-            return
-        if op < 0 or op >= len(_DUAL_FNS):
+        if op < 0 or op >= self.combo_op2.count():
             QMessageBox.warning(self, "无法创建", "不支持的运算类型")
             return
-        name = self.edit_name2.text().strip() or f"{_DUAL_FNS[op]}_{ch_a}_{ch_b}"
-        name = self._unique_name(name)
-        unit_a = self._unit_of(ch_a)
-        unit_b = self._unit_of(ch_b)
-        if unit_a == unit_b:
-            unit = unit_a
-        elif op == 3:
-            unit = f"{unit_a}/{unit_b}"
-        else:
-            unit = ""
-        try:
-            if self._is_native_file():
-                entry = make_dual(
-                    name, unit, _DUAL_FNS[op], ch_a, ch_b,
-                    **self._native_binary_options(ch_a, ch_b),
-                )
-            else:
-                entry = make_dual(name, unit, _DUAL_FNS[op], ch_a, ch_b)
-            values = self._evaluate_entry(entry)
-        except RecipeError as exc:
-            QMessageBox.critical(self, "错误", _recipe_error_text(exc))
-            return
-        self._edit_log.record_derive(entry)
-        self._register_new(name, values, unit)
-        self.edit_name2.clear()
+        if len(self.variables.combos) == 2 and op < len(_DUAL_FNS):
+            if self._warn_if_source_unavailable(ch_a) or self._warn_if_source_unavailable(ch_b):
+                return
+        self._create_expression(ch_a, ch_b)
 
     def _remove(self):
         sel = [

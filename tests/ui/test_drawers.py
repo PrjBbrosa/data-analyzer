@@ -93,16 +93,31 @@ def test_channel_editor_three_cards_fill_rows_and_stack_on_narrow_screen(qapp, q
         def right(widget):
             return pos(widget).x() + widget.width()
 
-        assert pos(inner.combo_src).y() == pos(inner.combo_a).y()
+        assert pos(inner.combo_src).y() == pos(inner.combo_op2).y()
+        assert pos(inner.combo_op2).y() < pos(inner.combo_a).y() < pos(inner.combo_b).y()
         assert right(inner.combo_src) < pos(inner.combo_a).x()
         assert right(inner.combo_a) < pos(inner.list_export).x()
         assert right(inner.list_export) < drawer.width()
         for group in ((inner.combo_src, inner.combo_op, inner.spin_p, inner.btn_create_single),
-                      (inner.combo_a, inner.combo_b, inner.combo_op2, inner.edit_name2,
-                       inner.btn_create_dual)):
+                      (inner.combo_op2, inner.variables, inner.edit_unit2,
+                       inner._expr_row, inner.btn_create_dual)):
             assert group[0].width() >= 270  # 1000px window, three cards incl. gutters
             assert all(abs(right(w) - right(group[0])) <= 1 for w in group)
+        assert right(inner.combo_a) == right(inner.combo_b)
+        assert pos(inner.edit_name2).x() == pos(inner.combo_op2).x()
+        assert right(inner.edit_name2) < pos(inner.edit_unit2).x()
+        assert pos(inner.edit_name2).y() == pos(inner.edit_unit2).y()
         assert pos(inner.btn_create_single).y() == pos(inner.btn_create_dual).y()
+        inner.btn_add_channel.click()
+        inner.variables.combos["C"].setCurrentText("shortB")
+        qapp.processEvents()
+        assert len({right(combo) for combo in inner.variables.combos.values()}) == 1
+        for key, combo in inner.variables.combos.items():
+            facts = inner.variables._metadata[key]
+            assert facts.isVisible() and facts.text() == "未知"
+            assert right(combo) < pos(facts).x() < right(facts) <= right(inner.combo_op2)
+        inner.variables.remove_buttons["C"].click()
+        qapp.processEvents()
         assert not inner._scroll.verticalScrollBar().maximum()
         assert inner.btn_param_help.text() == "参数说明"
         assert inner.btn_expr_help.text() == "表达式说明"
@@ -111,7 +126,8 @@ def test_channel_editor_three_cards_fill_rows_and_stack_on_narrow_screen(qapp, q
         assert not drawer.windowFlags() & Qt.WindowContextHelpButtonHint
         drawer.resize(1220, 620)
         qapp.processEvents()
-        assert min(inner.combo_src.width(), inner.combo_a.width()) > 280
+        assert min(inner.combo_src.width(), inner.combo_op2.width()) > 280
+        assert inner.combo_a.width() > 235
         drawer.resize(580, 500)
         qapp.processEvents()
         assert pos(inner.combo_src).y() < pos(inner.combo_a).y() < pos(inner.list_export).y()
@@ -149,10 +165,13 @@ def test_channel_editor_combos_have_full_name_tooltip(qapp, qtbot):
     # Initial selection (first channel) gets a seeded tooltip even though
     # signals were blocked during the populate refill.
     for combo in (inner.combo_src, inner.combo_a, inner.combo_b):
-        assert combo.toolTip() == "nominalSteerTorque_xds16", (
+        assert combo.toolTip().splitlines()[0] == "nominalSteerTorque_xds16", (
             f"{type(combo).__name__} initial tooltip={combo.toolTip()!r} should "
             f"be the full current channel name"
         )
+
+    for combo in (inner.combo_a, inner.combo_b):
+        assert combo.toolTip().splitlines()[1] == "x · 未知"
 
     # Changing the selection updates the tooltip via currentTextChanged.
     inner.combo_src.setCurrentText("shortB")

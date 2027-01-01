@@ -30,9 +30,11 @@ from ..ui_kit.themes.active import SURFACE_COLORS, WORKSPACE_COLORS
 # ---------------------------------------------------------------------------
 
 HELP_TITLE = "表达式帮助"
-HELP_SUBTITLE = "A = 通道A　B = 通道B　t = 时间"
+HELP_SUBTITLE = "A = 通道A　B = 通道B　C = 通道C　t = 时间（秒）"
 
 EXAMPLES = (
+    ("sqrt(A^2 + B^2 + C^2)", "三轴合成"),
+    ("(A + B + C + D) / 4", "四路逐点平均"),
     ("sqrt(A^2 + B^2)", "合成幅值"),
     ("(A - B) * 0.5 + 1.2", "括号与系数"),
     ("A / max(abs(B), 0.001)", "避免除零"),
@@ -50,10 +52,11 @@ FUNCTION_GROUPS = (
 OPERATORS = "+ - * / // % ^（幂）、比较、& |；常量 pi e"
 
 FOOTNOTES = (
-    "点 ✓ 检查全量数据；绿为通过，红为发现问题",
-    "再次点检查按钮看原因；修改公式或源后需重查",
-    "名称留空时按公式自动命名",
-    "inf / nan 处曲线断开，不会拉爆 Y 轴",
+    "点「添加通道」增加变量，最多 24 路，跳过 E、T。",
+    "移除变量后其他字母不变。只计算公式中引用的通道。",
+    "mean(A) 求 A 整段的均值。逐点平均见上方示例。",
+    "点 ✓ 检查全量数据，再点查看详情。修改输入后请重查。",
+    "单位只标注结果，不换算数值。inf / nan 处曲线断开。",
 )
 
 # Hand-wrapped so the app-wide glass tooltip (which sizes to its longest line)
@@ -416,7 +419,7 @@ class ReferenceHelpPopup(QWidget):
 
 
 class ExpressionHelpPopup(ReferenceHelpPopup):
-    """表达式帮助 card behind the dual-op ``?`` badge."""
+    """表达式帮助 card in the multi-channel editor."""
 
     TITLE = HELP_TITLE
     SUBTITLE = HELP_SUBTITLE

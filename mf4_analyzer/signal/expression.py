@@ -17,8 +17,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from .numeric_precision import integers_exact_in_float64
+
 __all__ = [
     "ExpressionError",
+    "CHANNEL_VARIABLES",
+    "channel_variables",
+    "uses_cumulative",
+    "workspace_copies",
     "CONSTANTS",
     "FUNCTIONS",
     "normalize",
@@ -34,6 +40,9 @@ __all__ = [
 MAX_LENGTH = 2000
 MAX_NODES = 400
 MAX_POW_EXPONENT = 1024
+
+# Aliases are case insensitive. E and T already mean Euler's number and time.
+CHANNEL_VARIABLES = "ABCDFGHIJKLMNOPQRSUVWXYZ"
 
 
 class ExpressionError(ValueError):
@@ -208,7 +217,7 @@ def referenced_names(expr: str) -> set:
     """
     tree = _parse(expr)
     called = {
-        node.func.id
+        node.func
         for node in ast.walk(tree)
         if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
     }
@@ -216,9 +225,48 @@ def referenced_names(expr: str) -> set:
         node.id
         for node in ast.walk(tree)
         if isinstance(node, ast.Name)
-        and node.id not in called
+        and node not in called
         and node.id.lower() not in CONSTANTS
     }
+
+
+def channel_variables(expr: str) -> tuple[str, ...]:
+    """Actual input aliases, independent of the order in which they appear."""
+    names = {n for n in referenced_names(expr) if n.lower() not in {"t", "time"}}
+    unknown = sorted(n for n in names if len(n) != 1 or n.upper() not in CHANNEL_VARIABLES)
+    if unknown:
+        raise ExpressionError("未知变量 " + "、".join(unknown))
+    return tuple(sorted({n.upper() for n in names}))
+
+
+def uses_cumulative(expr: str) -> bool:
+    """A cumulative operation must not carry state across acquisition gaps."""
+    return any(
+        isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+        and node.func.id.lower() == "cumsum"
+        for node in ast.walk(_parse(expr))
+    )
+
+
+def workspace_copies(expr: str) -> int:
+    """Bound simultaneously live float vectors, excluding inputs and masks.
+
+    The evaluator visits operands left to right. Argument results remain live
+    until the call returns. A reduction such as min(a,b,c) can hold both its
+    previous accumulator and a new result in addition to its arguments.
+    """
+    def peak(node):
+        if isinstance(node, (ast.Name, ast.Constant)):
+            return 0
+        held = high = 0
+        for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.expr):
+                cost = peak(child)
+                high = max(high, held + cost)
+                held += int(cost > 0)
+        return max(high, held + (2 if isinstance(node, ast.Call) else 1))
+
+    return max(1, peak(_parse(expr).body))
 
 
 def _lookup(name: str, variables, lowered):
@@ -240,11 +288,18 @@ def _resolve_function(name: str):
     return func
 
 
-def _eval_node(node, variables, lowered):
+def _eval_node(node, variables, lowered, multi):
     if isinstance(node, ast.Expression):
-        return _eval_node(node.body, variables, lowered)
+        return _eval_node(node.body, variables, lowered, multi)
 
     if isinstance(node, ast.Constant):
+        if multi and type(node.value) is int:
+            # Promote before NumPy evaluates constant-only subtrees (e.g.
+            # 2^64 in C*2^64). Converting their result cannot undo int64 wrap.
+            number = float(node.value)
+            if number != node.value:
+                raise ExpressionError("整数常量不能精确表示为 float64")
+            return number
         if isinstance(node.value, bool) or isinstance(node.value, (int, float)):
             return node.value
         raise ExpressionError("表达式只能包含数字常量")
@@ -256,7 +311,7 @@ def _eval_node(node, variables, lowered):
         op = _UNARY_OPS.get(type(node.op))
         if op is None:
             raise ExpressionError("不支持的一元运算符")
-        return op(_eval_node(node.operand, variables, lowered))
+        return op(_eval_node(node.operand, variables, lowered, multi))
 
     if isinstance(node, ast.BinOp):
         op = _BIN_OPS.get(type(node.op))
@@ -264,8 +319,8 @@ def _eval_node(node, variables, lowered):
             raise ExpressionError("不支持的运算符")
         if isinstance(node.op, ast.Pow):
             _check_exponent(node.right)
-        left = _eval_node(node.left, variables, lowered)
-        right = _eval_node(node.right, variables, lowered)
+        left = _eval_node(node.left, variables, lowered, multi)
+        right = _eval_node(node.right, variables, lowered, multi)
         return op(left, right)
 
     if isinstance(node, ast.Compare):
@@ -274,8 +329,8 @@ def _eval_node(node, variables, lowered):
         op = _CMP_OPS.get(type(node.ops[0]))
         if op is None:
             raise ExpressionError("不支持的比较运算符")
-        left = _eval_node(node.left, variables, lowered)
-        right = _eval_node(node.comparators[0], variables, lowered)
+        left = _eval_node(node.left, variables, lowered, multi)
+        right = _eval_node(node.comparators[0], variables, lowered, multi)
         return op(left, right)
 
     if isinstance(node, ast.Call):
@@ -289,7 +344,12 @@ def _eval_node(node, variables, lowered):
         minimum, maximum = _FUNCTION_ARITY[node.func.id.lower()]
         if len(node.args) < minimum or (maximum is not None and len(node.args) > maximum):
             raise ExpressionError(f"函数 “{node.func.id}” 参数数量不对")
-        args = [_eval_node(a, variables, lowered) for a in node.args]
+        args = [_eval_node(a, variables, lowered, multi) for a in node.args]
+        if multi and func is np.round and len(args) == 2:
+            # Decimal places are a scalar integer parameter, not sample data.
+            digits = args[1]
+            if isinstance(digits, (float, np.floating)) and digits.is_integer():
+                args[1] = int(digits)
         if not args:
             raise ExpressionError(f"函数 “{node.func.id}” 至少需要一个参数")
         try:
@@ -324,7 +384,7 @@ def _check_exponent(node):
         raise ExpressionError(f"指数过大（上限 {MAX_POW_EXPONENT}）")
 
 
-def evaluate(expr: str, variables, size=None):
+def evaluate(expr: str, variables, size=None, *, multi=False):
     """Evaluate ``expr`` against ``variables`` and return a float array.
 
     ``variables`` maps names (e.g. ``{"A": arr, "B": arr, "t": time}``) to
@@ -339,7 +399,7 @@ def evaluate(expr: str, variables, size=None):
     tree = _parse(expr)
     lowered = {str(k).lower(): v for k, v in variables.items()}
     with np.errstate(all="ignore"):
-        result = _eval_node(tree, variables, lowered)
+        result = _eval_node(tree, variables, lowered, multi)
         try:
             arr = np.asarray(result, dtype=float)
         except (TypeError, ValueError) as exc:
@@ -377,10 +437,16 @@ class ExpressionCheck:
         return self.invalid_count < self.values.size
 
 
-def _numeric_vector(value, label):
+def _numeric_vector(value, label, *, strict=False, time_axis=False):
     try:
         if np.iscomplexobj(value):
             raise ExpressionError(f"{label} 必须是实数数值信号")
+        if strict:
+            raw = np.asarray(value)
+            if raw.dtype.kind not in ("iuf" if time_axis else "biuf"):
+                raise ExpressionError(f"{label} 必须是实数数值信号")
+            if raw.ndim == 1 and not integers_exact_in_float64(raw):
+                raise ExpressionError(f"{label} 整数不能精确表示为 float64")
         arr = np.asarray(value, dtype=float)
     except ExpressionError:
         raise
@@ -391,41 +457,56 @@ def _numeric_vector(value, label):
     return arr
 
 
-def check_channel_expression(expr: str, time, channels) -> ExpressionCheck:
+def check_channel_expression(expr: str, time, channels, *, multi=False,
+                             preserve_gaps=False) -> ExpressionCheck:
     """Check exactly the arrays used to create a derived channel.
 
-    ``channels`` contains A/B arrays (only referenced channels are required).
+    ``channels`` maps aliases to arrays (only referenced channels are required).
     The existing file time axis is retained without resampling or truncation.
     Empty/non-finite time, nonnumeric/multidimensional/misaligned inputs fail
-    explicitly. Non-finite signal values remain valid input data; their counts
-    are reported separately from invalid output. Scalars broadcast normally.
+    explicitly. A bound alias beyond A/B implies the new multi-input rules,
+    preserving the union of input gaps. For legacy independent clocks,
+    preserve_gaps masks known breaks without changing arithmetic semantics.
     """
-    used = {name.lower() for name in referenced_names(expr)}
-    t = _numeric_vector(time, "时间轴")
+    used = channel_variables(expr)
+    multi = multi or any(k not in ("A", "B") and k in channels for k in used)
+    t = _numeric_vector(time, "时间轴", strict=multi, time_axis=True)
     if not t.size:
         raise ExpressionError("时间轴为空，无法检查表达式")
     if not np.isfinite(t).all():
         raise ExpressionError("时间轴含无效值，无法定位表达式结果")
     variables = {"t": t, "time": t}
     input_invalid = {}
-    for key in ("A", "B"):
-        if key.lower() not in used:
-            continue
+    gaps = None
+    for key in used:
+        if not multi and key not in ("A", "B"):
+            raise ExpressionError(f"未知变量 “{key}”")
         if key not in channels:
             raise ExpressionError(f"通道{key} 不存在")
-        values = _numeric_vector(channels[key], f"通道{key}")
+        values = _numeric_vector(channels[key], f"通道{key}", strict=multi)
         if values.size != t.size:
             raise ExpressionError(f"通道{key} 长度不匹配: {values.size} vs {t.size}")
-        variables[key] = values
-        invalid = int(values.size - np.count_nonzero(np.isfinite(values)))
+        missing = ~np.isfinite(values)
+        invalid = int(np.count_nonzero(missing))
         if invalid:
             input_invalid[key] = invalid
+            if multi or preserve_gaps:
+                if gaps is None:
+                    gaps = missing.copy()
+                else:
+                    gaps |= missing
+                if np.isinf(values).any():
+                    values = values.copy()
+                    values[missing] = np.nan
+        variables[key] = values
     try:
-        result = evaluate(expr, variables, size=t.size)
+        result = evaluate(expr, variables, size=t.size, multi=multi)
     except ExpressionError:
         raise
     except (ValueError, TypeError, OverflowError) as exc:
         raise ExpressionError(f"表达式计算失败，请检查函数参数或数值范围：{exc}") from exc
+    if gaps is not None:
+        result[gaps] = np.nan
     invalid_mask = ~np.isfinite(result)
     count = int(np.count_nonzero(invalid_mask))
     first = int(np.argmax(invalid_mask)) if count else None

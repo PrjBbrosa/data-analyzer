@@ -18,7 +18,8 @@ Stable top-level keys (exactly :data:`PROJECT_PAYLOAD_KEYS`):
   when a row carries a native sampling policy, physical key, alignment
   intent, or suspended channel. 7 is used for cross-clock derive recipes.
   8 is used for time-shift recipes, 9 for multi-output FRF, 10 for a
-  user-specified table layout and 11 for aligned time Views.
+  user-specified table layout, 11 for aligned time Views and 12 for
+  expressions with explicit channel bindings beyond A/B.
 * ``active_file`` — navigator active fid.
 * ``current_mode`` — persisted chart mode (``time`` / analysis sections;
   UltraView is not a source workspace and falls back to ``time`` on load).
@@ -106,7 +107,8 @@ FRF_MULTI_OUTPUT_SCHEMA_VERSION = 9
 # layout and could read other rows as samples, so it must refuse the file.
 TABLE_LAYOUT_SCHEMA_VERSION = 10
 TIME_ALIGNMENT_SCHEMA_VERSION = 11
-SUPPORTED_SCHEMA_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}
+MULTI_EXPRESSION_SCHEMA_VERSION = 12
+SUPPORTED_SCHEMA_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}
 _PERSISTED_RUNTIME_KEYS = frozenset({
     "samples",
     "sample_cache",
@@ -308,9 +310,16 @@ def _has_native_policy(doc: ProjectDocument) -> bool:
     return False
 
 
+def has_multi_expression(edits) -> bool:
+    return any(isinstance(item, dict) and item.get("kind") == "multi_expression"
+               for item in edits or ())
+
+
 def _payload_schema(doc: ProjectDocument) -> int:
     from .analysis_view_state import analysis_payload_has_multi_output
 
+    if any(has_multi_expression(row.channel_edits) for row in doc.files):
+        return MULTI_EXPRESSION_SCHEMA_VERSION
     if any(normalize_alignment(view.get("time_alignment")) for view in doc.views):
         return TIME_ALIGNMENT_SCHEMA_VERSION
     if any(row.table_layout for row in doc.files):
@@ -545,6 +554,10 @@ def load_project_from_json(path) -> ProjectDocument:
     mode = str(raw.get("current_mode", "time"))
     if mode not in _SOURCE_MODES:
         mode = "time"
+    if version < MULTI_EXPRESSION_SCHEMA_VERSION and any(
+        has_multi_expression(row.channel_edits) for row in files
+    ):
+        raise ValueError(f"多通道表达式需要工程格式 {MULTI_EXPRESSION_SCHEMA_VERSION}")
     uv_payload = raw.get("ultraview")
     if uv_payload is not None and not isinstance(uv_payload, dict):
         uv_payload = None

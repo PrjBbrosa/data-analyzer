@@ -196,3 +196,68 @@ def test_runner_coalesces_pending_requests(editor, qtbot, monkeypatch):
     qtbot.waitUntil(lambda: len(finished) == 1)
     assert expressions == ["A+1", "A+3"]
     assert finished[0][0] == 3 and finished[0][2] is None
+
+
+@pytest.mark.parametrize("check_first", [False, True])
+def test_all_invalid_shortcut_cannot_publish(editor, check_first):
+    editor.fd.data.loc[:, "a"] = np.nan
+    editor.combo_op2.setCurrentIndex(0)
+    if check_first:
+        editor.btn_expr_check.click()
+    editor.btn_create_dual.click()
+    assert not editor.new_channels and not editor._edit_log.entries
+    assert not editor.btn_create_dual.isEnabled()
+    assert "全部无效" in editor.btn_expr_check.toolTip()
+
+
+@pytest.mark.parametrize("expr,allowed", [("where(A>0,A,B)", True), ("A+mean(B)", False)])
+def test_independent_preview_uses_same_invalid_mask_as_replay(editor, expr, allowed):
+    from mf4_analyzer.io.channel_edit_log import replay
+    from mf4_analyzer.signal.channel_recipe import make_single
+
+    fd = editor.fd
+    fd.data.loc[1, "a"] = np.nan
+    assert all(r.applied for r in replay(fd, [
+        make_single(n + "1", "", "time_shift", n, 1.) for n in ("a", "b")
+    ]))
+    editor._populate_channels()
+    editor.combo_op2.setCurrentIndex(editor.CUSTOM_OP_INDEX)
+    editor.combo_a.setCurrentText("a1")
+    editor.combo_b.setCurrentText("b1")
+    editor.edit_expr.setText(expr)
+    editor.edit_name2.setText("checked")
+    checks = []
+    editor._expr_check_runner.completed.connect(lambda _, result, err: checks.append(result))
+    editor.btn_expr_check.click()
+    assert checks[-1].invalid_count == (1 if allowed else 20)
+    assert editor.btn_create_dual.isEnabled() == allowed
+    if allowed:
+        editor.btn_create_dual.click()
+        np.testing.assert_equal(checks[0].values, editor.new_channels["checked"][0])
+        assert replay(fd, editor._edit_log.to_json())[0].applied
+        np.testing.assert_equal(checks[0].values, fd.logical_channels["checked"]["values"])
+
+
+def test_excel_exact_column_survives_preview_create_and_replay(qtbot, tmp_path):
+    from mf4_analyzer.io.channel_edit_log import replay
+    from mf4_analyzer.io.loader import DataLoader
+
+    path = tmp_path / "exact.xlsx"
+    pd.DataFrame({"time": [0., 1.], "x": [1., 2.], "x ": [90., 90.],
+                  "y": [20., 20.]}).to_excel(path, index=False)
+    frame, names, units = DataLoader.load_excel(path)
+    fd = FileData(path, frame, names, units, source_metadata=frame.attrs["source_metadata"])
+    dlg = ChannelEditorDialog(None, {"f": fd}, "f")
+    qtbot.addWidget(dlg)
+    dlg.combo_a.setCurrentText("x ")
+    dlg.combo_b.setCurrentText("y")
+    dlg.combo_op2.setCurrentText("逐点平均")
+    dlg.edit_name2.setText("out")
+    checks = []
+    dlg._expr_check_runner.completed.connect(lambda _, result, err: checks.append(result))
+    dlg.btn_expr_check.click()
+    np.testing.assert_array_equal(checks[0].values, [55, 55])
+    dlg.btn_create_dual.click()
+    np.testing.assert_array_equal(dlg.new_channels["out"][0], [55, 55])
+    assert replay(fd, dlg._edit_log.to_json())[0].applied
+    np.testing.assert_array_equal(fd.data.out, [55, 55])

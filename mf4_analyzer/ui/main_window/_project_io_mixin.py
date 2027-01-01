@@ -1066,9 +1066,8 @@ class ProjectIOMixin:
     def _project_save_target_after_format_check(self, path):
         """Where a user save may write, after the new-format notice (spec S9).
 
-        A pane with several FRF outputs is written as project format 9, a table
-        file read by stated rows as format 10. Older TraceLab versions refuse
-        to open either. The first time such a format would land on ``path`` (a
+        Multi-output FRF, explicit table layout and multi-channel expressions
+        require formats 9, 10 and 12. The first time one would land on ``path`` (a
         new file, or one an older version can still open) the user chooses:
         write the new format, save a copy and keep the old file, or cancel.
         ``None`` means nothing is written and the dirty state stays as it is.
@@ -1077,7 +1076,9 @@ class ProjectIOMixin:
         from .. import project_io as pio
         from ..analysis_view_state import analysis_payload_has_multi_output
 
-        if self._has_stated_table_layout():
+        if self._has_multi_expression():
+            needed = pio.MULTI_EXPRESSION_SCHEMA_VERSION
+        elif self._has_stated_table_layout():
             needed = pio.TABLE_LAYOUT_SCHEMA_VERSION
         elif analysis_payload_has_multi_output(self._analysis_views_payload()):
             needed = pio.FRF_MULTI_OUTPUT_SCHEMA_VERSION
@@ -1097,15 +1098,30 @@ class ProjectIOMixin:
     def _has_stated_table_layout(self) -> bool:
         return any(fd.source_metadata.get("table_layout") for fd in self.files.values())
 
+    def _has_multi_expression(self) -> bool:
+        from ..project_io import has_multi_expression
+
+        return any(has_multi_expression(_channel_edit_payload(fd)) for fd in self.files.values())
+
     def _confirm_multi_output_project_save(self, path, existing_schema):
         """Ask before the first new-format write: ``"save" | "copy" | "cancel"``.
 
         Tests monkeypatch this seam.  Default button is Cancel.
         """
-        schema, content, otherwise = (
-            (10, "手动指定读取方式的表格文件", "没有这类文件的工程仍按原格式保存。")
-            if self._has_stated_table_layout() else
-            (9, "多个输出叠加的频响窗格", "单输出频响的工程仍按原格式保存。"))
+        from .. import project_io as pio
+
+        if self._has_multi_expression():
+            schema = pio.MULTI_EXPRESSION_SCHEMA_VERSION
+            content = "使用 A、B 以外变量的多通道表达式"
+            otherwise = "仅使用 A、B 的旧配方仍可按原格式保存。"
+        elif self._has_stated_table_layout():
+            schema = pio.TABLE_LAYOUT_SCHEMA_VERSION
+            content = "手动指定读取方式的表格文件"
+            otherwise = "没有这类文件的工程仍按原格式保存。"
+        else:
+            schema = pio.FRF_MULTI_OUTPUT_SCHEMA_VERSION
+            content = "多个输出叠加的频响窗格"
+            otherwise = "单输出频响的工程仍按原格式保存。"
         box = QMessageBox(self)
         box.setWindowTitle("工程格式将升级")
         box.setIcon(QMessageBox.Warning)
@@ -1119,11 +1135,12 @@ class ProjectIOMixin:
                 "如需保留给旧版本使用，请选择“另存副本”，原文件不会被改动。"
             )
             save_btn = box.addButton("覆盖为新格式", QMessageBox.AcceptRole)
-            copy_btn = box.addButton("另存副本…", QMessageBox.ActionRole)
         else:
             box.setInformativeText(otherwise)
             save_btn = box.addButton("按新格式保存", QMessageBox.AcceptRole)
-            copy_btn = None
+        copy_btn = None
+        if existing_schema is not None or schema == pio.MULTI_EXPRESSION_SCHEMA_VERSION:
+            copy_btn = box.addButton("另存副本…", QMessageBox.ActionRole)
         cancel = box.addButton("取消", QMessageBox.RejectRole)
         box.setDefaultButton(cancel)
         fit_message_box_buttons_to_text(box)
@@ -1146,13 +1163,28 @@ class ProjectIOMixin:
             return None
         if not fp.lower().endswith(".tlproj"):
             fp = fp + ".tlproj"
-        if Path(fp).resolve() == Path(current).resolve():
-            # Choosing the same file is not a copy; the old file would be lost.
+        # Save As may already have chosen a different target. Protect both it
+        # and the open project, including aliases of an existing file.
+        copy = Path(fp)
+        for protected in (stem, self._project_path):
+            if protected is None:
+                continue
+            try:
+                if copy.resolve() != Path(protected).resolve() and not copy.samefile(protected):
+                    continue
+            except FileNotFoundError:
+                # A new destination has no file identity to compare.
+                continue
+            except (OSError, RuntimeError):
+                logger.warning("Cannot verify project copy path %s against %s", copy, protected,
+                               exc_info=True)
+                QMessageBox.warning(self, "未另存副本", "无法核对副本路径，请另选文件名或位置。")
+                return None
             QMessageBox.information(
-                self, "未另存副本", "副本需要与原工程不同的文件名，原工程未被改动。",
+                self, "未另存副本", "请选择与当前工程和保存目标不同的副本路径。原工程未被改动。",
             )
             return None
-        return Path(fp)
+        return copy
 
     def _confirm_degraded_project_save(self, health):
         """Confirm overwrite/save-as after a degraded project restore.

@@ -11,7 +11,9 @@ from dataclasses import dataclass
 import numpy as np
 
 from .channel_math import ChannelMath
-from .expression import ExpressionError, check_channel_expression
+from .expression import (
+    CHANNEL_VARIABLES, ExpressionError, channel_variables, check_channel_expression,
+)
 
 SINGLE_FNS = frozenset({
     "derivative", "integral", "scale", "offset", "moving_avg", "abs", "time_shift",
@@ -26,6 +28,7 @@ _DUAL_IMPL = {
     "min": ChannelMath.minimum,
 }
 _TIME_FNS = frozenset({"derivative", "integral"})
+_ALIASES = frozenset(CHANNEL_VARIABLES)
 
 
 class RecipeError(ValueError):
@@ -34,6 +37,26 @@ class RecipeError(ValueError):
     def __init__(self, code, detail=""):
         self.code = str(code)
         super().__init__(detail or self.code)
+
+
+def expand_multi_expression(fn, variables) -> str:
+    """Build the exact expression shown, evaluated and saved for a shortcut."""
+    keys = tuple(variables)
+    if (len(keys) < 2 or any(not isinstance(k, str) or k not in _ALIASES for k in keys)
+            or len(set(keys)) != len(keys)):
+        raise RecipeError("unrecognized", "请选择至少两个不同的变量")
+    if fn == "add":
+        return "+".join(keys)
+    if fn == "avg":
+        return f"({'+'.join(keys)})/{len(keys)}"
+    if fn == "norm":
+        return "sqrt(" + "+".join(k + "^2" for k in keys) + ")"
+    args = ",".join(keys)
+    if fn in ("min", "max"):
+        return f"{fn}({args})"
+    if fn == "range":
+        return f"max({args})-min({args})"
+    raise RecipeError("unrecognized", f"不支持的多通道运算: {fn}")
 
 
 def _text(value, label):
@@ -45,6 +68,12 @@ def _text(value, label):
     return text
 
 
+def _channel_key(value, label):
+    # Whitespace may distinguish two source columns. Validate, but keep the key.
+    _text(value, label)
+    return value
+
+
 def _unit(value):
     if not isinstance(value, str):
         raise RecipeError("unrecognized", "unit 必须是字符串")
@@ -54,7 +83,10 @@ def _unit(value):
 def _finite_number(value):
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise RecipeError("unrecognized", "参数必须是有限数值")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError as exc:
+        raise RecipeError("unrecognized", "参数必须是有限数值") from exc
     if not np.isfinite(number):
         raise RecipeError("unrecognized", "参数必须是有限数值")
     return number
@@ -168,6 +200,109 @@ class CrossClockIntent:
 
 
 @dataclass(frozen=True)
+class ChannelBinding:
+    """One alias in the owning project file, optionally on its own clock."""
+
+    var: str
+    channel: str
+    origin: str
+    token: str | None = None
+    axis: str | None = None
+    representation: str | None = None
+
+    @classmethod
+    def from_dict(cls, raw):
+        if not isinstance(raw, dict):
+            raise RecipeError("unrecognized", "变量绑定必须为对象")
+        if "origin" not in raw:
+            raise RecipeError("unrecognized", "缺少字段 origin")
+        origin = _text(raw["origin"], "origin")
+        if origin not in {"column", "native", "derived"}:
+            raise RecipeError("unrecognized", f"无法识别输入来源 origin={origin}")
+        fields = {"var", "channel", "origin"}
+        if origin == "native":
+            fields.update(("token", "axis", "representation"))
+        elif origin == "derived" and ("axis" in raw or "representation" in raw):
+            fields.update(("axis", "representation"))
+        missing = fields.difference(raw)
+        if missing:
+            raise RecipeError("unrecognized", "缺少字段 " + "、".join(sorted(missing)))
+        _reject_unknown(raw, fields)
+        var = _text(raw["var"], "var")
+        if var not in _ALIASES:
+            raise RecipeError("unrecognized", f"无效的变量绑定 {var}")
+        channel = _channel_key(raw["channel"], "channel")
+        token = axis = representation = None
+        if "token" in fields:
+            token = _text(raw["token"], "token")
+        if "axis" in fields:
+            axis = _text(raw["axis"], "axis")
+            representation = _text(raw["representation"], "representation")
+            if representation not in _REPRESENTATIONS:
+                raise RecipeError("unrecognized", "数值表示 representation 无法识别")
+        return cls(var, channel, origin, token, axis, representation)
+
+    def to_dict(self):
+        raw = {"var": self.var, "channel": self.channel, "origin": self.origin}
+        if self.token is not None:
+            raw["token"] = self.token
+        if self.axis is not None:
+            raw.update(axis=self.axis, representation=self.representation)
+        return raw
+
+
+@dataclass(frozen=True)
+class MultiAlignment:
+    mode: str
+    grid: str | None = None
+    var: str | None = None
+    step_s: float | None = None
+    methods: tuple[tuple[str, str], ...] = ()
+
+    @classmethod
+    def from_dict(cls, raw, variables):
+        if not isinstance(raw, dict):
+            raise RecipeError("unrecognized")
+        if raw == {"mode": "direct"}:
+            return cls("direct")
+        _reject_unknown(raw, {"mode", "grid", "methods"})
+        grid = raw.get("grid")
+        methods = raw.get("methods")
+        if raw.get("mode") != "cross_clock" or not isinstance(grid, dict):
+            raise RecipeError("unrecognized")
+        if not isinstance(methods, dict) or set(methods) != set(variables):
+            raise RecipeError("unrecognized", "请为每个输入指定对齐方法")
+        for var, method in methods.items():
+            if method not in ("linear", "zoh"):
+                raise RecipeError("unrecognized", f"{var} 的对齐方法无法识别")
+        kind = grid.get("kind")
+        var = step_s = None
+        if kind == "input":
+            _reject_unknown(grid, {"kind", "var"})
+            var = _text(grid.get("var"), "var")
+            if var not in variables:
+                raise RecipeError("unrecognized", f"计算栅格 {var} 未参与计算")
+        elif kind == "fixed":
+            _reject_unknown(grid, {"kind", "step_s"})
+            step_s = _finite_number(grid.get("step_s"))
+            if step_s <= 0:
+                raise RecipeError("unrecognized", "固定步长必须为正数")
+        elif grid != {"kind": "fastest"}:
+            raise RecipeError("unrecognized")
+        return cls("cross_clock", kind, var, step_s, tuple((v, methods[v]) for v in variables))
+
+    def to_dict(self):
+        if self.mode == "direct":
+            return {"mode": self.mode}
+        grid = {"kind": self.grid}
+        if self.var is not None:
+            grid["var"] = self.var
+        if self.step_s is not None:
+            grid["step_s"] = self.step_s
+        return {"mode": self.mode, "grid": grid, "methods": dict(self.methods)}
+
+
+@dataclass(frozen=True)
 class DeriveEntry:
     name: str
     unit: str
@@ -186,8 +321,12 @@ class DeriveEntry:
     apply_status: str | None = None
     input_tokens: tuple | None = None
     cross_clock: CrossClockIntent | None = None
+    bindings: tuple[ChannelBinding, ...] = ()
+    alignment: MultiAlignment | None = None
 
     def inputs(self) -> tuple[str, ...]:
+        if self.kind == "multi_expression":
+            return tuple(b.channel for b in self.bindings)
         if self.kind == "single":
             return (self.src,)
         if self.kind == "dual":
@@ -200,7 +339,7 @@ class DeriveEntry:
         return tuple(names)
 
     def summary(self) -> str:
-        if self.kind == "expression":
+        if self.kind in ("expression", "multi_expression"):
             return self.expr or ""
         if self.fn == "derivative":
             return f"d/dt({self.src})"
@@ -241,6 +380,12 @@ class DeriveEntry:
             payload.update(fn=self.fn, src=self.src, param=self.param)
         elif self.kind == "dual":
             payload.update(fn=self.fn, a=self.a, b=self.b)
+        elif self.kind == "multi_expression":
+            payload.update(
+                version=1, expr=self.expr,
+                bindings=[b.to_dict() for b in self.bindings],
+                alignment=self.alignment.to_dict(),
+            )
         else:
             payload["expr"] = self.expr
             if self.a is not None:
@@ -336,7 +481,7 @@ def make_single(name, unit, fn, src, param, *, axis=None, method=None,
         unit=_unit(unit),
         kind="single",
         fn=fn,
-        src=_text(src, "src"),
+        src=_channel_key(src, "src"),
         param=stored,
         axis=None if axis is None else _text(axis, "axis"),
         method=None if method is None else _text(method, "method"),
@@ -359,8 +504,8 @@ def make_dual(name, unit, fn, a, b, *, axis=None, method=None, segment=None,
         unit=_unit(unit),
         kind="dual",
         fn=fn,
-        a=_text(a, "a"),
-        b=_text(b, "b"),
+        a=_channel_key(a, "a"),
+        b=_channel_key(b, "b"),
         axis=None if axis is None else _text(axis, "axis"),
         method=None if method is None else _text(method, "method"),
         segment=segment,
@@ -380,8 +525,8 @@ def make_expression(name, unit, expr, a=None, b=None, *, axis=None, method=None,
         unit=_unit(unit),
         kind="expression",
         expr=_text(expr, "expr"),
-        a=None if a is None else _text(a, "a"),
-        b=None if b is None else _text(b, "b"),
+        a=None if a is None else _channel_key(a, "a"),
+        b=None if b is None else _channel_key(b, "b"),
         axis=None if axis is None else _text(axis, "axis"),
         method=None if method is None else _text(method, "method"),
         segment=segment,
@@ -393,10 +538,69 @@ def make_expression(name, unit, expr, a=None, b=None, *, axis=None, method=None,
     )
 
 
+def make_multi_expression(name, unit, expr, bindings, alignment, *, source_revision=None,
+                          apply_status=None) -> DeriveEntry:
+    """Freeze only the referenced aliases and their common clock intent."""
+    expr = _text(expr, "expr")
+    try:
+        variables = channel_variables(expr)
+    except ExpressionError as exc:
+        raise RecipeError("expression_error", str(exc)) from exc
+    if not variables or not isinstance(bindings, (list, tuple)):
+        raise RecipeError("unrecognized", "表达式与通道绑定不符")
+    by_var = {}
+    for index, raw in enumerate(bindings, 1):
+        try:
+            binding = ChannelBinding.from_dict(raw)
+        except RecipeError as exc:
+            label = raw.get("var") if isinstance(raw, dict) else None
+            if not isinstance(label, str) or not label.strip():
+                label = f"第 {index} 个变量"
+            raise RecipeError(exc.code, f"{label} 的绑定无效：{exc}") from exc
+        if binding.var in by_var:
+            raise RecipeError("unrecognized", f"重复绑定变量 {binding.var}")
+        if binding.var not in variables:
+            raise RecipeError("unrecognized", f"表达式未引用变量 {binding.var}")
+        by_var[binding.var] = binding
+    missing = [var for var in variables if var not in by_var]
+    if missing:
+        raise RecipeError("unrecognized", "缺少变量绑定 " + "、".join(missing))
+    bound = tuple(by_var[var] for var in variables)
+    policy = MultiAlignment.from_dict(alignment, variables)
+    if source_revision is not None:
+        source_revision = _text(source_revision, "source_revision")
+        for binding in bound:
+            if binding.axis is None:
+                raise RecipeError("unrecognized", f"{binding.var} 缺少原生输入轴 axis")
+        if (len({b.axis for b in bound}) > 1) != (policy.mode == "cross_clock"):
+            raise RecipeError("unrecognized", "输入轴与对齐方法不符")
+    elif policy.mode == "cross_clock" or any(b.origin == "native" for b in bound):
+        raise RecipeError("unrecognized", "原生来源缺少修订信息")
+    if apply_status is not None:
+        apply_status = _text(apply_status, "apply_status")
+        if apply_status not in _APPLY_STATUS:
+            raise RecipeError("unrecognized")
+    return DeriveEntry(
+        name=_text(name, "name"), unit=_unit(unit), kind="multi_expression", expr=expr,
+        bindings=bound, alignment=policy, source_revision=source_revision,
+        apply_status=apply_status,
+    )
+
+
 def derive_from_dict(raw) -> DeriveEntry:
     if not isinstance(raw, dict) or raw.get("op") != "derive":
         raise RecipeError("unrecognized")
     kind = raw.get("kind")
+    if kind == "multi_expression":
+        _reject_unknown(raw, {"op", "name", "unit", "kind", "version", "expr", "bindings",
+                              "alignment", "source_revision", "apply_status"})
+        if type(raw.get("version")) is not int or raw["version"] != 1:
+            raise RecipeError("unrecognized")
+        return make_multi_expression(
+            raw.get("name"), raw.get("unit"), raw.get("expr"), raw.get("bindings"),
+            raw.get("alignment"), source_revision=raw.get("source_revision"),
+            apply_status=raw.get("apply_status"),
+        )
     alignment = _alignment_kwargs(raw)
     if kind == "single":
         _reject_unknown(raw, {"op", "name", "unit", "kind", "fn", "src", "param"} | _OPTIONAL_KEYS)
@@ -429,7 +633,7 @@ def remove_from_dict(raw) -> RemoveEntry:
     names = raw.get("names")
     if isinstance(names, str) or not isinstance(names, (list, tuple)) or not names:
         raise RecipeError("unrecognized")
-    cleaned = tuple(_text(name, "names") for name in names)
+    cleaned = tuple(_channel_key(name, "names") for name in names)
     if len(set(cleaned)) != len(cleaned):
         raise RecipeError("unrecognized", "删除名单有重复")
     return RemoveEntry(cleaned)
@@ -448,9 +652,9 @@ def entry_from_dict(raw):
 def evaluate_derive(entry, time, lookup) -> np.ndarray:
     """Evaluate one derive recipe.
 
-    ``lookup(name)`` returns that input's samples. ``time`` is the source
-    time axis; arithmetic that does not use time still rejects a result whose
-    length differs from the inputs.
+    Legacy recipes look up samples by channel name. Multi-input recipes look
+    up by alias since two bindings can sample the same source differently.
+    Values must already be aligned to the given calculation axis.
     """
     if not isinstance(entry, DeriveEntry):
         entry = derive_from_dict(entry)
@@ -482,15 +686,17 @@ def evaluate_derive(entry, time, lookup) -> np.ndarray:
         if left.size != right.size:
             raise RecipeError("length_mismatch")
         return _vector(_DUAL_IMPL[entry.fn](left, right))
-    channels = {}
+    multi = entry.kind == "multi_expression"
+    channels = {b.var: lookup(b.var) for b in entry.bindings} if multi else {}
     if entry.a is not None:
         channels["A"] = _vector(lookup(entry.a))
     if entry.b is not None:
         channels["B"] = _vector(lookup(entry.b))
     try:
-        checked = check_channel_expression(entry.expr, time, channels)
+        checked = check_channel_expression(entry.expr, time, channels, multi=multi)
     except ExpressionError as exc:
         raise RecipeError("expression_error", str(exc)) from exc
     if not checked.can_create:
         raise RecipeError("expression_all_invalid")
-    return _vector(checked.values)
+    # evaluate() already returns an owned, one-dimensional float64 array.
+    return checked.values

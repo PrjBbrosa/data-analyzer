@@ -336,6 +336,12 @@ _HINTS = (
         priority=70,
     ),
     Hint(
+        id="channel.multi_input",
+        text="多通道运算点「添加通道」可选 24 路",
+        surface="discovery",
+        priority=35,
+    ),
+    Hint(
         id="channel.expression_check",
         text="表达式旁 ✓ 可检查，点击看原因",
         surface="discovery",
@@ -343,7 +349,7 @@ _HINTS = (
     ),
     Hint(
         id="channel.cross_clock",
-        text="跨时钟点对齐设置选计算栅格",
+        text="跨时钟可选栅格和各路取值方法",
         surface="discovery",
         priority=35,
     ),

@@ -5,13 +5,25 @@ import logging
 
 from PyQt5.QtCore import QObject, QRunnable, QThreadPool, Qt, pyqtSignal, pyqtSlot
 
-from ...signal.expression import ExpressionError, check_channel_expression
+from ...signal.channel_recipe import RecipeError, evaluate_derive
+from ...signal.expression import ExpressionError, check_channel_expression, workspace_copies
 
 
 def _evaluate(request):
-    token, expr, time, channels = request
+    token, expr, time, channels, multi, dual, preserve_gaps, _bytes = request
     try:
+        if dual is not None:
+            # Built-in division deliberately yields 0 at a zero divisor.
+            # Check the actual shortcut output, not the free-form A/B formula.
+            result = evaluate_derive(dual, time, channels.__getitem__)
+            return token, check_channel_expression("A", time, {"A": result}), None
+        if multi:
+            return token, check_channel_expression(expr, time, channels, multi=True), None
+        if preserve_gaps:
+            return token, check_channel_expression(expr, time, channels, preserve_gaps=True), None
         return token, check_channel_expression(expr, time, channels), None
+    except RecipeError as exc:
+        return token, None, exc
     except Exception as exc:
         # Worker boundary: deliver failures to the GUI receiver, which routes
         # expected input errors to the tip and unexpected errors to the hook.
@@ -55,8 +67,20 @@ class ExpressionCheckRunner(QObject):
         self._latest_token = None
         self._pending = None
 
-    def submit(self, token, expr, time, channels):
-        request = (token, expr, time, channels)
+    @property
+    def reserved_bytes(self):
+        # invalidate() discards any pending request before the next preparation,
+        # but the live worker may still hold an older snapshot.
+        return self._job.request[-1] if self._job is not None else 0
+
+    def submit(self, token, expr, time, channels, *, multi=False, dual=None,
+               preserve_gaps=False, reserved_bytes=None):
+        if reserved_bytes is None:
+            work = 1 if dual is not None else workspace_copies(expr)
+            reserved_bytes = time.nbytes * (work + 6) + sum(a.nbytes for a in channels.values())
+        for samples in (time, *channels.values()):
+            samples.setflags(write=False)
+        request = (token, expr, time, channels, multi, dual, preserve_gaps, reserved_bytes)
         self._latest_token = token
         if self._job is not None:
             self._pending = request

@@ -150,6 +150,22 @@ def test_tooltip_text_is_generated_from_the_same_data():
     assert max(len(line) for line in tip.splitlines()) <= 52
 
 
+def test_help_multi_input_examples_run_on_the_actual_checker():
+    from mf4_analyzer.signal.expression import channel_variables, check_channel_expression
+    from mf4_analyzer.ui.expression_help import EXAMPLES
+
+    channels = {"A": [3., 0.], "B": [4., 0.], "C": [12., 5.], "D": [1., 3.]}
+    results = {}
+    for expr, _ in EXAMPLES:
+        variables = channel_variables(expr)
+        if len(variables) > 2:
+            results[variables] = check_channel_expression(
+                expr, [0., 1.], channels, multi=True,
+            ).values
+    np.testing.assert_array_equal(results[("A", "B", "C")], [13., 5.])
+    np.testing.assert_array_equal(results[("A", "B", "C", "D")], [5., 2.])
+
+
 def test_help_card_scrolls_and_keeps_close_on_compact_work_area(
     qapp, qtbot, tmp_path, monkeypatch,
 ):

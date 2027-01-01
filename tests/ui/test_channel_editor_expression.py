@@ -1,5 +1,5 @@
 # tests/ui/test_channel_editor_expression.py
-"""自定义表达式 row of the 双通道运算 group."""
+"""Formula display and custom expressions in the multi-channel card."""
 import numpy as np
 import pytest
 from PyQt5.QtWidgets import QMessageBox
@@ -29,22 +29,24 @@ def _select_custom(dlg):
     return dlg
 
 
-def test_custom_op_is_last_entry(qapp, tmp_path):
+def test_custom_op_preserves_legacy_index(qapp, tmp_path):
     dlg = _editor(tmp_path)
     items = [dlg.combo_op2.itemText(i) for i in range(dlg.combo_op2.count())]
     assert items[:6] == ["A + B", "A - B", "A × B", "A ÷ B", "max(A,B)", "min(A,B)"]
     assert items[dlg.CUSTOM_OP_INDEX] == "自定义表达式…"
 
 
-def test_expression_row_hidden_until_custom_op_selected(qapp, tmp_path):
+def test_formula_is_read_only_until_custom_op_selected(qapp, tmp_path):
     dlg = _editor(tmp_path)
-    for w in (dlg.lbl_expr, dlg.edit_expr, dlg.lbl_expr_hint):
-        assert w.isHidden()
+    assert dlg.edit_expr.isReadOnly() and dlg.lbl_expr_hint.isHidden()
+    assert dlg.edit_expr.text() == "A+B"
+    assert not dlg.btn_expr_check.isHidden()
     _select_custom(dlg)
+    assert not dlg.edit_expr.isReadOnly()
     for w in (dlg.lbl_expr, dlg.edit_expr, dlg.lbl_expr_hint):
         assert not w.isHidden()
     dlg.combo_op2.setCurrentIndex(0)
-    assert dlg.edit_expr.isHidden() and not dlg.btn_expr_help.isHidden()
+    assert dlg.edit_expr.isReadOnly() and not dlg.btn_expr_help.isHidden()
 
 
 def test_help_badge_tooltip_documents_variables_functions_and_examples(qapp, tmp_path):

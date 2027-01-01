@@ -523,6 +523,22 @@ body.editing [data-path]:focus{outline:2px solid var(--coral);background:rgba(25
             "wavemark": true } ] }
       ] },
 
+    { "id": "channel-derive", "sec": "第二步", "kicker": "CHANNELS · CALCULATE", "title": "编辑通道 · <c>三轴合成一条曲线</c>", "foot": "同一来源 · 最多 24 路 · 可复用刚创建的通道", "density": "compact",
+      "blocks": [
+        { "type": "cols", "align": "start",
+          "left": [ { "type": "steps", "items": [
+            "点通道树下方的<b>编辑通道</b>，确认顶部文件。在<b>多通道运算</b>中为 A、B 选择 X、Y 轴加速度。",
+            "点<b>添加通道</b>，为 C 选择 Z 轴。选<b>平方和开方</b>，核对公式 sqrt(A^2+B^2+C^2)。",
+            "填名称，核对单位。点 ✓ 检查，点<b>创建通道</b>暂存。可以继续用结果计算，最后点<b>确定</b>。"
+          ] } ],
+          "right": [ { "type": "card", "accent": "teal", "no": "自定义表达式", "h": "三路平均怎么写？", "paras": [
+            "<b>(A+B+C)/3</b> 在每个时刻求三路平均。<b>mean(A)</b> 求 A 整段的平均值。",
+            "只读取公式引用的变量。字母跳过 E、T，移除 C 后 D 仍为 D。填写单位不会换算数值。",
+            "多采样率 MF4 可选最快输入、指定通道或固定步长（秒）。逐路设置线性插值或保持上一值，只在共同有效时间内计算。"
+          ] } ] },
+        { "type": "tip", "label": "工程兼容", "html": "引用 C 或后续变量的配方需要工程格式 v12。旧版无法打开，若要保留原工程，请另存副本。" }
+      ] },
+
     { "id": "time", "sec": "看波形", "kicker": "TIME DOMAIN", "title": "看波形 · <c>时域</c>视图", "foot": "拖动平移 · 滚轮浏览通道 · 光标读数",
       "blocks": [
         { "type": "when", "html": "想看信号随时间怎么变化时用它——这是打开数据后的默认视图。" },

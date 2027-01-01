@@ -5542,6 +5542,22 @@ class MainWindow(
             if fd is not None and (ch in (staged or {}) or channel_in_source(fd, ch))
         ]
 
+    @staticmethod
+    def _export_uses_independent_time(fd, channels, staged):
+        # As in read_signal(), a staged (values, unit) uses the table clock
+        # even if it replaces a deleted logical channel with the same name.
+        return any(
+            not isinstance(staged[ch], tuple) if staged and ch in staged
+            else has_independent_time(fd, ch)
+            for ch in channels
+        )
+
+    @staticmethod
+    def _export_table_column(fd, ch, staged):
+        if staged and ch in staged:
+            return staged[ch]
+        return fd.data[ch].values, fd.channel_units.get(ch, "") or ""
+
     def _export_source_range(self, fid):
         return source_range(self.inspector.top.range_values(),
                             self._time_shifts_for_view().get(fid, 0.0))
@@ -5580,7 +5596,7 @@ class MainWindow(
         import pandas as pd
         fd = self.files.get(fid)
         valid_channels = self._exportable_channels(fd, channels, staged)
-        independent = staged is not None or any(has_independent_time(fd, ch) for ch in valid_channels)
+        independent = self._export_uses_independent_time(fd, valid_channels, staged)
         if fd is None or not valid_channels:
             self.toast("没有可导出的数据或未勾选通道", "warning")
             return
@@ -5606,7 +5622,7 @@ class MainWindow(
                 if include_time and fd.time_array is not None:
                     df['Time'] = fd.time_array
                 for ch in valid_channels:
-                    df[ch] = fd.data[ch].values
+                    df[ch] = self._export_table_column(fd, ch, staged)[0]
                 if use_range and fd.time_array is not None:
                     lo, hi = self._export_source_range(fid)
                     m = (fd.time_array >= lo) & (fd.time_array <= hi)
@@ -5640,7 +5656,7 @@ class MainWindow(
         if fd is None or not valid_channels:
             self.toast("没有可导出的数据或未勾选通道", "warning")
             return
-        independent = staged is not None or any(has_independent_time(fd, ch) for ch in valid_channels)
+        independent = self._export_uses_independent_time(fd, valid_channels, staged)
         if independent:
             try:
                 loaded = self._load_native_export_series(fid, valid_channels, use_range, staged)
@@ -5675,16 +5691,17 @@ class MainWindow(
                 ch: np.asarray(item.values, dtype=np.float64)
                 for ch, item in loaded
             }
-            valid_channels = [ch for ch, _item in loaded]
+            units = {ch: item.unit for ch, item in loaded}
         else:
             if fd.time_array is None or len(fd.time_array) < 2:
                 self.toast("当前文件没有可用时间轴，无法导出 WWT", "warning")
                 return
             t = np.asarray(fd.time_array, dtype=np.float64)
-            series = {
-                ch: np.asarray(fd.data[ch].values, dtype=np.float64)
-                for ch in valid_channels
-            }
+            series, units = {}, {}
+            for ch in valid_channels:
+                values, unit = self._export_table_column(fd, ch, staged)
+                series[ch] = np.asarray(values, dtype=np.float64)
+                units[ch] = unit
             if use_range:
                 lo, hi = self._export_source_range(fid)
                 mask = (t >= lo) & (t <= hi)
@@ -5707,10 +5724,6 @@ class MainWindow(
             fp = str(fp) + ".wwt"
 
         try:
-            units = {ch: item.unit for ch, item in loaded} if independent else {
-                ch: (fd.channel_units.get(ch, "") or "")
-                for ch in valid_channels
-            }
             title = ""
             comment = "Converted by TraceLab"
             smeta = getattr(fd, "source_metadata", None) or {}

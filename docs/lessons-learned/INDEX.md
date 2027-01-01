@@ -452,6 +452,7 @@ lesson by default.
 | [Qt 5 选中态要核对实际字重和相邻按钮位置](qt5-checked-font-and-geometry.md) | 分段按钮选中后加粗，或为工具栏添加分组背景。 | See lesson |
 | [相同色值也要保留手动配色记录](chart-color-override-provenance.md) | 修改文件默认色、FFT 图表选项、预览右轴选色或主题配色。 | See lesson |
 | [数值编辑要验证主窗口逐键回填](inspector-spinbox-draft-and-projection.md) | 数字控件触发重绘且绘制结果会写回输入框。 | See lesson |
+| [派生通道复用时保留上游断点和时钟身份](preserve-derived-clock-segments.md) | 修改派生通道的逐点计算、独立时钟、跨钟配方或工程迁移。 | See lesson |
 
 ## Selection Rules
 

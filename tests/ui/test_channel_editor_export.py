@@ -13,6 +13,114 @@ def _csv(path, n=20):
             w.writerow([i / 100.0, float(i), float(2 * i)])
 
 
+def _export_staged_sum(qtbot, tmp_path, monkeypatch, fmt, selected, *,
+                       replace=False, include_time=True, span=None):
+    """Exercise the real drawer wiring and export before accepting any edits."""
+    from PyQt5.QtCore import Qt
+    from PyQt5.QtWidgets import QMessageBox
+    from mf4_analyzer.ui.drawers.channel_editor_drawer import ChannelEditorDrawer
+    from mf4_analyzer.ui.main_window import MainWindow
+
+    source = tmp_path / "source.csv"
+    out = tmp_path / ("export.xlsx" if fmt == "excel" else "export.wwt")
+    n = 2 if fmt == "excel" else 128  # WWT requires at least 100 samples.
+    with source.open("w", newline="") as stream:
+        writer = csv.writer(stream)
+        writer.writerow(["time", "X", "Y", "P", "Z"])
+        for i in range(n):
+            x = 1 + i % 2
+            writer.writerow([i / 100., x, 2 * x, 9 * x, 100 * x])
+
+    window = MainWindow()
+    qtbot.addWidget(window)
+    window._load_one(str(source))
+    wait_for_imports(window)
+    fd = next(iter(window.files.values()))
+    name = "Z" if replace else "total"
+    if span is not None:
+        monkeypatch.setattr(window.inspector.top, "range_values", lambda: span)
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *a, **k: (str(out), ""))
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.Yes)
+
+    def drive_editor(drawer):
+        drawer.show()
+        dialog = drawer._inner
+
+        def check_only(names):
+            for item in dialog._iter_export_items():
+                item.setCheckState(Qt.Checked if item.text() in names else Qt.Unchecked)
+
+        if replace:
+            check_only({"Z"})
+            dialog.btn_delete.click()
+        dialog.combo_a.setCurrentText("X")
+        dialog.combo_b.setCurrentText("Y")
+        dialog.btn_add_channel.click()
+        dialog.variables.combos["C"].setCurrentText("P")
+        dialog.edit_name2.setText(name)
+        dialog.edit_unit2.setText("Nm")
+        dialog.btn_create_dual.click()
+        assert dialog.new_channels[name][0][:2].tolist() == [12., 24.]
+        check_only(selected)
+        dialog.combo_export_format.setCurrentIndex(dialog.combo_export_format.findData(fmt))
+        dialog.chk_export_time.setChecked(include_time)
+        dialog.chk_export_range.setChecked(span is not None)
+        dialog.btn_export.click()
+        assert drawer.isVisible()
+        dialog.btn_cancel.click()
+        return drawer.result()
+
+    monkeypatch.setattr(ChannelEditorDrawer, "exec_", drive_editor)
+    window.channel_list.btn_edit.click()
+    assert "total" not in fd.data.columns
+    assert fd.data["Z"].values[:2].tolist() == [100., 200.]
+    assert not fd.channel_edits.entries
+    assert out.exists()
+    return out
+
+
+@pytest.mark.parametrize("selected, expected", [
+    (["X", "P", "total"], [(0., 1., 9., 12.), (.01, 2., 18., 24.)]),
+    (["total"], [(0., 12.), (.01, 24.)]),
+    (["Z"], [(0., 12.), (.01, 24.)]),
+])
+def test_editor_staged_table_export_excel(qtbot, tmp_path, monkeypatch, selected, expected):
+    out = _export_staged_sum(qtbot, tmp_path, monkeypatch, "excel", selected,
+                             replace=selected == ["Z"])
+    wb = openpyxl.load_workbook(out, read_only=True)
+    try:
+        header, *rows = wb.active.values
+        assert header == ("Time", *selected)
+        assert rows == expected
+    finally:
+        wb.close()
+
+
+def test_editor_staged_table_export_excel_filters_without_time_column(qtbot, tmp_path, monkeypatch):
+    out = _export_staged_sum(qtbot, tmp_path, monkeypatch, "excel", ["Y", "total"],
+                             include_time=False, span=(.005, .01))
+    wb = openpyxl.load_workbook(out, read_only=True)
+    try:
+        assert list(wb.active.values) == [("Y", "total"), (4., 24.)]
+    finally:
+        wb.close()
+
+
+@pytest.mark.parametrize("fmt", ["wwt", "wwt_compact"])
+def test_editor_staged_table_export_wwt(qtbot, tmp_path, monkeypatch, fmt):
+    import numpy as np
+    from mf4_analyzer.io.loader import DataLoader
+
+    out = _export_staged_sum(qtbot, tmp_path, monkeypatch, fmt, ["X", "total"])
+    group, = DataLoader.load_wwt(str(out))
+    assert group["channels"] == ["Time", "X", "total"]
+    assert group["units"]["total"] == "Nm"
+    assert (group["channel_metadata"]["total"]["tag"] == "int1") == (fmt == "wwt_compact")
+    np.testing.assert_allclose(group["data"]["Time"], np.arange(128) / 100.)
+    tolerance = 12 / 65534 + 1.e-12 if fmt == "wwt_compact" else 0.
+    np.testing.assert_allclose(group["data"]["total"], [12., 24.] * 64, rtol=0, atol=tolerance)
+
+
 def test_do_export_excel_writes_selected(qtbot, qapp, tmp_path, monkeypatch):
     from mf4_analyzer.ui.main_window import MainWindow
     a = tmp_path / "a.csv"; _csv(a)
@@ -280,7 +388,7 @@ def test_editor_has_merged_export_delete_section(qapp, tmp_path):
     boxes = [b.accessibleName() for b in dlg.findChildren(QFrame, 'channelEditorCard')]
     assert "导出 / 删除" in boxes
     assert "删除" not in boxes  # no separate delete group
-    assert boxes.index("导出 / 删除") > boxes.index("双通道运算")
+    assert boxes.index("导出 / 删除") > boxes.index("多通道运算")
     # checkable list, defaults checked; shared action buttons
     assert dlg.list_export.count() == 2  # rpm, spd (time excluded)
     assert dlg.list_rm is dlg.list_export

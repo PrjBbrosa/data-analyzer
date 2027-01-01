@@ -121,3 +121,22 @@ def test_huge_exponent_rejected_before_evaluation(vars3):
 def test_result_must_be_one_dimensional(vars3):
     with pytest.raises(ExpressionError, match="一维"):
         evaluate("A", {"A": np.zeros((3, 3))})
+
+
+def test_channel_variables_do_not_confuse_aliases_functions_and_constants():
+    from mf4_analyzer.signal.expression import CHANNEL_VARIABLES, channel_variables, uses_cumulative
+
+    assert CHANNEL_VARIABLES == "ABCDFGHIJKLMNOPQRSUVWXYZ"
+    assert channel_variables("max(d,c,C,z,A)+T+Time+E+PI+Inf+nan") == ("A", "C", "D", "Z")
+    with pytest.raises(ExpressionError, match="未知变量.*speed.*torque"):
+        channel_variables("speed + torque + A")
+    assert uses_cumulative("sqrt(CUMSUM(c))")
+    assert not uses_cumulative("sum(C) + t")
+
+
+def test_workspace_counts_concurrent_temporaries_not_all_nodes():
+    from mf4_analyzer.signal.expression import CHANNEL_VARIABLES, workspace_copies
+
+    assert workspace_copies("C") >= 1
+    assert workspace_copies("+".join(CHANNEL_VARIABLES)) < 6
+    assert workspace_copies("max(A+B,C+D,F+G,H+I)") >= 5

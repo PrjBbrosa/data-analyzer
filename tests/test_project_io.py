@@ -859,3 +859,36 @@ def test_schema_above_supported_versions_is_rejected(tmp_path):
     with pytest.raises(pio.UnsupportedProjectVersion) as caught:
         pio.load_project_from_json(path)
     assert caught.value.schema_version == future_version
+
+
+def test_multi_expression_schema_precedence_and_old_reader(tmp_path, monkeypatch):
+    from mf4_analyzer.signal.channel_recipe import make_multi_expression
+
+    doc = _doc()
+    entry = make_multi_expression("combined", "Nm", "A+C", [
+        {"var": "A", "channel": "x", "origin": "column"},
+        {"var": "C", "channel": "z", "origin": "column"},
+    ], {"mode": "direct"})
+    doc.files[0].channel_edits = [entry.to_dict()]
+    assert pio.project_document_to_payload(doc)["schema_version"] == 12
+    doc.views[0]["time_alignment"] = {"reference": "f0", "shifts": {"f1": .25}}
+    doc.files[0].table_layout = {"header_row": 3}
+    doc.analysis_views = {"frf": {"views": [{"panes": [{"output_sources": [
+        ["f0", "x"], ["f0", "z"],
+    ]}]}]}}
+    payload = pio.project_document_to_payload(doc)
+    assert payload["schema_version"] == 12
+    doc.files[0].channel_edits = []
+    assert pio.project_document_to_payload(doc)["schema_version"] == 11
+
+    path = tmp_path / "m.tlproj"
+    path.write_text(json.dumps(payload))
+    with monkeypatch.context() as m:
+        m.setattr(pio, "SUPPORTED_SCHEMA_VERSIONS", set(range(1, 12)))
+        with pytest.raises(pio.UnsupportedProjectVersion):
+            pio.load_project_from_json(path)
+    assert pio._upgrade_formula(entry.to_dict())["apply_status"] == "unapplied"
+    payload["schema_version"] = 11
+    path.write_text(json.dumps(payload))
+    with pytest.raises(ValueError, match="12"):
+        pio.load_project_from_json(path)

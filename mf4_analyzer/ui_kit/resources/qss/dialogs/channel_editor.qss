@@ -139,3 +139,19 @@ QDialog#DrawerSurface #ChannelEditorDialog {
 #ChannelEditorDialog QPushButton#channelDeleteBtn:hover {
     background-color: {{DIALOG_CHANNEL_EDITOR_BUTTON_DANGER_BG_HOVER}};
 }
+#ChannelEditorDialog QToolButton#channelRemoveVariable {
+    min-width: 24px;
+    max-width: 24px;
+    padding: 0;
+    border: none;
+    color: {{SURFACE_SECONDARY_TEXT}};
+    background-color: transparent;
+}
+#ChannelEditorDialog QToolButton#channelRemoveVariable:hover,
+#ChannelEditorDialog QToolButton#channelRemoveVariable:focus {
+    background-color: {{CONTROL_ACCENT_WASH}};
+    color: {{CONTROL_ACCENT_INK}};
+}
+#ChannelEditorDialog QLineEdit#channelExprEdit:read-only {
+    color: {{SURFACE_BODY_TEXT}};
+}
